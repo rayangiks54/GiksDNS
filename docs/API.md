@@ -1,8 +1,9 @@
 # GiksDNS API Reference
 
 Base URL: `https://<panel-domain>` (or `http://<server-ip>` in no-domain
-mode). This covers the HTTP API as of v0.5.0. The `giksdns` terminal menu on
-the server is a local tool and has no HTTP endpoints. All management endpoints live under `/api/v1` and speak JSON
+mode). This covers the HTTP API as of v0.6.0. The `giksdns` terminal menu on
+the server is a local tool and has no HTTP endpoints. (The terminal side is
+English-only since v0.6.0; that doesn't affect the API.) All management endpoints live under `/api/v1` and speak JSON
 (`Content-Type: application/json`), except zone export, backup export and
 the DoH/DDNS endpoints noted below.
 
@@ -49,7 +50,7 @@ found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.5.0"}` — used by Docker healthcheck |
+| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.6.0"}` — used by Docker healthcheck |
 
 ## Auth
 
@@ -67,7 +68,7 @@ found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/v1/dashboard` | Totals (zones, records, game servers, DDNS hosts), query counts (24h), top domains/clients, plus `system` (see below) and `analytics` (24h) summaries |
-| GET | `/api/v1/analytics?hours=24` | `{totals:{queries,blocked,cache_hits,unique_clients,avg_latency_ms}, by_protocol, by_result, by_qtype, top_domains, top_clients, hourly:[{ts,count,blocked}], latency:{avg,p95}}` |
+| GET | `/api/v1/analytics?hours=24` | `{totals:{queries,blocked,cache_hits,unique_clients,avg_latency_ms}, by_protocol, by_result, by_qtype, top_domains, top_clients, top_traffic_users:[{username,name,traffic_bytes,traffic_used_bytes,traffic_limit_gb,traffic_percent,quota_exceeded}], hourly:[{ts,count,blocked}], latency:{avg,p95}}` |
 | GET | `/api/v1/system` | `{version, uptime_s, public_ip, panel_domain, doh_url, dot_host, dns_port, dot_enabled, doh_public, public_resolver, cache:{size,hits,misses,hit_rate}, upstreams:[{ip,latency_ms,ok,queries,errors}], rate_limited, blocklist:{remote_count,custom_count,last_update}}` |
 | POST | `/api/v1/upstreams/test` | Body `{"upstreams":["1.1.1.1",…]}` → `{results:[{ip,ok,latency_ms}]}` (real DNS query to each) |
 | GET | `/metrics` | Prometheus text format (auth required): query/blocked/cache/rate-limit counters, cache/blocklist gauges, per-upstream latency |
@@ -128,9 +129,10 @@ The owner creates them in the panel; they sign in at the portal page
 
 | Method | Path | Description |
 |---|---|---|
-| GET/POST | `/api/v1/subscribers` | List / create (admin). Body `{username,password,name?,enabled?,expires_at?|expires?,max_ips?,note?}`. Rows: `{id,username,name,enabled,expires_at,expires,max_ips,note,ips:[{id,ip,label,created_at,last_seen}],query_count_24h,queries_24h,sni_bytes_24h,traffic_bytes_24h}` (never the password hash) |
+| GET/POST | `/api/v1/subscribers` | List / create (admin). Body `{username,password,name?,enabled?,expires_at?|expires?,max_ips?,note?,traffic_limit_gb?,traffic_period_days?}`. Rows: `{id,username,name,enabled,expires_at,expires,max_ips,note,ips:[{id,ip,label,created_at,last_seen}],query_count_24h,queries_24h,sni_bytes_24h,traffic_bytes_24h,traffic_limit_gb,traffic_period_days,traffic_used_bytes,traffic_remaining_bytes,traffic_percent,quota_exceeded}` (never the password hash). `traffic_limit_gb:0` = unlimited (the default); `traffic_remaining_bytes`/`traffic_percent` are `null` when unlimited |
 | GET/PUT/DELETE | `/api/v1/subscribers/{id}` | Details / partial update (admin; `{enabled}` alone works, blank/omitted password keeps the old one) / delete |
 | POST | `/api/v1/subscribers/{id}/reset-password` | Body `{password}` (admin); also ends portal sessions |
+| POST | `/api/v1/subscribers/{id}/traffic/reset` | Admin. Zeroes the subscriber's routed-traffic counter for the current period and clears `quota_exceeded` → the updated subscriber row (or `{ok:true,...}` with the traffic fields) |
 | GET | `/api/v1/subscribers/{id}/ips` | Registered IPs |
 | DELETE | `/api/v1/subscribers/{id}/ips/{ip_id}` | Remove a registered IP |
 | POST | `/api/v1/portal/login` | Public, rate-limited. Body `{username,password}` → httpOnly `giksdns_portal` cookie. Errors: `401 unauthorized`, `403 subscriber_disabled`, `403 subscriber_expired`, `429 rate_limited` |
@@ -160,6 +162,16 @@ Behaviour notes:
   to internal Caddy with PROXY protocol (ACME challenges included),
   authorized smart traffic is relayed to the real origin. TLS is never
   terminated. Only TCP 80/443 is relayed; game UDP goes direct.
+- Traffic quota (v0.6.0): `traffic_limit_gb` caps the bytes a subscriber
+  may route through this server per `traffic_period_days` period
+  (0 = unlimited). Only relayed SmartDNS/SNI traffic counts, up + down;
+  plain DNS queries don't. Usage is measured over a rolling window of the
+  last `traffic_period_days` days (or since the last manual reset,
+  whichever is later), so old usage falls out on its own; reset early via
+  `POST /subscribers/{id}/traffic/reset`. Once
+  `quota_exceeded` is true the subscriber no longer gets smart answers —
+  smart domains resolve normally and connect direct — but ordinary DNS
+  (and whitelist access) keeps working.
 - `/api/v1/system` additionally returns `access_mode`,
   `smartdns_enabled`, `sni_proxy_enabled`, `downloads_via_proxy`,
   `subscribers_count`, `registered_ips_count`, `portal_url`.
@@ -181,7 +193,7 @@ Behaviour notes:
 | GET | `/api/v1/system/update-check` | `{current,latest,update_available,error}` from the GitHub `VERSION` file; 6h cache; offline → `latest:null` + `error` |
 | POST | `/api/v1/settings/alert-test` | Admin. Sends `{text,event:"test",ts}` to `alert_webhook_url` (or body `{alert_webhook_url}`/`{url}` override) → `{ok,status,error}`; 422 when unconfigured/invalid. Settings GET/PUT also accept `alert_webhook_url` (http/https or empty) and `log_retention_days` (0–3650, default 30, 0 = forever; hourly prune of query/SNI/audit logs). Webhook also fires on game failover (`game_failover`) and blocklist refresh failure (`blocklist_refresh_failed`), always in the background |
 | GET | `/api/v1/analytics/history?days=7` | `{days,items:[{hour_ts,total,blocked,refused,smart,cache}]}` hourly buckets, gaps filled, days capped at 30 |
-| GET | `/api/v1/portal/api/usage` | Portal session required → `{today:{queries,blocked},last_7_days:[{date,queries,blocked}],top_domains:[{qname,count}]}` for the subscriber's registered IPs |
+| GET | `/api/v1/portal/api/usage` | Portal session required → `{today:{queries,blocked},last_7_days:[{date,queries,blocked}],top_domains:[{qname,count}],quota:{traffic_limit_gb,traffic_period_days,traffic_used_bytes,traffic_remaining_bytes,traffic_percent,quota_exceeded}}` for the subscriber's registered IPs. The portal draws its usage bar from `quota`; `traffic_remaining_bytes`/`traffic_percent` are `null` when unlimited |
 
 ## DDNS
 

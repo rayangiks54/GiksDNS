@@ -5,7 +5,8 @@
 اولش برای گیمینگ ساختمش؛ می‌خواستم یه DNS داشته باشم که خودم کنترلش کنم،
 بعضی ترافیک‌ها رو از سرور خودم رد کنه و فقط آدم‌هایی که می‌شناسم بتونن ازش
 استفاده کنن. بعد کم‌کم چیزای دیگه هم بهش اضافه شد: بلاک تبلیغات، لاگ زنده،
-پورتال برای کاربرا، سرور بازی و بقیه. الان نسخه 0.5.0 ـه و هنوز دارم روش کار می‌کنم.
+پورتال برای کاربرا، سرور بازی، سقف حجم برای هر کاربر و بقیه. الان نسخه
+0.6.0 ـه و هنوز دارم روش کار می‌کنم.
 
 > English version is further down.
 
@@ -69,18 +70,28 @@ sudo giksdns
 ```
 
 یه منوی ساده باز می‌شه که از توش می‌تونی وضعیت سرویس‌ها رو ببینی، یوزر و
-پسورد ادمین رو عوض کنی، سرویس‌ها رو ری‌استارت کنی، لاگ‌ها رو ببینی، آپدیت
-کنی و بکاپ بگیری. برای وقتی خوبه که پسورد پنل رو یادت رفته یا پنل بالا
-نمیاد و نمی‌خوای درگیر دستورهای داکر بشی.
+پسورد ادمین رو عوض کنی، کاربر بسازی و سقف حجمش رو بذاری یا مصرفش رو صفر
+کنی، سرویس‌ها رو ری‌استارت کنی، لاگ‌ها رو ببینی، آپدیت کنی و بکاپ بگیری.
+برای وقتی خوبه که پسورد پنل رو یادت رفته یا پنل بالا نمیاد و نمی‌خوای
+درگیر دستورهای داکر بشی.
+
+یه نکته: منوی ترمینال و همه خروجی‌های سمت سرور (نصاب، آپدیت، بنر ورود SSH)
+از نسخه 0.6.0 کاملاً انگلیسی‌ان. دلیلش ساده‌ست: متن فارسی توی بیشتر
+ترمینال‌ها برعکس و به‌هم‌ریخته نشون داده می‌شه و خوندنش عذاب بود. پنل وب و
+پورتال کاربر مثل قبل فارسی و انگلیسی دارن؛ فقط سمت لینوکس انگلیسی شده.
 
 بدون منو هم کار می‌کنه:
 
 ```bash
-sudo giksdns status     # وضعیت کانتینرها و سلامت پنل
-sudo giksdns logs       # لاگ زنده سرویس‌ها
-sudo giksdns restart    # ری‌استارت
-sudo giksdns update     # آپدیت به آخرین نسخه
-giksdns --help          # راهنما
+sudo giksdns status     # container status and panel health
+sudo giksdns info       # connection info: DNS IP, DoH, DoT, panel, portal
+sudo giksdns logs       # live service logs
+sudo giksdns restart    # restart everything
+sudo giksdns users      # users with traffic usage vs their limit
+sudo giksdns quota      # change a user's traffic limit / reset usage
+sudo giksdns backup     # take a backup now
+sudo giksdns update     # update to the latest version
+giksdns --help          # help
 ```
 
 وقتی با SSH وارد سرور می‌شی هم یه بنر کوچیک می‌بینی که نسخه، آدرس پنل و آی‌پی
@@ -99,8 +110,21 @@ TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت و اکسپورت ف
 **وایت‌لیست و پورتال کاربر.** اگه عمومی بودن رو نمی‌خوای، حالت وایت‌لیست رو
 روشن کن. اون‌وقت فقط آی‌پی‌هایی که کاربرا توی پورتال ثبت کردن (و CIDRهایی که
 خودت مجاز کردی) می‌تونن ریزالو کنن؛ بقیه جواب REFUSED می‌گیرن. زون‌های خودت
-همچنان برای همه جواب داده می‌شن. هر کاربر سقف تعداد آی‌پی و تاریخ انقضا داره
-و مصرفش رو توی پورتال می‌بینه.
+همچنان برای همه جواب داده می‌شن. هر کاربر سقف تعداد آی‌پی، تاریخ انقضا و
+سقف حجم ترافیک داره و مصرفش رو توی پورتال می‌بینه.
+
+**سقف حجم برای هر کاربر.** موقع ساختن یا ویرایش کاربر می‌تونی براش سقف حجم
+بذاری: چند گیگ، توی چند روز. مثلاً ۱۰۰ گیگ در ۳۰ روز اخیر؛ یعنی مصرف
+همیشه روی یه بازه چرخان حساب می‌شه، نه اینکه اول ماه صفر بشه. صفر یعنی نامحدود و
+پیش‌فرض هم همینه، پس کاربرای قبلی چیزی حس نمی‌کنن. چیزی که شمرده می‌شه فقط
+ترافیکیه که واقعاً از سرور تو رد می‌شه، یعنی رله SmartDNS روی پورت 80 و
+443، رفت و برگشت با هم. خود کوئری‌های DNS حجم حساب نمی‌شن. وقتی کاربر به
+سقفش برسه، ترافیکش دیگه از سرور تو رد نمی‌شه و دامنه‌های هوشمند براش جواب
+عادی می‌گیرن و مستقیم وصل می‌شن؛ ولی DNSش قطع نمی‌شه و بقیه چیزا مثل قبل
+کار می‌کنه. با گذشت زمان مصرف قدیمی از بازه می‌افته بیرون و جا باز می‌شه؛
+دستی هم هر وقت خواستی از پنل یا منوی `giksdns` مصرفش رو صفر می‌کنی. کاربر هم توی پورتالش یه نوار می‌بینه که
+چقدر از حجمش رفته و چقدر مونده. توی آمار پنل هم معلومه کی بیشتر از همه
+ترافیک از سرور رد کرده.
 
 **SmartDNS.** این بخش اصلی ماجراست. یه سری دسته آماده هست: گیمینگ،
 پلی‌استیشن و ایکس‌باکس، دیسکورد و توییچ، موزیک و ویدیو، هوش مصنوعی،
@@ -109,6 +133,7 @@ TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت و اکسپورت ف
 مجاز دامنه هوشمند رو صدا می‌زنه، جواب DNS آی‌پی سرور توئه و اتصالش روی
 پورت 80 یا 443 از سرور تو رد می‌شه و می‌رسه به سرور اصلی. دانلود بازی جدا
 گیت داره و پیش‌فرض خاموشه، چون دانلود سنگین ترافیک سرورت رو می‌خوره.
+همین ترافیک رله‌شده‌ست که توی سقف حجم کاربرا شمرده می‌شه.
 
 **لاگ زنده.** توی پنل می‌بینی هر کاربر چی درخواست زده و چی شده: معمولی،
 بلاک‌شده، ردشده، هوشمند یا از کش. همه صفحه‌های پنل هم زنده به‌روز می‌شن و
@@ -216,6 +241,16 @@ cd /opt/giksdns && sudo bash uninstall.sh --purge  # همه‌چیز پاک می
 روشن نیست و آی‌پی‌ت ثبت شده. لاگ زنده پنل دقیقاً می‌گه درخواستت رسیده و
 رد شده یا اصلاً نرسیده.
 
+**کاربر می‌گه دیگه از سرور رد نمی‌شه ولی DNS کار می‌کنه.** به احتمال زیاد
+سقف حجمش تموم شده. توی پنل کنار اسمش مصرفش رو می‌بینی و خودش هم توی
+پورتالش نوار حجم رو می‌بینه. یا سقفش رو بیشتر کن یا مصرفش رو صفر کن؛
+DNS معمولی و بقیه سرویس‌ها توی این مدت قطع نشده بودن، فقط رله SmartDNS
+براش وایساده بود.
+
+**چرا منوی سرور انگلیسیه؟** چون فارسی توی ترمینال برعکس نشون داده می‌شه.
+از نسخه 0.6.0 همه‌چیز سمت لینوکس (منو، نصاب، بنر SSH) انگلیسیه. پنل و
+پورتال فارسی دارن و اونا سر جاشونن.
+
 **سرورم کوچیکه، می‌کشه؟** خود برنامه سبکه و فقط با کتابخانه استاندارد پایتون
 نوشته شده. روی سرور ۱ گیگ رم هم راحت کار می‌کنه. چیزی که ترافیک می‌خوره
 رله SmartDNS ـه، مخصوصاً اگه دانلود رو از پروکسی رد کنی.
@@ -265,7 +300,8 @@ Your own DNS server on a Linux box, with a web panel to run it.
 I built this for gaming first. I wanted a DNS I control, where some traffic
 goes through my own server and only people I know can use it. Then it grew:
 ad blocking, a live log, a portal for users, game servers, that sort of
-thing. Current version is 0.5.0 and I'm still working on it.
+thing, per-user traffic limits included. Current version is 0.6.0 and
+I'm still working on it.
 
 ## Install
 
@@ -330,16 +366,27 @@ sudo giksdns
 ```
 
 From there you can check service status, change the admin username and
-password, restart things, watch the logs, update and take a backup. Handy
-when you've forgotten the panel password or the panel won't come up and you
-don't feel like poking at Docker commands.
+password, create users and set or reset their traffic limit, restart
+things, watch the logs, update and take a backup. Handy when you've
+forgotten the panel password or the panel won't come up and you don't feel
+like poking at Docker commands.
+
+One thing to know: the terminal menu and everything else on the server
+side (installer, update script, SSH banner) is in English only since
+0.6.0. Persian text renders reversed and mangled in most terminals, and
+reading it was painful. The web panel and the user portal still have
+Persian and English; only the Linux side went English-only.
 
 It also works without the menu:
 
 ```bash
 sudo giksdns status     # container status and panel health
+sudo giksdns info       # connection info: DNS IP, DoH, DoT, panel, portal
 sudo giksdns logs       # live service logs
 sudo giksdns restart    # restart everything
+sudo giksdns users      # users with traffic usage vs their limit
+sudo giksdns quota      # change a user's traffic limit / reset usage
+sudo giksdns backup     # take a backup now
 sudo giksdns update     # update to the latest version
 giksdns --help          # help
 ```
@@ -361,8 +408,23 @@ default to 1.1.1.1 and 8.8.8.8 and can be changed in the panel.
 **Whitelist and the user portal.** If you don't want it public, turn on
 whitelist mode. Then only IPs users registered in the portal (plus CIDRs
 you allow yourself) can resolve; everyone else gets REFUSED. Your own zones
-still answer for everybody. Each user has an IP limit and an optional
-expiry date, and can see their usage in the portal.
+still answer for everybody. Each user has an IP limit, an optional expiry
+date and a traffic limit, and can see their usage in the portal.
+
+**Traffic limit per user.** When you create or edit a user you can cap how
+much traffic they may route through your server: a number of GB over a
+number of days, say 100 GB in the last 30 days. It's a rolling window,
+not a counter that resets on the first of the month. Zero means unlimited, and that's
+the default, so existing users won't notice anything. Only traffic that
+actually passes through your server counts, meaning the SmartDNS relay on
+ports 80 and 443, up and down together. Plain DNS queries don't count.
+When a user hits the cap, their traffic stops going through your server
+and smart domains resolve normally and connect direct; their DNS keeps
+working and nothing else changes. Old usage falls out of the window as
+time passes, and you can reset it by hand any time from the panel or the
+`giksdns` menu. Users see a usage bar in their portal showing how much
+they've used and how much is left, and the panel analytics show who routed
+the most traffic through the server.
 
 **SmartDNS.** This is the main thing. There are preset categories: gaming,
 PlayStation/Xbox, Discord/Twitch, music/video, AI, developer tools, social,
@@ -371,6 +433,7 @@ own domains. When an authorized user looks up a smart domain, the DNS
 answer is your server's IP and their connection on port 80 or 443 goes
 through your server to the real origin. Game downloads have their own
 toggle and it's off by default, because downloads eat your traffic.
+That relayed traffic is exactly what the per-user traffic limit counts.
 
 **Live log.** The panel shows what each user asked for and what happened:
 normal, blocked, refused, smart or from cache. Every page updates live, no
@@ -485,6 +548,16 @@ firewall first; it's often closed there while everything on the server
 looks fine. Then check whitelist mode and whether your IP is registered.
 The live log tells you whether your query arrived and was refused, or never
 arrived at all.
+
+**A user says traffic stopped going through the server, but DNS works.**
+They've probably hit their traffic limit. You can see their usage next to
+their name in the panel, and they see the usage bar in their portal.
+Raise the limit or reset their usage. Plain DNS was never cut off, only
+the SmartDNS relay stopped for them.
+
+**Why is the server menu in English?** Because Persian renders reversed in
+terminals. Since 0.6.0 everything on the Linux side (menu, installer, SSH
+banner) is English-only. The panel and portal still have Persian.
 
 **My server is small. Will it cope?** The app itself is light and written
 with only the Python standard library. It runs fine on a 1 GB RAM box. What

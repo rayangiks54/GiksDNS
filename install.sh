@@ -30,13 +30,26 @@ for arg in "$@"; do
   esac
 done
 
-info()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
-ok()    { printf '\033[1;32m  ✓\033[0m %s\n' "$*"; }
-step()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
-warn()  { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
-die()   { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+if [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = "dumb" ] || [ ! -t 1 ]; then
+  info()  { printf '==> %s\n' "$*"; }
+  ok()    { printf '  [ok] %s\n' "$*"; }
+  step()  { printf '\n> %s\n' "$*"; }
+  warn()  { printf 'WARNING: %s\n' "$*" >&2; }
+  die()   { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+else
+  info()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+  ok()    { printf '\033[1;32m  [ok]\033[0m %s\n' "$*"; }
+  step()  { printf '\n\033[1;36m> %s\033[0m\n' "$*"; }
+  warn()  { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
+  die()   { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+fi
 
 banner() {
+  if [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = "dumb" ] || [ "${COLUMNS:-80}" -lt 62 ] 2>/dev/null; then
+    printf '  GiksDNS\n'
+    printf '  DNS panel for gaming and everything else - automatic HTTPS, SmartDNS, live log\n\n'
+    return 0
+  fi
   # Blurple -> violet -> cyan gradient, one shade per line.
   local line colors="99 105 111 117 123 51" color
   exec 3<<'EOF'
@@ -52,7 +65,7 @@ EOF
     printf '\033[1;38;5;%dm%s\033[0m\n' "$color" "$line"
   done
   exec 3<&-
-  printf '\033[2m  پنل DNS و سرورهای بازی — HTTPS خودکار، SmartDNS، لاگ زنده\033[0m\n\n'
+  printf '\033[2m  DNS panel for gaming and everything else - automatic HTTPS, SmartDNS, live log\033[0m\n\n'
 }
 
 # ---------------------------------------------------------------- checks ---
@@ -384,9 +397,9 @@ done
 install_cli_and_motd() {
   if [ -f "$INSTALL_DIR/cli/giksdns" ]; then
     if install -m 0755 "$INSTALL_DIR/cli/giksdns" /usr/local/bin/giksdns 2>/dev/null; then
-      ok "دستور مدیریت نصب شد: giksdns"
+      ok "Management command installed: giksdns"
     else
-      warn "نصب دستور giksdns در /usr/local/bin نشد."
+      warn "Could not install the giksdns command to /usr/local/bin."
     fi
   fi
   if [ -d /etc/update-motd.d ]; then
@@ -400,9 +413,15 @@ DOMAIN=""
 [ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -d '\r')
 VER=""
 [ -f "\$DIR/VERSION" ] && VER=\$(tr -d ' \t\r\n' < "\$DIR/VERSION")
-printf '\033[1;38;5;99m  GiksDNS\033[0m %s\n' "\$VER"
-[ -n "\$DOMAIN" ] && printf '  پنل: \033[38;5;51mhttps://%s\033[0m\n' "\$DOMAIN"
-printf '  مدیریت سرور: دستور \033[1mgiksdns\033[0m را بزنید\n'
+if [ -n "\${NO_COLOR:-}" ]; then
+  printf '  GiksDNS %s\n' "\$VER"
+  [ -n "\$DOMAIN" ] && printf '  Panel: https://%s\n' "\$DOMAIN"
+  printf '  Manage this server: run giksdns\n'
+else
+  printf '\033[1;38;5;99m  GiksDNS\033[0m %s\n' "\$VER"
+  [ -n "\$DOMAIN" ] && printf '  Panel: \033[38;5;51mhttps://%s\033[0m\n' "\$DOMAIN"
+  printf '  Manage this server: run \033[1mgiksdns\033[0m\n'
+fi
 MOTD
     chmod 0755 /etc/update-motd.d/99-giksdns 2>/dev/null || true
   fi
@@ -430,7 +449,7 @@ fi
 if [ -n "$GENERATED_PASSWORD" ]; then
   printf '\033[1;32m│\033[0m  Password: %s   \033[1;33m<-- save it now, not shown again\033[0m\n' "$GENERATED_PASSWORD"
 fi
-printf '\033[1;32m│\033[0m  مدیریت از ترمینال: دستور \033[1;36mgiksdns\033[0m را بزنید (منوی تنظیمات سرور)\n'
+printf '\033[1;32m│\033[0m  Manage from the terminal: run \033[1;36mgiksdns\033[0m (server settings menu)\n'
 printf '\033[1;32m╰──────────────────────────────────────────────────────────────╯\033[0m\n'
 cat <<'EOF'
 

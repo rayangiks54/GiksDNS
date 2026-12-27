@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS query_log (
     cache_hit INTEGER NOT NULL DEFAULT 0, protocol TEXT NOT NULL DEFAULT 'udp'
 );
 CREATE INDEX IF NOT EXISTS idx_query_ts ON query_log(ts);
+CREATE INDEX IF NOT EXISTS idx_query_client_ts ON query_log(client_ip, ts);
+CREATE INDEX IF NOT EXISTS idx_query_qname_ts ON query_log(qname, ts);
 CREATE TABLE IF NOT EXISTS game_servers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL, game_type TEXT NOT NULL DEFAULT 'generic',
@@ -115,7 +117,14 @@ CREATE TABLE IF NOT EXISTS subscribers (
     expires_at REAL,
     max_ips INTEGER NOT NULL DEFAULT 3,
     note TEXT,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    -- v0.6.0 traffic quota: routed (SNI relay) bytes per rolling period.
+    -- traffic_limit_gb=0 means unlimited.
+    traffic_limit_gb REAL NOT NULL DEFAULT 0,
+    traffic_period_days INTEGER NOT NULL DEFAULT 30,
+    traffic_reset_at REAL NOT NULL DEFAULT 0,
+    traffic_alerted_at REAL NOT NULL DEFAULT 0,
+    traffic_warned_at REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS subscriber_ips (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -146,6 +155,8 @@ CREATE TABLE IF NOT EXISTS sni_log (
     duration_ms REAL, result TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sni_ts ON sni_log(ts);
+CREATE INDEX IF NOT EXISTS idx_sni_client_ts ON sni_log(client_ip, ts);
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
 -- v0.4.0: DNS rewrites, per-subscriber content policy, named clients.
 CREATE TABLE IF NOT EXISTS rewrites (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -243,6 +254,13 @@ class Database:
         ("resolver_clients", "enabled", "INTEGER NOT NULL DEFAULT 1"),
         ("resolver_clients", "rate_limit_qps", "REAL"),
         ("resolver_clients", "note", "TEXT"),
+        # v0.6.0 per-subscriber traffic quota.
+        ("subscribers", "traffic_limit_gb", "REAL NOT NULL DEFAULT 0"),
+        ("subscribers", "traffic_period_days",
+         "INTEGER NOT NULL DEFAULT 30"),
+        ("subscribers", "traffic_reset_at", "REAL NOT NULL DEFAULT 0"),
+        ("subscribers", "traffic_alerted_at", "REAL NOT NULL DEFAULT 0"),
+        ("subscribers", "traffic_warned_at", "REAL NOT NULL DEFAULT 0"),
     ]
 
     def init_schema(self):
@@ -298,6 +316,13 @@ class Database:
         cur = conn.execute(sql, params)
         conn.commit()
         return cur.lastrowid
+
+    def execute_count(self, sql, params=()):
+        """Execute and return affected row count (conditional updates)."""
+        conn = self.conn()
+        cur = conn.execute(sql, params)
+        conn.commit()
+        return cur.rowcount or 0
 
     # -- settings ------------------------------------------------------------
     def get_setting(self, key, default=None):

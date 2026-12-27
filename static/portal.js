@@ -29,6 +29,12 @@ fa: {
   usage:'مصرف شما', usage_today:'درخواست‌های امروز', usage_week:'۷ روز گذشته',
   usage_blocked:'تبلیغ مسدودشده', usage_top:'پرتکرارترین دامنه‌ها', usage_none:'هنوز مصرفی ثبت نشده است.',
   help_usage:'چند بار از DNS استفاده کرده‌اید و چند تبلیغ برایتان مسدود شده است.',
+  quota:'حجم شما', quota_used:'مصرف‌شده', quota_remaining:'باقی‌مانده', quota_of:'از',
+  quota_unlimited:'نامحدود', quota_period:'بازهٔ {x} روزه', quota_exceeded:'حجم شما تمام شده است',
+  quota_exceeded_note:'حجم عبوری از سرور تمام شده، برای همین سایت‌ها و بازی‌های انتخابی دیگر از مسیر سرور رد نمی‌شوند. خود DNS هنوز کار می‌کند و بقیه اینترنت عادی است. با شروع بازهٔ بعدی، حجم خودکار از اول حساب می‌شود.',
+  quota_ok_note:'فقط ترافیکی که از مسیر سرور رد می‌شود از حجم شما کم می‌شود؛ استفاده عادی از DNS حجم نمی‌خورد.',
+  quota_unlimited_note:'برای حساب شما سقف حجمی گذاشته نشده است.',
+  help_quota:'حجم ترافیکی که از مسیر سرور برای شما رد شده است. وقتی تمام شود فقط عبور از سرور قطع می‌شود و خود DNS همچنان کار می‌کند.',
   tabs:{windows:'ویندوز',android:'اندروید',ios:'آیفون',ps:'پلی‌استیشن',xbox:'ایکس‌باکس',router:'مودم'},
 },
 en: {
@@ -59,6 +65,12 @@ en: {
   usage:'Your usage', usage_today:'Requests today', usage_week:'Last 7 days',
   usage_blocked:'Ads blocked', usage_top:'Top domains', usage_none:'No usage recorded yet.',
   help_usage:'How often you used the DNS and how many ads were blocked for you.',
+  quota:'Your traffic', quota_used:'Used', quota_remaining:'Remaining', quota_of:'of',
+  quota_unlimited:'Unlimited', quota_period:'per {x} days', quota_exceeded:'You are out of traffic',
+  quota_exceeded_note:'Your relayed traffic is used up, so chosen sites and games no longer route through the server. DNS itself still works and the rest of the internet is normal. Your quota restarts automatically next period.',
+  quota_ok_note:'Only traffic routed through the server counts toward your quota; normal DNS use does not.',
+  quota_unlimited_note:'No traffic cap is set on your account.',
+  help_quota:'Traffic relayed through the server for you. When it runs out, only relaying stops — DNS itself keeps working.',
   tabs:{windows:'Windows',android:'Android',ios:'iPhone',ps:'PlayStation',xbox:'Xbox',router:'Router'},
 }};
 const GUIDES = {
@@ -83,19 +95,75 @@ try { lang = localStorage.getItem('giksdns_lang') === 'en' ? 'en' : 'fa'; } catc
 const t = (k) => I18N[lang][k] || I18N.en[k] || k;
 const esc = (v) => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;')
   .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-let me = null, guideTab = 'windows', usage = null;
+let me = null, guideTab = 'windows', usage = null, usageTimer = null;
 const num = (v) => (v == null || isNaN(Number(v)) ? '—' : Number(v).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US'));
+const fmtBytes = (v) => {
+  v = Number(v); if (!isFinite(v) || v < 0) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return num(Math.round(v * 10) / 10) + ' ' + u[i];
+};
+function quotaCard() {
+  const q = usage && usage.quota;
+  if (!q) return '';
+  const limitGb = Math.max(0, Number(q.limit_gb) || 0);
+  const used = Math.max(0, Number(q.used_bytes) || 0);
+  const period = Number(q.period_days) || 30;
+  if (!limitGb) {
+    return '<div class="card quota-card"><h2>' + esc(t('quota')) + helpBtn('help_quota') + '</h2>' +
+      '<div class="quota-unlimited"><b>' + fmtBytes(used) + '</b>' +
+      '<span class="badge ok">' + esc(t('quota_unlimited')) + '</span></div>' +
+      '<p class="muted small">' + esc(t('quota_unlimited_note')) + '</p></div>';
+  }
+  let remaining = q.remaining_bytes == null ? null : Math.max(0, Number(q.remaining_bytes) || 0);
+  if (remaining == null) remaining = Math.max(0, limitGb * 1073741824 - used);
+  let percent;
+  if (used + remaining > 0) percent = used / (used + remaining) * 100;
+  else if (q.percent != null && isFinite(Number(q.percent))) {
+    percent = Number(q.percent); if (percent > 0 && percent <= 1) percent *= 100;
+  } else percent = used / (limitGb * 1073741824) * 100;
+  const exceeded = !!q.exceeded || percent >= 100;
+  const width = Math.max(0, Math.min(100, percent));
+  const cls = exceeded ? 'bad' : percent > 80 ? 'warn' : '';
+  const r = 52, circ = 2 * Math.PI * r;
+  const pctText = num(Math.round(percent * 10) / 10) + (lang === 'fa' ? '٪' : '%');
+  return '<div class="card quota-card' + (exceeded ? ' exceeded' : '') + '"><h2>' + esc(t('quota')) +
+    helpBtn('help_quota') + '</h2>' +
+    '<div class="quota-main"><div class="quota-ring" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
+    Math.round(width) + '" aria-label="' + esc(t('quota')) + '">' +
+    '<svg viewBox="0 0 128 128"><circle class="quota-ring-bg" cx="64" cy="64" r="' + r + '"/>' +
+    '<circle class="quota-ring-fg ' + cls + '" cx="64" cy="64" r="' + r + '" stroke-dasharray="' +
+    (circ * width / 100).toFixed(1) + ' ' + circ.toFixed(1) + '"/></svg>' +
+    '<div class="quota-ring-center"><b>' + pctText + '</b><span>' + esc(t('quota_used')) + '</span></div></div>' +
+    '<div class="quota-facts">' +
+    '<div><span>' + esc(t('quota_used')) + '</span><b>' + fmtBytes(used) + ' ' + esc(t('quota_of')) + ' ' +
+    fmtBytes(limitGb * 1073741824) + '</b></div>' +
+    '<div><span>' + esc(t('quota_remaining')) + '</span><b>' + fmtBytes(remaining) + '</b></div>' +
+    '<div><span>' + esc(t('quota_period').replace('{x}', num(period))) + '</span><b>' +
+    esc(exceeded ? t('quota_exceeded') : t('quota_remaining')) + '</b></div>' +
+    '</div></div>' +
+    '<div class="quota-track"><span class="quota-fill ' + cls + '" style="width:' + width + '%"></span></div>' +
+    (exceeded
+      ? '<div class="quota-alert" role="alert"><b>' + esc(t('quota_exceeded')) + '</b><span>' +
+        esc(t('quota_exceeded_note')) + '</span></div>'
+      : '<p class="muted small">' + esc(t('quota_ok_note')) + '</p>') + '</div>';
+}
 function usageCard() {
   if (!usage) return '';
   const today = usage.today || {};
-  const week = usage.last_7_days || usage.week || usage.last7days || {};
+  const weekRaw = usage.last_7_days || usage.week || usage.last7days || {};
+  const week = Array.isArray(weekRaw)
+    ? weekRaw.reduce((a, r) => ({ queries: a.queries + (Number(r.queries != null ? r.queries : r.count) || 0),
+        blocked: a.blocked + (Number(r.blocked) || 0) }), { queries: 0, blocked: 0 })
+    : weekRaw;
   const top = usage.top_domains || usage.top || [];
   const stat = (label, val) => '<div class="usage-stat"><b>' + num(val) + '</b><span>' + esc(label) + '</span></div>';
-  return '<div class="card usage-card"><h2>' + esc(t('usage')) + helpBtn('help_usage') + '</h2>' +
+  return '<div id="quota-wrap">' + quotaCard() + '</div>' +
+    '<div class="card usage-card"><h2>' + esc(t('usage')) + helpBtn('help_usage') + '</h2>' +
     '<div class="usage-grid">' +
     stat(t('usage_today'), today.queries != null ? today.queries : today.count) +
     stat(t('usage_week'), week.queries != null ? week.queries : week.count) +
-    stat(t('usage_blocked'), (today.blocked || 0) + (week.blocked && week !== today ? 0 : 0) || today.blocked) +
+    stat(t('usage_blocked'), today.blocked) +
     '</div>' +
     (top.length
       ? '<h3 class="usage-top-title">' + esc(t('usage_top')) + '</h3>' + top.slice(0, 5).map((r) => {
@@ -210,7 +278,9 @@ function shell(inner) {
   const lo = document.getElementById('logout-btn');
   if (lo) lo.addEventListener('click', async () => {
     try { await api('/api/v1/portal/logout', { method: 'POST', body: {} }); } catch (e) { /* ignore */ }
-    me = null; renderLogin();
+    me = null; usage = null;
+    if (usageTimer) { clearInterval(usageTimer); usageTimer = null; }
+    renderLogin();
   });
 }
 function renderLogin(errorMsg) {
@@ -324,11 +394,23 @@ function renderMe() {
     btn.disabled = false; btn.textContent = t('test_btn');
   });
 }
+async function refreshUsage() {
+  if (!me || document.hidden) return;
+  try {
+    const fresh = await api('/api/v1/portal/api/usage');
+    usage = fresh;
+    const wrap = document.getElementById('quota-wrap');
+    if (wrap) wrap.innerHTML = quotaCard();
+  } catch (e) { /* keep last known quota on screen */ }
+}
 async function loadMe() {
   me = await api('/api/v1/portal/me');
   try { usage = await api('/api/v1/portal/api/usage'); } catch (e) { usage = null; }
   renderMe();
+  if (usageTimer) clearInterval(usageTimer);
+  usageTimer = setInterval(refreshUsage, 15000);
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshUsage(); });
 (async function init() {
   document.getElementById('root').innerHTML = '<div class="spinner" role="status"></div>';
   try { await loadMe(); }

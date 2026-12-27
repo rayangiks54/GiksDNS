@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import mimetypes
 import os
 import platform
@@ -28,7 +29,7 @@ from .validation import (
     validate_username,
 )
 
-VERSION_FALLBACK = "0.5.0"
+VERSION_FALLBACK = "0.6.0"
 MAX_BODY_BYTES = 5 * 1024 * 1024
 SESSION_TTL = 7 * 24 * 3600
 PORTAL_SESSION_TTL = 30 * 24 * 3600
@@ -658,6 +659,7 @@ def make_handler(app):
                 app.engine.resolver.invalidate_custom()
                 app.engine.resolver.invalidate_rewrites()
                 app.engine.resolver.invalidate_policies()
+                app.engine.resolver.smart.invalidate_quota()
                 app.engine.resolver.smart.invalidate_custom()
                 db.audit(user, "backup.restore", "", self.client_ip)
                 return self._send(200, {"ok": True})
@@ -894,6 +896,8 @@ def make_handler(app):
                     " GROUP BY client_ip ORDER BY count DESC LIMIT 10", (day_ago,)),
                 "recent_queries": [enrich_query(r) for r in db.query(
                     _QUERY_SELECT + " ORDER BY q.id DESC LIMIT 20")],
+                "top_traffic_users":
+                    app.engine.resolver.smart.top_traffic_users(30),
                 "health": {"dns_udp": True, "dns_tcp": True, "panel": True, "db": True},
                 "system": dict(self._system_info(),
                                uptime_seconds=int(time.time() - app.started_at)),
@@ -1159,7 +1163,11 @@ def make_handler(app):
                 raise ValidationError("game_type must be minecraft, fivem or generic")
             ip = validate_ip(body.get("ip"))
             backup_ip = validate_ip(body["backup_ip"]) if body.get("backup_ip") else None
-            port = int(body.get("port") or (25565 if game_type == "minecraft" else 30120))
+            try:
+                port = int(body.get("port")
+                           or (25565 if game_type == "minecraft" else 30120))
+            except (TypeError, ValueError):
+                raise ValidationError("port must be a number")
             if not 1 <= port <= 65535:
                 raise ValidationError("port out of range")
             zone_id = body.get("zone_id") or None
@@ -1416,7 +1424,10 @@ def make_handler(app):
                                str(self._safe_int(body["log_retention"], 20000, 0, 1000000)))
             if body.get("log_retention_days") is not None:
                 try:
-                    days = int(float(body["log_retention_days"]))
+                    days_value = float(body["log_retention_days"])
+                    if not math.isfinite(days_value):
+                        raise ValueError("not finite")
+                    days = int(days_value)
                 except (TypeError, ValueError):
                     raise ValidationError("log_retention_days must be a number")
                 if not 0 <= days <= 3650:
@@ -1440,7 +1451,10 @@ def make_handler(app):
                                 ("blocklist_refresh_hours", 0, 8760)):
                 if body.get(key) is not None:
                     try:
-                        numeric[key] = str(max(lo, min(float(body[key]), hi)))
+                        value = float(body[key])
+                        if not math.isfinite(value):
+                            raise ValueError("not finite")
+                        numeric[key] = str(max(lo, min(value, hi)))
                     except (TypeError, ValueError):
                         raise ValidationError(f"{key} must be a number")
             for key, value in numeric.items():
@@ -1664,6 +1678,9 @@ def make_handler(app):
                 "hourly": hourly,
                 "latency": {"avg": round(row["avg_latency"], 2),
                             "p95": round(p95, 2)},
+                # v0.6.0: routed-traffic leaders (quota usage), 30 days.
+                "top_traffic_users":
+                    app.engine.resolver.smart.top_traffic_users(30),
             }
 
         def _system_info(self):
@@ -1712,6 +1729,14 @@ def make_handler(app):
             totals = db.query_one(
                 "SELECT COUNT(*) q, COALESCE(SUM(blocked),0) b FROM query_log")
             info = resolver.blocklist_info()
+            sni = db.query_one(
+                "SELECT COUNT(*) c,"
+                " COALESCE(SUM(bytes_up+bytes_down),0) b FROM sni_log")
+            smart = resolver.smart
+            quota_exceeded = sum(
+                1 for r in db.query(
+                    "SELECT * FROM subscribers WHERE traffic_limit_gb>0")
+                if smart.quota_view(r)["quota_exceeded"])
             lines = [
                 "# HELP giksdns_queries_total DNS queries logged",
                 "# TYPE giksdns_queries_total counter",
@@ -1737,6 +1762,18 @@ def make_handler(app):
                 "# HELP giksdns_uptime_seconds Panel uptime",
                 "# TYPE giksdns_uptime_seconds gauge",
                 f"giksdns_uptime_seconds {int(time.time() - app.started_at)}",
+                "# HELP giksdns_sni_relay_connections_total Relayed/refused"
+                " SNI connections logged",
+                "# TYPE giksdns_sni_relay_connections_total counter",
+                f"giksdns_sni_relay_connections_total {sni['c']}",
+                "# HELP giksdns_sni_relay_bytes_total Routed SNI bytes"
+                " (up+down, all time in log)",
+                "# TYPE giksdns_sni_relay_bytes_total counter",
+                f"giksdns_sni_relay_bytes_total {sni['b']}",
+                "# HELP giksdns_quota_exceeded_subscribers Subscribers"
+                " currently over their traffic quota",
+                "# TYPE giksdns_quota_exceeded_subscribers gauge",
+                f"giksdns_quota_exceeded_subscribers {quota_exceeded}",
                 "# HELP giksdns_upstream_latency_ms Upstream EWMA latency",
                 "# TYPE giksdns_upstream_latency_ms gauge",
             ]
@@ -1760,7 +1797,12 @@ def make_handler(app):
         def _parse_expires(value):
             if value is None or value == "":
                 return None
+            if isinstance(value, bool):
+                raise ValidationError("expires_at must be a timestamp or ISO date")
             if isinstance(value, (int, float)):
+                if not math.isfinite(float(value)):
+                    raise ValidationError(
+                        "expires_at must be a timestamp or ISO date")
                 return float(value)
             text = str(value).strip()
             try:
@@ -1775,6 +1817,53 @@ def make_handler(app):
             if parsed.tzinfo is None:
                 parsed = parsed.replace(tzinfo=timezone.utc)
             return parsed.timestamp()
+
+        @staticmethod
+        def _parse_max_ips(value):
+            if isinstance(value, bool):
+                raise ValidationError("max_ips must be between 1 and 100")
+            try:
+                parsed = float(value)
+            except (TypeError, ValueError):
+                raise ValidationError("max_ips must be between 1 and 100")
+            if not math.isfinite(parsed) or parsed != int(parsed) \
+                    or not 1 <= int(parsed) <= 100:
+                raise ValidationError("max_ips must be between 1 and 100")
+            return int(parsed)
+
+        @staticmethod
+        def _parse_traffic(body, existing=None):
+            """(traffic_limit_gb, traffic_period_days) validated (v0.6.0).
+
+            Absent fields keep the existing row's values (PUT partial
+            updates); 0 GB = unlimited.
+            """
+            existing = existing or {}
+            limit = body.get("traffic_limit_gb",
+                             existing.get("traffic_limit_gb", 0))
+            period = body.get("traffic_period_days",
+                              existing.get("traffic_period_days", 30))
+            if isinstance(limit, bool) or isinstance(period, bool):
+                raise ValidationError(
+                    "traffic_limit_gb/traffic_period_days must be numbers")
+            try:
+                limit = float(limit)
+            except (TypeError, ValueError):
+                raise ValidationError("traffic_limit_gb must be a number")
+            if not math.isfinite(limit) or not 0 <= limit <= 100000:
+                raise ValidationError(
+                    "traffic_limit_gb must be between 0 and 100000")
+            try:
+                period_value = float(period)
+            except (TypeError, ValueError):
+                raise ValidationError(
+                    "traffic_period_days must be a number")
+            if not math.isfinite(period_value) \
+                    or period_value != int(period_value) \
+                    or not 1 <= int(period_value) <= 365:
+                raise ValidationError(
+                    "traffic_period_days must be between 1 and 365")
+            return limit, int(period_value)
 
         def _subscriber_view(self, row):
             db = app.db
@@ -1794,7 +1883,9 @@ def make_handler(app):
             policy_row = db.query_one(
                 "SELECT * FROM subscriber_policies WHERE subscriber_id=?",
                 (row["id"],))
+            quota = app.engine.resolver.smart.quota_view(row)
             return {
+                **quota,
                 "policy": parse_policy_row(policy_row),
                 "id": row["id"], "username": row["username"],
                 "name": row.get("name"), "enabled": bool(row.get("enabled", 1)),
@@ -1821,17 +1912,19 @@ def make_handler(app):
                 if db.query_one("SELECT id FROM subscribers WHERE username=?",
                                 (username,)):
                     raise ApiError(409, "exists", "نام کاربری مشترک وجود دارد")
-                max_ips = body.get("max_ips") or 3
-                if not 1 <= int(max_ips) <= 100:
-                    raise ValidationError("max_ips must be between 1 and 100")
+                max_ips = self._parse_max_ips(body.get("max_ips") or 3)
+                limit_gb, period_days = self._parse_traffic(body)
                 sub_id = db.execute(
                     "INSERT INTO subscribers(username,password_hash,name,enabled,"
-                    "expires_at,max_ips,note,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                    "expires_at,max_ips,note,created_at,traffic_limit_gb,"
+                    "traffic_period_days) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     (username, auth.hash_password(password),
                      (body.get("name") or None),
                      0 if body.get("enabled") is False else 1,
                      self._parse_expires(body.get("expires_at", body.get("expires"))),
-                     int(max_ips), (body.get("note") or None), time.time()))
+                     max_ips, (body.get("note") or None), time.time(),
+                     limit_gb, period_days))
+                app.engine.resolver.smart.invalidate_quota()
                 db.audit(user, "subscriber.create", username, self.client_ip)
                 return self._send(201, self._subscriber_view(db.query_one(
                     "SELECT * FROM subscribers WHERE id=?", (sub_id,))))
@@ -1850,22 +1943,25 @@ def make_handler(app):
                         (username, sub["id"]))
                     if clash:
                         raise ApiError(409, "exists", "نام کاربری مشترک وجود دارد")
-                    max_ips = body.get("max_ips", sub["max_ips"])
-                    if not 1 <= int(max_ips) <= 100:
-                        raise ValidationError("max_ips must be between 1 and 100")
+                    max_ips = self._parse_max_ips(
+                        body.get("max_ips", sub["max_ips"]))
                     expires = (self._parse_expires(
                                    body.get("expires_at", body.get("expires")))
                                if ("expires_at" in body or "expires" in body)
                                else sub["expires_at"])
+                    limit_gb, period_days = self._parse_traffic(body, sub)
                     db.execute(
                         "UPDATE subscribers SET username=?,name=?,enabled=?,"
-                        "expires_at=?,max_ips=?,note=? WHERE id=?",
+                        "expires_at=?,max_ips=?,note=?,traffic_limit_gb=?,"
+                        "traffic_period_days=? WHERE id=?",
                         (username,
                          body.get("name", sub.get("name")),
                          (0 if body.get("enabled") in (False, 0) else 1)
                          if "enabled" in body else sub["enabled"],
-                         expires, int(max_ips),
-                         body.get("note", sub.get("note")), sub["id"]))
+                         expires, max_ips,
+                         body.get("note", sub.get("note")),
+                         limit_gb, period_days, sub["id"]))
+                    app.engine.resolver.invalidate_policies()
                     if body.get("password"):
                         db.execute(
                             "UPDATE subscribers SET password_hash=? WHERE id=?",
@@ -1880,6 +1976,17 @@ def make_handler(app):
                     db.audit(user, "subscriber.delete", sub["username"],
                              self.client_ip)
                     return self._send(200, {"ok": True})
+                if len(seg) == 4 and seg[2] == "traffic" \
+                        and seg[3] == "reset" and method == "POST":
+                    db.execute(
+                        "UPDATE subscribers SET traffic_reset_at=?,"
+                        " traffic_alerted_at=0, traffic_warned_at=0"
+                        " WHERE id=?", (time.time(), sub["id"]))
+                    app.engine.resolver.smart.invalidate_quota()
+                    db.audit(user, "subscriber.traffic_reset",
+                             sub["username"], self.client_ip)
+                    return self._send(200, self._subscriber_view(db.query_one(
+                        "SELECT * FROM subscribers WHERE id=?", (sub["id"],))))
                 if len(seg) == 3 and seg[2] == "policy" and method == "PUT":
                     return self._subscriber_policy(sub, body, user)
                 if len(seg) == 3 and seg[2] == "reset-password" and method == "POST":
@@ -2005,6 +2112,7 @@ def make_handler(app):
                     "access_mode": smart.access_mode(),
                     "smartdns_enabled": smart.smartdns_enabled(),
                     "sni_proxy_enabled": smart.sni_proxy_enabled(),
+                    "quota": self._portal_quota(sub),
                 })
             if len(seg) == 2 and seg[1] == "status" and method == "GET":
                 recent_rows = [enrich_query(r) for r in db.query(
@@ -2025,6 +2133,7 @@ def make_handler(app):
                     "smart_test_domain": smart.smart_test_domain(),
                     "access_mode": smart.access_mode(),
                     "smartdns_enabled": smart.smartdns_enabled(),
+                    "quota": self._portal_quota(sub),
                 })
             if len(seg) == 2 and seg[1] == "register-ip" and method == "POST":
                 body = self._body_json()
@@ -2059,6 +2168,7 @@ def make_handler(app):
                     "created_at,last_seen) VALUES(?,?,?,?,?)",
                     (sub["id"], ip, (body.get("label") or None),
                      time.time(), time.time()))
+                app.engine.resolver.invalidate_policies()
                 db.audit({"id": None,
                           "username": f"subscriber:{sub['username']}"},
                          "portal.register_ip", ip, self.client_ip)
@@ -2078,12 +2188,26 @@ def make_handler(app):
                 if not row:
                     raise ApiError(404, "not_found", "ip not found")
                 db.execute("DELETE FROM subscriber_ips WHERE id=?", (row["id"],))
+                app.engine.resolver.invalidate_policies()
                 db.audit({"id": None,
                           "username": f"subscriber:{sub['username']}"},
                          "portal.ip_delete", row["ip"], self.client_ip)
                 return self._send(200, {"ok": True})
             raise ApiError(404, "not_found", "endpoint not found")
 
+
+        def _portal_quota(self, sub):
+            """Quota block for portal responses (v0.6.0)."""
+            view = app.engine.resolver.smart.quota_view(sub)
+            return {
+                "limit_gb": view["traffic_limit_gb"],
+                "period_days": view["traffic_period_days"],
+                "used_bytes": view["traffic_used_bytes"],
+                "remaining_bytes": view["traffic_remaining_bytes"],
+                "percent": view["traffic_percent"],
+                "exceeded": view["quota_exceeded"],
+                "reset_at": view["traffic_reset_at"],
+            }
 
         def _portal_usage(self, sub):
             """Usage stats for the logged-in subscriber (v0.4.0)."""
@@ -2124,6 +2248,7 @@ def make_handler(app):
                           "blocked": last_7_days[-1]["blocked"]},
                 "last_7_days": last_7_days,
                 "top_domains": top_domains,
+                "quota": self._portal_quota(sub),
             })
 
         # -- SmartDNS categories / custom domains --------------------------------

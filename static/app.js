@@ -161,6 +161,14 @@ fa: {
   cli_title:'دستور giksdns روی سرور', cli_about:'درباره و منوی سرور',
   cli_hint:'روی خود سرور لینوکس کافی است بنویسید giksdns تا یک منوی ساده باز شود؛ از همان‌جا می‌توانید نام کاربری و رمز مدیر را عوض کنید، وضعیت سرویس‌ها را ببینید، آپدیت کنید یا پشتیبان بگیرید — بدون باز کردن پنل.',
   cli_copy:'کپی دستور', feat_fast:'پاسخ سریع', feat_ads:'مسدودسازی تبلیغات', feat_game:'مخصوص بازی',
+  traffic_limit:'محدودیت حجم (گیگابایت)', traffic_limit_hint:'۰ یعنی نامحدود. فقط ترافیک عبوری از سرور (هوشمند) حساب می‌شود.',
+  traffic_period:'بازهٔ محاسبه حجم', period_days:'{x} روز', traffic_unlimited:'نامحدود',
+  traffic_remaining:'باقی‌مانده', traffic_exceeded:'حجم تمام شده', traffic_reset:'صفر کردن مصرف',
+  traffic_reset_confirm:'مصرف حجم «{x}» صفر شود؟ از همین لحظه دوباره از اول حساب می‌شود.',
+  traffic_reset_done:'مصرف حجم صفر شد.', traffic_top:'پرمصرف‌ترین کاربران',
+  quota_warn_users:'{x} کاربر حجمشان تمام شده است', cat_quota:'حجم تمام شده',
+  sort_default:'ترتیب پیش‌فرض', sort_traffic_desc:'بیشترین مصرف', sort_percent_desc:'نزدیک‌ترین به سقف حجم',
+  filter_exceeded_only:'فقط حجم‌تمام‌شده‌ها', traffic_of_period:'در بازهٔ {x} روزه',
 },
 en: {
   app_sub:'DNS & game-server management panel', login:'Sign in', username:'Username', password:'Password',
@@ -320,6 +328,14 @@ en: {
   cli_title:'The giksdns command on your server', cli_about:'About & server menu',
   cli_hint:'On the Linux server itself, just type giksdns to open a simple menu. From there you can change the admin username and password, check service status, update, or take a backup — no need to open this panel.',
   cli_copy:'Copy command', feat_fast:'Fast answers', feat_ads:'Ad blocking', feat_game:'Built for gaming',
+  traffic_limit:'Traffic limit (GB)', traffic_limit_hint:'0 means unlimited. Only traffic relayed via the server (SmartDNS) counts.',
+  traffic_period:'Quota period', period_days:'{x} days', traffic_unlimited:'Unlimited',
+  traffic_remaining:'Remaining', traffic_exceeded:'Out of traffic', traffic_reset:'Reset usage',
+  traffic_reset_confirm:'Reset traffic usage for “{x}”? Counting starts again from now.',
+  traffic_reset_done:'Traffic usage reset.', traffic_top:'Top traffic users',
+  quota_warn_users:'{x} user(s) are out of traffic', cat_quota:'Out of traffic',
+  sort_default:'Default order', sort_traffic_desc:'Highest usage', sort_percent_desc:'Closest to limit',
+  filter_exceeded_only:'Out of traffic only', traffic_of_period:'per {x} days',
 }};
 
 /* ============================== state ============================== */
@@ -345,7 +361,8 @@ const state = {
   lastToggleAt: 0, dashboardLive: null,
   liveLog: { entries: [], pending: [], paused: false, autoScroll: true,
     filter: 'all', search: '', userFilter: '', loaded: false,
-    counters: { all: 0, normal: 0, blocked: 0, refused: 0, smart: 0, cache: 0, error: 0, sni: 0 }, counted: new Set() },
+    counters: { all: 0, normal: 0, blocked: 0, refused: 0, smart: 0, cache: 0, error: 0, sni: 0, quota: 0 }, counted: new Set() },
+  subSort: 'default', subExceededOnly: false,
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const locale = () => (state.lang === 'fa' ? 'fa-IR' : 'en-US');
@@ -479,6 +496,11 @@ device_name:{fa:'اسم ساده این دستگاه، مثلاً «گوشی م�
 palette:{fa:'با Ctrl+K هر صفحه یا کاری را سریع پیدا و اجرا کنید، بدون گشتن در منو.',en:'Press Ctrl+K to quickly find any page or action without hunting in menus.'},
 accent:{fa:'رنگ اصلی پنل را عوض می‌کند؛ فقط برای همین مرورگر ذخیره می‌شود.',en:'Changes the panel accent color; saved in this browser only.'},
 queries_count:{fa:'این کاربر یا دستگاه در ۲۴ ساعت گذشته چند بار از DNS استفاده کرده است.',en:'How often this user/device used DNS in 24 hours.'},
+traffic_limit:{fa:'برای این کاربر سقف حجم بگذارید؛ مثلاً ۵۰ یعنی در هر بازه حداکثر ۵۰ گیگ ترافیک از سرور شما برایش رد می‌شود. صفر یعنی نامحدود. فقط ترافیک عبوری از سرور (دامنه‌های هوشمند) حساب می‌شود؛ خود DNS همیشه کار می‌کند و وقتی حجم تمام شود فقط عبور ترافیک قطع می‌شود.',en:'Cap this user’s relayed traffic, e.g. 50 = at most 50 GB per period through your server. 0 means unlimited. Only relayed (SmartDNS) traffic counts; DNS itself keeps working and only relaying stops when the quota runs out.'},
+traffic_period:{fa:'حجم در چه بازه‌ای حساب شود؛ بعد از پایان بازه، مصرف خودکار از اول شروع می‌شود.',en:'The window usage is counted over; when it ends, counting restarts automatically.'},
+traffic_reset:{fa:'مصرف ثبت‌شده این کاربر را همین حالا صفر می‌کند تا دوباره بتواند از ترافیک عبوری استفاده کند.',en:'Clears this user’s recorded usage right now so they can use relayed traffic again.'},
+top_traffic_users:{fa:'کاربرانی که بیشترین ترافیک عبوری از سرور شما را مصرف کرده‌اند.',en:'Users who consumed the most traffic relayed through your server.'},
+quota_exceeded_users:{fa:'این کاربران به سقف حجمشان رسیده‌اند؛ DNS برایشان کار می‌کند ولی ترافیک هوشمندشان از سرور رد نمی‌شود تا بازه بعدی یا صفر کردن مصرف.',en:'These users hit their traffic cap; DNS still works but smart traffic no longer relays until the next period or a usage reset.'},
 cli_menu:{fa:'اگر به پنل دسترسی ندارید، روی خود سرور دستور giksdns را بزنید؛ منویی باز می‌شود که از آن رمز مدیر، وضعیت سرویس و آپدیت را مدیریت می‌کنید.',en:'Locked out of the panel? Run giksdns on the server itself — a menu opens to manage the admin password, service status and updates.'},
 };
 function helpText(key) {
@@ -580,7 +602,72 @@ const switchHtml = (attrs, on, label) =>
   (on ? ' checked' : '') + '><span class="track"></span></span>' +
   (label ? '<span>' + esc(label) + '</span>' : '') + '</label>';
 
-
+/* ---- traffic quota (v0.6) ---- */
+const GB_BYTES = 1073741824;
+function quotaOf(s) {
+  s = s || {};
+  const limitGb = Math.max(0, Number(s.traffic_limit_gb) || 0);
+  const period = Number(s.traffic_period_days) || 30;
+  const used = Math.max(0, Number(s.traffic_used_bytes) || 0);
+  let remaining = s.traffic_remaining_bytes == null ? null
+    : Math.max(0, Number(s.traffic_remaining_bytes) || 0);
+  if (remaining == null && limitGb > 0) remaining = Math.max(0, limitGb * GB_BYTES - used);
+  let percent = null;
+  if (limitGb > 0) {
+    if (remaining != null && used + remaining > 0) percent = used / (used + remaining) * 100;
+    else if (s.traffic_percent != null && isFinite(Number(s.traffic_percent))) {
+      percent = Number(s.traffic_percent);
+      if (percent > 0 && percent <= 1) percent *= 100;
+    } else percent = used / (limitGb * GB_BYTES) * 100;
+  }
+  const exceeded = limitGb > 0 && (!!s.quota_exceeded || (percent != null && percent >= 100));
+  return { limitGb, period, used, remaining, percent, exceeded, unlimited: limitGb <= 0 };
+}
+function quotaBarHtml(s) {
+  const q = quotaOf(s);
+  if (q.unlimited) {
+    return '<div class="quota-cell"><div class="quota-line"><b>' + fmtBytes(q.used) + '</b>' +
+      '<span class="badge plain">' + esc(t('traffic_unlimited')) + '</span></div></div>';
+  }
+  const pctVal = q.percent == null ? 0 : q.percent;
+  const width = Math.max(0, Math.min(100, pctVal));
+  const cls = q.exceeded ? 'bad' : pctVal > 80 ? 'warn' : '';
+  return '<div class="quota-cell' + (q.exceeded ? ' exceeded' : '') + '">' +
+    '<div class="quota-line"><b>' + fmtBytes(q.used) + '</b><span class="muted">' + esc(t('of')) + ' ' +
+    fmtBytes(q.limitGb * GB_BYTES) + '</span><span class="quota-pct">' + pct(pctVal / 100) + '</span>' +
+    (q.exceeded ? '<span class="badge quota">' + esc(t('traffic_exceeded')) + '</span>' : '') + '</div>' +
+    '<div class="quota-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
+    Math.round(width) + '" aria-label="' + esc(t('traffic_limit')) + '">' +
+    '<span class="quota-fill ' + cls + '" style="width:' + width + '%"></span></div>' +
+    '<div class="quota-sub">' + esc(t('traffic_remaining')) + ': ' + fmtBytes(q.remaining) +
+    ' · ' + esc(t('traffic_of_period').replace('{x}', num(q.period))) + '</div></div>';
+}
+function trafficRankList(rows) {
+  rows = (rows || []).filter((r) => r && (Number(r.bytes) || 0) >= 0).slice(0, 8);
+  if (!rows.length) return emptyHtml(t('no_data'));
+  const max = Math.max.apply(null, rows.map((r) => Number(r.bytes) || 0).concat([1]));
+  return '<ol class="rank-list">' + rows.map((r, i) =>
+    '<li><span class="rank-num">' + num(i + 1) + '</span><span class="rank-main">' +
+    '<span class="name" style="display:flex;align-items:center;gap:.5rem">' +
+    domainAvatar(r.username || r.name || '?') +
+    '<span class="mono ltr">' + esc(r.username || r.name || '—') + '</span>' +
+    (r.quota_exceeded ? '<span class="badge quota">' + esc(t('traffic_exceeded')) + '</span>' : '') + '</span>' +
+    '<span class="rank-track" style="display:block"><span class="rank-bar" style="display:block;width:' +
+    Math.max(2, (Number(r.bytes) || 0) / max * 100) + '%"></span></span></span>' +
+    '<b class="nowrap">' + fmtBytes(r.bytes) + '</b></li>').join('') + '</ol>';
+}
+function topTrafficCard(rows) {
+  return '<div class="card"><div class="card-head"><h2>' + icon('zap') + esc(t('traffic_top')) +
+    help('top_traffic_users') + '</h2></div>' + trafficRankList(rows) + '</div>';
+}
+function quotaWarnHtml(subs) {
+  const over = (subs || []).filter((s) => quotaOf(s).exceeded);
+  if (!over.length) return '';
+  return '<div class="warn-box quota-warn" role="alert">' + icon('ban') + '<span><b>' +
+    esc(t('quota_warn_users').replace('{x}', num(over.length))) + '</b>' +
+    '<span class="mono ltr"> ' + esc(over.map((s) => s.username).filter(Boolean).join(', ')) + '</span></span>' +
+    help('quota_exceeded_users') + '</div>';
+}
 
 /* ============================== utils ============================== */
 function esc(v) {
@@ -722,6 +809,8 @@ function fieldHtml(f) {
       ' value="' + esc(val) + '" dir="' + (f.ltr ? 'ltr' : 'auto') + '"' + req +
       (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') +
       (f.min != null ? ' min="' + esc(f.min) + '"' : '') +
+      (f.step != null ? ' step="' + esc(f.step) + '"' : '') +
+      (f.inputmode ? ' inputmode="' + esc(f.inputmode) + '"' : '') +
       (f.autocomplete ? ' autocomplete="' + esc(f.autocomplete) + '"' : '') + '>';
   }
   return '<div class="field' + (f.full ? ' full' : '') + '"><label>' + esc(f.label) +
@@ -916,9 +1005,12 @@ async function readJsonFile(file) {
 
 
 /* ============================== live layer (SSE + auto-refresh) ============================== */
-const LIVE_CATEGORIES = ['normal', 'blocked', 'refused', 'smart', 'cache', 'error', 'sni'];
+const LIVE_CATEGORIES = ['normal', 'blocked', 'refused', 'smart', 'cache', 'error', 'sni', 'quota'];
 function queryCategory(q) {
   if (!q) return 'normal';
+  const rawResult = String(q.result || '').toUpperCase();
+  if (/QUOTA/.test(rawResult) || q.quota_exceeded === true ||
+      String(q.category || '').toLowerCase() === 'quota') return 'quota';
   if (q.kind === 'sni' || q.category === 'sni') return 'sni';
   const cat = String(q.category || '').toLowerCase();
   if (LIVE_CATEGORIES.includes(cat)) return cat;
@@ -948,14 +1040,14 @@ function fmtTimeOnly(v) {
 }
 function categoryBadge(cat, result) {
   const cls = { normal: 'ok', blocked: 'bad', refused: 'refused', smart: 'smart',
-    cache: 'cache', error: 'error-cat', sni: 'sni' }[cat] || 'info plain';
+    cache: 'cache', error: 'error-cat', sni: 'sni', quota: 'quota' }[cat] || 'info plain';
   const title = result && String(result).toUpperCase() !== cat.toUpperCase()
     ? ' title="' + esc(result) + '"' : '';
   return '<span class="badge ' + cls + '"' + title + '>' + esc(t('cat_' + cat)) + '</span>';
 }
 function liveRowHtml(row, highlight) {
   const cat = queryCategory(row);
-  const isSni = row.kind === 'sni' || cat === 'sni';
+  const isSni = row.kind === 'sni' || cat === 'sni' || cat === 'quota';
   const user = liveUserOf(row);
   const ip = row.client_ip || '';
   const domain = isSni ? (row.domain || row.qname) : row.qname;
@@ -1097,7 +1189,7 @@ function liveEntryMatches(entry) {
   const ll = state.liveLog;
   const cat = queryCategory(entry);
   if (ll.filter !== 'all' && cat !== ll.filter) return false;
-  if (entry.kind === 'sni' && ll.filter !== 'all') return false;
+  if (entry.kind === 'sni' && cat !== 'quota' && ll.filter !== 'all') return false;
   const hay = ((entry.subscriber_name || '') + ' ' + (entry.username || '') + ' ' +
     (entry.client_ip || '') + ' ' + (entry.qname || entry.domain || '') + ' ' +
     (entry.result || '')).toLowerCase();
@@ -1206,7 +1298,7 @@ function handleSniEvent(ev) {
     state.seenSniIds.add(id); pruneSeen(state.seenSniIds);
     if (state.lastSniId == null || id > state.lastSniId) state.lastSniId = id;
   }
-  const entry = Object.assign({ kind: 'sni', category: 'sni' }, ev);
+  const entry = Object.assign({ kind: 'sni' }, ev, { category: queryCategory(ev) });
   if (id != null) state.liveLog.counted.add('sni:' + id);
   addLiveEntry(entry, true);
   markUpdated();
@@ -1651,6 +1743,7 @@ function wireRowActions(el, onEdit, onDelete) {
   el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => onDelete(b.dataset.del)));
 }
 function filterTable(input, tbody) {
+  if (!input || !tbody) return;
   input.addEventListener('input', () => {
     const q = input.value.trim().toLowerCase();
     tbody.querySelectorAll('tr[data-search]').forEach((tr) => {
@@ -1908,9 +2001,15 @@ VIEWS.dashboard = async (el) => {
   }
   let smart = null;
   try { smart = await api('/api/v1/smart'); } catch (e) { smart = null; }
-  const [resources, updateInfo] = await Promise.all([
+  const [resources, updateInfo, subsData] = await Promise.all([
     fetchQuiet('/api/v1/system/resources'), fetchQuiet('/api/v1/system/update-check'),
+    fetchQuiet('/api/v1/subscribers'),
   ]);
+  const dashSubs = items(subsData);
+  const quotaOver = dashSubs.filter((x) => quotaOf(x).exceeded);
+  const topTraffic = (an && an.top_traffic_users) || dashSubs
+    .map((x) => ({ username: x.username, bytes: quotaOf(x).used, quota_exceeded: quotaOf(x).exceeded }))
+    .filter((x) => x.bytes > 0).sort((a, b) => b.bytes - a.bytes);
   const tot = d.totals || {}, health = d.health || {};
   sys = sys || {};
   const hourly = (an && an.hourly && an.hourly.length ? an.hourly : d.queries_24h) || [];
@@ -1967,6 +2066,10 @@ VIEWS.dashboard = async (el) => {
     esc(t(svcDown ? 'server_check' : 'server_online')) + '</span>' +
     '<span class="pill"><i></i>' + esc(t(sys.access_mode === 'whitelist' ? 'access_whitelist' : 'access_public')) + '</span>' +
     (sys.version ? '<span class="pill plain mono ltr">v' + esc(String(sys.version).replace(/^v/, '')) + '</span>' : '') +
+    (quotaOver.length
+      ? '<button type="button" class="pill quota-chip" data-quick="subscribers"><i></i>' +
+        esc(t('quota_warn_users').replace('{x}', num(quotaOver.length))) + '</button>'
+      : '') +
     '</div></div>' +
     '<div class="dash-quick"><span class="dash-quick-label">' + esc(t('quick_actions')) + help('palette') + '</span>' +
     '<div class="dash-quick-btns">' +
@@ -1986,6 +2089,7 @@ VIEWS.dashboard = async (el) => {
     '<div class="value">' + num(sys.registered_ips_count) + '</div></div>' +
     '<div class="stat"><div class="label"><span class="kpi-ic hue-3">' + icon('zap') + '</span>' + esc(t('smart_traffic_card')) + help('sni_traffic') + '</div>' +
     '<div class="value"><span data-kpi="sni_bytes">' + fmtBytes(smart && smart.stats ? smart.stats.sni_bytes_24h : null) + '</span></div></div></div>' +
+    quotaWarnHtml(dashSubs) +
     '<div class="stats">' + kpis.map((s, ki) =>
       '<div class="stat"><div class="label"><span class="kpi-ic hue-' + (ki % 6) + '">' + icon(s[0]) + '</span>' + esc(s[1]) + help(kpiHelp[ki]) + '</div>' +
       '<div class="value"><span' + (s[5] ? ' data-kpi="' + s[5] + '"' : '') + '>' + esc(s[2]) + '</span>' + s[4] + '</div>' + s[3] + '</div>').join('') + '</div>' +
@@ -2000,11 +2104,12 @@ VIEWS.dashboard = async (el) => {
     barsCard(t('result_mix'), an && an.by_result,
       (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '', 'result_mix') +
     barsCard(t('qtype_mix'), an && an.by_qtype, null, 'qtype_mix') + '</div>' +
-    '<div class="grid cols-2">' +
+    '<div class="grid cols-3">' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + help('top_domains') + '</h2></div>' +
     rankList((an && an.top_domains) || d.top_domains, 'qname') + '</div>' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + help('top_clients') + '</h2></div>' +
-    rankList((an && an.top_clients) || d.top_clients, 'client_ip') + '</div></div>' +
+    rankList((an && an.top_clients) || d.top_clients, 'client_ip') + '</div>' +
+    topTrafficCard(topTraffic) + '</div>' +
     '<div class="section-title">' + icon('activity') + esc(t('live_feed')) +
     '<span class="badge ok" id="live-badge">' + esc(t('live')) + '</span></div>' +
     '<div class="card"><div class="live-feed" id="live-feed" data-preserve-scroll>' +
@@ -2847,8 +2952,8 @@ VIEWS.security = async (el) => {
 /* ============================== live log ============================== */
 VIEWS.livelog = async (el) => {
   const ll = state.liveLog;
-  const filters = ['all', 'normal', 'blocked', 'refused', 'smart'];
-  const counterCats = ['all', 'normal', 'blocked', 'refused', 'smart', 'cache', 'error', 'sni'];
+  const filters = ['all', 'normal', 'blocked', 'refused', 'smart', 'quota'];
+  const counterCats = ['all', 'normal', 'blocked', 'refused', 'smart', 'cache', 'error', 'sni', 'quota'];
   el.innerHTML =
     '<div class="card live-log-card"><div class="card-head"><h2>' + esc(t('live_log')) + help('live_log') + '</h2>' +
     '<span class="live-status" data-live-status><span class="live-dot" aria-hidden="true"></span>' +
@@ -2886,7 +2991,7 @@ VIEWS.livelog = async (el) => {
   const loadInitial = async () => {
     const seq = ++fetchSeq;
     const params = new URLSearchParams({ limit: '100' });
-    if (ll.filter !== 'all') params.set('category', ll.filter);
+    if (ll.filter !== 'all' && ll.filter !== 'quota' && ll.filter !== 'sni') params.set('category', ll.filter);
     if (ll.search) params.set('q', ll.search);
     const cursorBefore = state.lastQueryId;
     try {
@@ -3075,11 +3180,12 @@ VIEWS.tools = async (el) => {
 /* ============================== analytics ============================== */
 VIEWS.analytics = async (el) => {
   const hours = state.analyticsHours || 24;
-  let an = null, sys = null;
+  let an = null, sys = null, subsData = null;
   try {
-    [an, sys] = await Promise.all([
+    [an, sys, subsData] = await Promise.all([
       api('/api/v1/analytics?hours=' + hours).catch(() => null),
       api('/api/v1/system').catch(() => null),
+      fetchQuiet('/api/v1/subscribers'),
     ]);
   } catch (e) { return viewError(el, e); }
   if (!an) {
@@ -3148,11 +3254,15 @@ VIEWS.analytics = async (el) => {
     barsCard(t('result_mix'), an.by_result,
       (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '') +
     barsCard(t('qtype_mix'), an.by_qtype, null, 'qtype_mix') + '</div>' +
-    '<div class="grid cols-2">' +
+    quotaWarnHtml(items(subsData)) +
+    '<div class="grid cols-3">' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + help('top_domains') + '</h2></div>' +
     rankList(an.top_domains, 'qname') + '</div>' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + help('top_clients') + '</h2></div>' +
-    rankList(an.top_clients, 'client_ip') + '</div></div>' +
+    rankList(an.top_clients, 'client_ip') + '</div>' +
+    topTrafficCard(an.top_traffic_users || items(subsData)
+      .map((x) => ({ username: x.username, bytes: quotaOf(x).used, quota_exceeded: quotaOf(x).exceeded }))
+      .filter((x) => x.bytes > 0).sort((a, b) => b.bytes - a.bytes)) + '</div>' +
     (sys && sys.upstreams
       ? '<div class="section-title">' + icon('server') + esc(t('upstream_health')) + help('upstream_health') + '</div>' +
         '<div class="card">' + upstreamCards(sys.upstreams) + '</div>'
@@ -3594,6 +3704,12 @@ async function subscriberModal(s) {
       { name: 'name', label: t('subscriber_name'), value: s ? (s.name || '') : '' },
       { name: 'expires', label: t('expires'), type: 'date', ltr: true, value: expVal },
       { name: 'max_ips', label: t('max_ips'), type: 'number', ltr: true, min: 1, value: s && s.max_ips != null ? s.max_ips : 2 },
+      { name: 'traffic_limit_gb', label: t('traffic_limit'), type: 'number', ltr: true, min: 0, step: 'any',
+        inputmode: 'decimal', help: 'traffic_limit', hint: t('traffic_limit_hint'),
+        value: s && s.traffic_limit_gb != null ? s.traffic_limit_gb : 0 },
+      { name: 'traffic_period_days', label: t('traffic_period'), type: 'select', help: 'traffic_period',
+        value: s && s.traffic_period_days != null ? s.traffic_period_days : 30,
+        options: [7, 30, 90].map((d) => ({ value: d, label: t('period_days').replace('{x}', num(d)) })) },
       { name: 'note', label: t('note'), full: true, value: s ? (s.note || '') : '' },
       { name: 'enabled', label: t('enabled'), type: 'checkbox', value: s ? s.enabled !== false : true, full: true },
     ],
@@ -3603,6 +3719,8 @@ async function subscriberModal(s) {
     username: v.username, name: v.name || null, enabled: !!v.enabled,
     expires: v.expires || null, expires_at: v.expires || null,
     max_ips: optNum(v.max_ips), note: v.note || null,
+    traffic_limit_gb: Math.max(0, Number(v.traffic_limit_gb) || 0),
+    traffic_period_days: Number(v.traffic_period_days) || 30,
   };
   if (v.password) body.password = v.password;
   try {
@@ -3674,6 +3792,17 @@ VIEWS.subscribers = async (el) => {
     subs = null;
   }
   const mode = (smart && smart.settings && smart.settings.access_mode) || sys.access_mode || 'public';
+  const subsView = (() => {
+    if (!subs) return subs;
+    let list = subs.slice();
+    if (state.subExceededOnly) list = list.filter((x) => quotaOf(x).exceeded);
+    if (state.subSort === 'traffic') list.sort((a, b) => quotaOf(b).used - quotaOf(a).used);
+    else if (state.subSort === 'percent') {
+      list.sort((a, b) => (quotaOf(b).percent == null ? -1 : quotaOf(b).percent) -
+        (quotaOf(a).percent == null ? -1 : quotaOf(a).percent));
+    }
+    return list;
+  })();
   const portalUrl = portalUrlOf(sys);
   const modeCard = (value, title, desc) =>
     '<button type="button" class="mode-card' + (mode === value ? ' active' : '') + '" data-mode="' + value + '"' +
@@ -3696,17 +3825,29 @@ VIEWS.subscribers = async (el) => {
     icon('copy') + esc(t('copy_invite')) + '</button></div></div></div>' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('subscribers')) + help('subscribers') + '</h2><span class="spacer"></span>' +
     writeBtn('<button type="button" class="btn primary sm" id="new-sub">' + icon('plus') + esc(t('new_subscriber')) + '</button>') +
-    '</div>' +
+    '</div>' + quotaWarnHtml(subs) +
+    (subs && subs.length
+      ? '<div class="toolbar sub-toolbar"><input class="input" id="sub-search" type="search" placeholder="' +
+        esc(t('search')) + '">' +
+        '<select class="input" id="sub-sort" aria-label="' + esc(t('traffic_top')) + '">' +
+        [['default', 'sort_default'], ['traffic', 'sort_traffic_desc'], ['percent', 'sort_percent_desc']]
+          .map((o) => '<option value="' + o[0] + '"' + (state.subSort === o[0] ? ' selected' : '') + '>' +
+            esc(t(o[1])) + '</option>').join('') + '</select>' +
+        '<label class="check"><input type="checkbox" id="sub-exceeded-only"' +
+        (state.subExceededOnly ? ' checked' : '') + '> ' + esc(t('filter_exceeded_only')) + '</label></div>'
+      : '') +
     (subs === null
       ? emptyHtml(t('api_unavailable'))
       : !subs.length ? emptyHtml()
+      : !subsView.length ? emptyHtml(t('live_no_match'))
       : '<div class="table-wrap"><table><thead><tr>' +
         [t('username'), t('name'), t('enabled'), t('expires'), t('max_ips'), t('registered_ips'),
-         t('queries_24_short'), t('traffic'), t('actions')]
+         t('queries_24_short'), t('traffic_limit'), t('actions')]
           .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
-        subs.map((s) => {
+        subsView.map((s) => {
           const ips = subIps(s);
-          return '<tr data-search="' + esc(((s.username || '') + ' ' + (s.name || '')).toLowerCase()) + '">' +
+          return '<tr data-search="' + esc(((s.username || '') + ' ' + (s.name || '') + ' ' +
+            subIps(s).map(ipText).join(' ')).toLowerCase()) + '">' +
             '<td class="mono ltr"><b>' + esc(s.username) + '</b></td>' +
             '<td>' + esc(s.name || '—') + '</td>' +
             '<td>' + switchHtml('data-sub-enabled="' + esc(s.id) + '"' + (canWrite() ? '' : ' disabled'), s.enabled !== false) + '</td>' +
@@ -3720,9 +3861,13 @@ VIEWS.subscribers = async (el) => {
                   '</span>').join('') + '</span>'
               : '<span class="muted small">' + esc(t('no_ips')) + '</span>') + '</td>' +
             '<td>' + num(s.queries_24h != null ? s.queries_24h : s.queries) + '</td>' +
-            '<td class="nowrap">' + fmtBytes(s.traffic_bytes_24h != null ? s.traffic_bytes_24h : s.traffic_bytes) + '</td>' +
+            '<td class="quota-td">' + quotaBarHtml(s) + '</td>' +
             '<td>' + (canWrite()
               ? '<div class="row-actions">' +
+                ((quotaOf(s).limitGb > 0 || quotaOf(s).used > 0)
+                  ? '<button type="button" class="icon-btn" data-reset-traffic="' + esc(s.id) + '" title="' +
+                    esc(t('traffic_reset')) + '" aria-label="' + esc(t('traffic_reset')) + '">' + icon('refresh') + '</button>'
+                  : '') +
                 '<button type="button" class="btn sm" data-policy="' + esc(s.id) + '">' + icon('sliders') + esc(t('policy')) + '</button>' +
                 '<button type="button" class="icon-btn" data-reset-pw="' + esc(s.id) + '" title="' + esc(t('reset_password')) + '">' + icon('key') + '</button>' +
                 '<button type="button" class="icon-btn" data-edit="' + esc(s.id) + '" title="' + esc(t('edit')) + '">' + icon('pencil') + '</button>' +
@@ -3746,7 +3891,25 @@ VIEWS.subscribers = async (el) => {
   }));
   const ns = document.getElementById('new-sub');
   if (ns) ns.addEventListener('click', () => subscriberModal(null));
+  filterTable(document.getElementById('sub-search'), el);
+  const subSort = document.getElementById('sub-sort');
+  if (subSort) subSort.addEventListener('change', () => { state.subSort = subSort.value; renderShell(); });
+  const subExc = document.getElementById('sub-exceeded-only');
+  if (subExc) subExc.addEventListener('change', () => { state.subExceededOnly = subExc.checked; renderShell(); });
   if (!subs) return;
+  el.querySelectorAll('[data-reset-traffic]').forEach((b) => b.addEventListener('click', async () => {
+    const s = subs.find((x) => sameId(x.id, b.dataset.resetTraffic));
+    if (!(await confirmModal(
+      t('traffic_reset_confirm').replace('{x}', s ? s.username : b.dataset.resetTraffic),
+      t('traffic_reset'), t('traffic_reset')))) return;
+    await withBusy(b, async () => {
+      try {
+        await api('/api/v1/subscribers/' + encodeURIComponent(b.dataset.resetTraffic) + '/traffic/reset',
+          { method: 'POST', body: {} });
+        toast(t('traffic_reset_done'), 'success'); renderShell();
+      } catch (e) { toastErr(e); }
+    });
+  }));
   el.querySelectorAll('[data-sub-enabled]').forEach((c) => c.addEventListener('change', () => {
     const wanted = c.checked;
     withBusy(c, async () => {

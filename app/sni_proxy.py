@@ -143,14 +143,28 @@ def proxy_protocol_line(client_addr, local_addr):
 # --------------------------------------------------------------------------
 # Relay
 # --------------------------------------------------------------------------
-def relay(client, origin, initial=b"", idle_timeout=RELAY_IDLE_TIMEOUT):
+def relay(client, origin, initial=b"", idle_timeout=RELAY_IDLE_TIMEOUT,
+          quota_check=None, info=None, quota_remaining=None):
     """Bidirectional byte relay. Returns (bytes_up, bytes_down).
 
     bytes_up counts client->origin (including `initial`, already read
     from the client), bytes_down origin->client.
+
+    quota_check(bytes_up, bytes_down) -> bool may veto continuing
+    (v0.6.0 traffic quota): checked before the first byte, with the
+    projected totals before forwarding each chunk, and at least twice
+    a second while idle, so a relay that crosses the limit
+    mid-download is cut. quota_remaining(bytes_up, bytes_down) -> int
+    optionally caps forwarding at exactly the remaining allowance
+    (the final chunk is truncated, then the relay is cut). When cut,
+    info["quota_cut"] is set (if info dict given).
     """
     bytes_up = 0
     bytes_down = 0
+    if quota_check is not None and not quota_check(len(initial), 0):
+        if info is not None:
+            info["quota_cut"] = True
+        return 0, 0
     if initial:
         origin.sendall(initial)
         bytes_up += len(initial)
@@ -158,15 +172,30 @@ def relay(client, origin, initial=b"", idle_timeout=RELAY_IDLE_TIMEOUT):
     origin.setblocking(False)
     open_sides = {client: origin, origin: client}
     last_activity = time.monotonic()
+    last_quota_check = time.monotonic()
     while open_sides:
         timeout = idle_timeout - (time.monotonic() - last_activity)
         if timeout <= 0:
             break
+        if quota_check is not None:
+            timeout = min(timeout, 0.5)
         try:
             readable, _, _ = select.select(list(open_sides), [], [], timeout)
         except (OSError, ValueError):
             break
+        if quota_check is not None and \
+                time.monotonic() - last_quota_check >= 0.5:
+            last_quota_check = time.monotonic()
+            if not quota_check(bytes_up, bytes_down):
+                if info is not None:
+                    info["quota_cut"] = True
+                break
         if not readable:
+            # With a quota check we wake every 0.5s; idle timeout is
+            # enforced by the timeout<=0 check above.
+            if quota_check is not None and \
+                    time.monotonic() - last_activity < idle_timeout:
+                continue
             break
         for src in readable:
             dst = open_sides.get(src)
@@ -188,16 +217,36 @@ def relay(client, origin, initial=b"", idle_timeout=RELAY_IDLE_TIMEOUT):
                 del open_sides[src]
                 continue
             last_activity = time.monotonic()
+            truncated = False
+            if quota_remaining is not None:
+                remaining = quota_remaining(bytes_up, bytes_down)
+                if remaining is not None:
+                    if remaining <= 0:
+                        if info is not None:
+                            info["quota_cut"] = True
+                        return bytes_up, bytes_down
+                    if len(chunk) > remaining:
+                        chunk = chunk[:remaining]
+                        truncated = True
+            projected_up = bytes_up + (len(chunk) if src is client else 0)
+            projected_down = bytes_down + \
+                (len(chunk) if src is not client else 0)
+            if quota_check is not None and not truncated and \
+                    not quota_check(projected_up, projected_down):
+                if info is not None:
+                    info["quota_cut"] = True
+                return bytes_up, bytes_down
             try:
                 dst.setblocking(True)
                 dst.sendall(chunk)
                 dst.setblocking(False)
             except OSError:
                 return bytes_up, bytes_down
-            if src is client:
-                bytes_up += len(chunk)
-            else:
-                bytes_down += len(chunk)
+            bytes_up, bytes_down = projected_up, projected_down
+            if truncated:
+                if info is not None:
+                    info["quota_cut"] = True
+                return bytes_up, bytes_down
     return bytes_up, bytes_down
 
 
@@ -381,13 +430,25 @@ class SNIProxy:
         except OSError:
             self._log(addr[0], domain, 0, 0, started, "connect_failed")
             return
+        info = {}
         try:
-            bytes_up, bytes_down = relay(conn, upstream, buf)
-            self._log(addr[0], domain, bytes_up, bytes_down, started, "relayed")
+            bytes_up, bytes_down = relay(
+                conn, upstream, buf,
+                quota_check=lambda up, down: not
+                self.smart.quota_exceeded_for_client(addr[0], up + down),
+                quota_remaining=lambda up, down:
+                self.smart.quota_remaining_for_client(addr[0], up + down),
+                info=info)
+            result = "quota_exceeded" if info.get("quota_cut") else "relayed"
+            self._log(addr[0], domain, bytes_up, bytes_down, started, result)
         except OSError:
             self._log(addr[0], domain, 0, 0, started, "relay_error")
         finally:
             upstream.close()
+            # Usage just changed: drop the cached quota and re-evaluate
+            # so 80%/100% alerts fire right after the crossing relay.
+            self.smart.invalidate_quota(addr[0])
+            self.smart.quota_for_client(addr[0])
 
     def _smart_allowed(self, client_ip, domain):
         return (self.smart.sni_proxy_enabled()
@@ -395,12 +456,20 @@ class SNIProxy:
                 and self.smart.is_authorized_client(client_ip)
                 and self.smart.is_smart_domain(domain))
 
+    def _quota_blocked(self, client_ip, domain):
+        """Smart-eligible but over traffic quota (v0.6.0)."""
+        return (self._smart_allowed(client_ip, domain)
+                and self.smart.quota_exceeded_for_client(client_ip))
+
     def _handle_https(self, conn, addr):
         status, sni, buf = self._peek(conn, parse_client_hello_sni)
         if status == "invalid":
             return
         if status == "no_sni" or not sni or sni == self.panel_domain:
             self._forward_to_caddy(conn, addr, buf, self.caddy_https_port)
+            return
+        if self._quota_blocked(addr[0], sni):
+            self._log(addr[0], sni, 0, 0, time.monotonic(), "quota_exceeded")
             return
         if self._smart_allowed(addr[0], sni):
             self._relay_to_origin(conn, addr, buf, sni, self.origin_https_port)
@@ -414,6 +483,15 @@ class SNIProxy:
         if status == "no_host" or not host or host == self.panel_domain:
             # Includes ACME HTTP-01 for the panel domain.
             self._forward_to_caddy(conn, addr, buf, self.caddy_http_port)
+            return
+        if self._quota_blocked(addr[0], host):
+            self._log(addr[0], host, 0, 0, time.monotonic(),
+                      "quota_exceeded")
+            try:
+                conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n"
+                             b"Connection: close\r\n\r\n")
+            except OSError:
+                pass
             return
         if self._smart_allowed(addr[0], host):
             self._relay_to_origin(conn, addr, buf, host, self.origin_http_port)

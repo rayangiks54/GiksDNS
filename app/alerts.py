@@ -33,7 +33,7 @@ def post_webhook(url, payload, timeout=5):
         request = urllib.request.Request(
             url, data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json",
-                     "User-Agent": "GiksDNS/0.4 alerts"},
+                     "User-Agent": "GiksDNS/0.6 alerts"},
             method="POST")
         with urllib.request.urlopen(request, timeout=timeout) as resp:
             status = resp.status

@@ -12,9 +12,18 @@ downloads match wins over other categories so the gate cannot be bypassed
 through an overlapping parent domain.
 """
 import ipaddress
+import math
 import os
 import threading
 import time
+
+from . import alerts
+
+# v0.6.0 traffic quota. 1 GB here = 1024**3 bytes (GiB), matching how
+# panel users read "GB" limits. Usage counts routed SNI-relay bytes only
+# (bytes_up + bytes_down in sni_log); plain DNS answers are not metered.
+GB_BYTES = 1024 ** 3
+QUOTA_CACHE_SECONDS = 10
 
 # key, name_fa, name_en, default_enabled, domains (suffix-matched)
 CATEGORIES = [
@@ -129,6 +138,8 @@ class SmartDNS:
         self.db = db
         self._custom_cache = None  # (loaded_at, set_of_domains)
         self._custom_lock = threading.Lock()
+        self._quota_cache = {}  # client_ip -> (loaded_at, quota dict|None)
+        self._quota_lock = threading.Lock()
 
     # -- settings ------------------------------------------------------------
     def _flag(self, key, default=True):
@@ -273,6 +284,205 @@ class SmartDNS:
 
     def whitelist_allowed(self, client_ip):
         return self.is_authorized_client(client_ip)
+
+
+    # -- traffic quota (v0.6.0) ------------------------------------------------
+    @staticmethod
+    def _quota_numbers(row):
+        """(limit_gb, period_days, reset_at) sanitised from a subscriber row."""
+        try:
+            limit_gb = float((row or {}).get("traffic_limit_gb") or 0)
+        except (TypeError, ValueError):
+            limit_gb = 0.0
+        if not math.isfinite(limit_gb) or limit_gb < 0:
+            limit_gb = 0.0
+        try:
+            period_days = int((row or {}).get("traffic_period_days") or 30)
+        except (TypeError, ValueError):
+            period_days = 30
+        period_days = max(1, min(period_days, 365))
+        try:
+            reset_at = float((row or {}).get("traffic_reset_at") or 0)
+        except (TypeError, ValueError):
+            reset_at = 0.0
+        return limit_gb, period_days, reset_at
+
+    def traffic_window_start(self, row, now=None):
+        _limit, period_days, reset_at = self._quota_numbers(row)
+        now = time.time() if now is None else now
+        return max(now - period_days * 86400, reset_at)
+
+    def traffic_used_bytes(self, subscriber_id, row, now=None):
+        """Routed bytes for the subscriber's registered IPs in the window."""
+        since = self.traffic_window_start(row, now)
+        try:
+            found = self.db.query_one(
+                "SELECT COALESCE(SUM(n.bytes_up + n.bytes_down),0) b"
+                " FROM sni_log n JOIN subscriber_ips si"
+                " ON si.ip = n.client_ip"
+                " WHERE si.subscriber_id=? AND n.ts>=?",
+                (subscriber_id, since))
+            return int(found["b"]) if found else 0
+        except Exception:
+            return 0
+
+    def quota_view(self, row, now=None, used_bytes=None):
+        """Quota fields for API rows / portal. Fires 80%/100% alerts once
+        per period when a crossing is first observed."""
+        limit_gb, period_days, reset_at = self._quota_numbers(row)
+        if used_bytes is None:
+            used_bytes = self.traffic_used_bytes(row["id"], row, now)
+        used_bytes = int(used_bytes or 0)
+        if limit_gb <= 0:
+            return {
+                "traffic_limit_gb": 0,
+                "traffic_period_days": period_days,
+                "traffic_reset_at": reset_at,
+                "traffic_used_bytes": used_bytes,
+                "traffic_remaining_bytes": None,
+                "traffic_percent": None,
+                "quota_exceeded": False,
+            }
+        limit_bytes = int(limit_gb * GB_BYTES)
+        percent = round(100.0 * used_bytes / limit_bytes, 2) \
+            if limit_bytes else 100.0
+        exceeded = used_bytes >= limit_bytes
+        self._quota_alerts(row, used_bytes, limit_bytes, percent, now)
+        return {
+            "traffic_limit_gb": limit_gb,
+            "traffic_period_days": period_days,
+            "traffic_reset_at": reset_at,
+            "traffic_used_bytes": used_bytes,
+            "traffic_remaining_bytes": max(0, limit_bytes - used_bytes),
+            "traffic_percent": percent,
+            "quota_exceeded": exceeded,
+        }
+
+    def _quota_alerts(self, row, used_bytes, limit_bytes, percent, now=None):
+        """quota_warning at >=80%, quota_exceeded at >=100%, once per
+        period each. The dedupe flag is claimed with a conditional
+        UPDATE before sending, so concurrent observers cannot double-
+        send. No webhook configured -> nothing claimed, so configuring
+        one later in the period still gets the alert."""
+        try:
+            if percent < 80:
+                return
+            if not (self.db.get_setting("alert_webhook_url", "") or ""):
+                return
+            now = time.time() if now is None else now
+            window_start = self.traffic_window_start(row, now)
+            extra = {
+                "username": row.get("username"),
+                "subscriber_id": row.get("id"),
+                "used_bytes": used_bytes,
+                "limit_bytes": limit_bytes,
+                "percent": percent,
+            }
+            if percent >= 100:
+                claimed = self.db.execute_count(
+                    "UPDATE subscribers SET traffic_alerted_at=?,"
+                    " traffic_warned_at=? WHERE id=?"
+                    " AND traffic_alerted_at<?",
+                    (now, now, row["id"], window_start))
+                if claimed:
+                    alerts.send_alert(
+                        self.db, "quota_exceeded",
+                        f"GiksDNS: subscriber {row.get('username')} used up "
+                        f"their traffic quota ({percent:.0f}%)", extra)
+            else:
+                claimed = self.db.execute_count(
+                    "UPDATE subscribers SET traffic_warned_at=?"
+                    " WHERE id=? AND traffic_warned_at<?",
+                    (now, row["id"], window_start))
+                if claimed:
+                    alerts.send_alert(
+                        self.db, "quota_warning",
+                        f"GiksDNS: subscriber {row.get('username')} reached "
+                        f"{percent:.0f}% of their traffic quota", extra)
+        except Exception:
+            pass  # alerts must never break DNS/relay/API paths
+
+    def quota_for_client(self, client_ip):
+        """Quota dict for a registered subscriber IP, else None.
+
+        Cached ~10s per IP; the API invalidates on subscriber/IP/reset
+        changes and the SNI proxy invalidates after each relay so usage
+        (and alerts) stay fresh.
+        """
+        ip = normalize_ip(client_ip)
+        if ip is None:
+            return None
+        with self._quota_lock:
+            cached = self._quota_cache.get(ip)
+            if cached and time.time() - cached[0] < QUOTA_CACHE_SECONDS:
+                return cached[1]
+        quota = None
+        subscriber = self.subscriber_for_ip(ip)
+        if subscriber is not None:
+            view = self.quota_view(subscriber)
+            limit_gb = view["traffic_limit_gb"]
+            quota = dict(view)
+            quota.update({
+                "subscriber_id": subscriber["id"],
+                "username": subscriber.get("username"),
+                "traffic_limit_bytes": (int(limit_gb * GB_BYTES)
+                                        if limit_gb > 0 else None),
+            })
+        with self._quota_lock:
+            if len(self._quota_cache) > 10000:
+                self._quota_cache.clear()
+            self._quota_cache[ip] = (time.time(), quota)
+        return quota
+
+    def quota_exceeded_for_client(self, client_ip, extra_bytes=0):
+        """True when this IP's subscriber is at/over quota.
+
+        extra_bytes counts in-flight relay bytes not yet in sni_log, so
+        a long download can be cut mid-relay when it crosses the limit.
+        Unlimited / non-subscriber clients are never exceeded.
+        """
+        quota = self.quota_for_client(client_ip)
+        if not quota or quota["traffic_limit_bytes"] is None:
+            return False
+        return (quota["traffic_used_bytes"] + max(0, int(extra_bytes or 0))
+                >= quota["traffic_limit_bytes"])
+
+    def quota_remaining_for_client(self, client_ip, extra_bytes=0):
+        """Bytes left before the limit (incl. in-flight extra), or None
+        when unlimited / not a subscriber. May be <=0 when exceeded."""
+        quota = self.quota_for_client(client_ip)
+        if not quota or quota["traffic_limit_bytes"] is None:
+            return None
+        return (quota["traffic_limit_bytes"]
+                - quota["traffic_used_bytes"]
+                - max(0, int(extra_bytes or 0)))
+
+    def invalidate_quota(self, client_ip=None):
+        with self._quota_lock:
+            if client_ip is None:
+                self._quota_cache.clear()
+            else:
+                self._quota_cache.pop(normalize_ip(client_ip) or client_ip,
+                                      None)
+
+    def top_traffic_users(self, days=30, limit=10):
+        """[{username, subscriber_id, bytes}] by routed bytes, newest
+        window. An IP registered to two subscribers counts once, for
+        the first registration (same rule as live-log enrichment)."""
+        since = time.time() - days * 86400
+        try:
+            return self.db.query(
+                "SELECT s.username AS username, s.id AS subscriber_id,"
+                " COALESCE(SUM(n.bytes_up + n.bytes_down),0) bytes"
+                " FROM sni_log n"
+                " JOIN subscriber_ips si ON si.id = ("
+                "   SELECT MIN(si2.id) FROM subscriber_ips si2"
+                "   WHERE si2.ip = n.client_ip)"
+                " JOIN subscribers s ON s.id = si.subscriber_id"
+                " WHERE n.ts>=? GROUP BY s.id, s.username"
+                " ORDER BY bytes DESC LIMIT ?", (since, int(limit)))
+        except Exception:
+            return []
 
     # -- API views -----------------------------------------------------------------
     def settings_view(self):

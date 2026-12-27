@@ -41,8 +41,13 @@ echo "==> Note: v0.3.0 moves host 80/443 to the app (SmartDNS SNI relay);"
 echo "    Caddy becomes internal-only. Panel HTTPS/ACME keep working via"
 echo "    the relay. Keep 80/tcp and 443/tcp open in your provider firewall."
 
-ok()   { printf '\033[1;32m  ✓\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
+if [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = "dumb" ] || [ ! -t 1 ]; then
+  ok()   { printf '  [ok] %s\n' "$*"; }
+  warn() { printf 'WARNING: %s\n' "$*" >&2; }
+else
+  ok()   { printf '\033[1;32m  [ok]\033[0m %s\n' "$*"; }
+  warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
+fi
 
 # ------------------------------------------------------- giksdns command --
 # Install the `giksdns` terminal menu and a small SSH login banner.
@@ -51,9 +56,9 @@ warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
 install_cli_and_motd() {
   if [ -f "$INSTALL_DIR/cli/giksdns" ]; then
     if install -m 0755 "$INSTALL_DIR/cli/giksdns" /usr/local/bin/giksdns 2>/dev/null; then
-      ok "دستور مدیریت نصب شد: giksdns"
+      ok "Management command installed: giksdns"
     else
-      warn "نصب دستور giksdns در /usr/local/bin نشد."
+      warn "Could not install the giksdns command to /usr/local/bin."
     fi
   fi
   if [ -d /etc/update-motd.d ]; then
@@ -67,9 +72,15 @@ DOMAIN=""
 [ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -d '\r')
 VER=""
 [ -f "\$DIR/VERSION" ] && VER=\$(tr -d ' \t\r\n' < "\$DIR/VERSION")
-printf '\033[1;38;5;99m  GiksDNS\033[0m %s\n' "\$VER"
-[ -n "\$DOMAIN" ] && printf '  پنل: \033[38;5;51mhttps://%s\033[0m\n' "\$DOMAIN"
-printf '  مدیریت سرور: دستور \033[1mgiksdns\033[0m را بزنید\n'
+if [ -n "\${NO_COLOR:-}" ]; then
+  printf '  GiksDNS %s\n' "\$VER"
+  [ -n "\$DOMAIN" ] && printf '  Panel: https://%s\n' "\$DOMAIN"
+  printf '  Manage this server: run giksdns\n'
+else
+  printf '\033[1;38;5;99m  GiksDNS\033[0m %s\n' "\$VER"
+  [ -n "\$DOMAIN" ] && printf '  Panel: \033[38;5;51mhttps://%s\033[0m\n' "\$DOMAIN"
+  printf '  Manage this server: run \033[1mgiksdns\033[0m\n'
+fi
 MOTD
     chmod 0755 /etc/update-motd.d/99-giksdns 2>/dev/null || true
   fi

@@ -709,6 +709,8 @@ class Resolver:
     def invalidate_policies(self):
         with self._policy_lock:
             self._policy_cache.clear()
+        # Subscriber/IP edits also change quota attribution.
+        self.smart.invalidate_quota()
 
     def _blocked_answer(self, query, result):
         q = query.questions[0]
@@ -787,10 +789,14 @@ class Resolver:
         # everyone when smartdns is off, get ordinary answers. Checked
         # before the cache so a cached normal answer never leaks to an
         # authorized client (and smart answers are never cached).
+        # v0.6.0: a subscriber over their traffic quota gets ordinary
+        # upstream answers again (routed traffic stops, DNS keeps
+        # working), so no SMART answer and no SNI relay for them.
         if (self.smart.smartdns_enabled()
                 and q.qtype.upper() in ("A", "AAAA")
                 and self.smart.is_smart_domain(q.name)
-                and self.smart.is_authorized_client(client_ip)):
+                and self.smart.is_authorized_client(client_ip)
+                and not self.smart.quota_exceeded_for_client(client_ip)):
             public_ip = self.smart.public_ip()
             if public_ip:
                 if q.qtype.upper() == "A":
