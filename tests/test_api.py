@@ -64,6 +64,15 @@ class TestApi(unittest.TestCase):
         cookie = set_cookie.split(";")[0]
         return cookie, data["csrf_token"]
 
+    def test_static_panel_assets(self):
+        for path, needle in [("/", "/static/app.js"),
+                             ("/static/app.js", "GiksDNS"),
+                             ("/static/app.css", "{"),
+                             ("/app.js", "GiksDNS")]:
+            status, data, _ = self.call("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertIn(needle, data, path)
+
     def test_health_public(self):
         status, data, _ = self.call("GET", "/api/v1/health")
         self.assertEqual(status, 200)

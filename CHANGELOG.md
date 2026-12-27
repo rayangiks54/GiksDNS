@@ -4,6 +4,13 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.4] - 2026-12-27
+
+### Fixed
+- Panel page loaded blank: index.html referenced `app.js`/`app.css`
+  relative to `/`, but assets are served under `/static/`. References
+  fixed, root asset paths also served, regression test added.
+
 ## [0.1.3] - 2026-12-27
 
 ### Fixed

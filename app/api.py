@@ -190,7 +190,7 @@ def make_handler(app):
             path = parsed.path.rstrip("/") or "/"
             query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
             try:
-                if path == "/" or path.startswith("/static/"):
+                if path == "/" or path.startswith("/static/") or path in ("/app.js", "/app.css"):
                     return self._static(path)
                 if path == "/ddns/update":
                     return self._ddns_update(query)
@@ -209,7 +209,7 @@ def make_handler(app):
                 self._error(ApiError(500, "internal", f"internal error: {err}"))
 
         def _static(self, path):
-            name = "index.html" if path == "/" else path[len("/static/"):]
+            name = "index.html" if path == "/" else path.lstrip("/").removeprefix("static/")
             if ".." in name or name.startswith("/"):
                 raise ApiError(404, "not_found", "not found")
             full = os.path.join(app.static_dir, name)
