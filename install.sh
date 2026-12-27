@@ -47,6 +47,12 @@ EOF
 [ "$(id -u)" -eq 0 ] || die "Please run as root (sudo bash install.sh)."
 banner
 
+# Ensure the hostname resolves locally (avoids sudo warnings on some VPS images).
+HOSTNAME_SHORT="$(hostname -s 2>/dev/null || true)"
+if [ -n "$HOSTNAME_SHORT" ] && ! grep -qw "$HOSTNAME_SHORT" /etc/hosts 2>/dev/null; then
+  printf '127.0.1.1 %s\n' "$HOSTNAME_SHORT" >> /etc/hosts || true
+fi
+
 if [ -r /etc/os-release ]; then
   # shellcheck disable=SC1091
   . /etc/os-release
@@ -131,15 +137,19 @@ docker info >/dev/null 2>&1 || die "Docker daemon is not running/reachable."
 if [ -f "./docker-compose.yml" ] && [ -f "./Dockerfile" ] && [ -d "./app" ]; then
   INSTALL_DIR="$(pwd)"
   info "Using current checkout: $INSTALL_DIR"
+  if [ -d "./.git" ] && [ "${GIKSDNS_NO_UPDATE:-0}" != 1 ]; then
+    info "Updating checkout ..."
+    git pull --ff-only </dev/null || warn "git pull failed; continuing with existing files."
+  fi
 elif [ -d "$INSTALL_DIR/.git" ]; then
   info "Updating existing checkout in $INSTALL_DIR ..."
-  git -C "$INSTALL_DIR" pull --ff-only || warn "git pull failed; continuing with existing files."
+  git -C "$INSTALL_DIR" pull --ff-only </dev/null || warn "git pull failed; continuing with existing files."
 elif [ -e "$INSTALL_DIR" ] && [ -n "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]; then
   die "$INSTALL_DIR exists and is not a GiksDNS checkout. Move it aside or set GIKSDNS_INSTALL_DIR."
 else
   command -v git >/dev/null 2>&1 || die "git is required to clone GiksDNS. Install it: apt-get install -y git"
   info "Cloning GiksDNS into $INSTALL_DIR ..."
-  git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
+  git clone --depth 1 "$REPO_URL" "$INSTALL_DIR" </dev/null
 fi
 cd "$INSTALL_DIR"
 
@@ -297,7 +307,7 @@ check_port() { # check_port <port> <proto> — fail early with a clear message
 }
 
 # Skip port handling if our stack is already running (re-run case).
-if ! docker compose ps --status running 2>/dev/null | grep -q giksdns; then
+if ! docker compose ps --status running </dev/null 2>/dev/null | grep -q giksdns; then
   fix_systemd_resolved_stub
   check_port 53 udp
   check_port 53 tcp
@@ -318,14 +328,14 @@ fi
 
 # ------------------------------------------------------------------ start --
 step "Building and starting GiksDNS"
-docker compose up -d --build || die "docker compose failed. See the error above, fix it, then re-run the installer (your .env is preserved)."
+docker compose up -d --build </dev/null || die "docker compose failed. See the error above, fix it, then re-run the installer (your .env is preserved)."
 
 info "Waiting for the panel to become healthy ..."
 HEALTHY=0
 for _ in $(seq 1 30); do
   if docker compose exec -T app python -c \
       "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=3)" \
-      >/dev/null 2>&1; then
+      </dev/null >/dev/null 2>&1; then
     HEALTHY=1; break
   fi
   sleep 2

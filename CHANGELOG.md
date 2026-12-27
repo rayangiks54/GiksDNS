@@ -4,6 +4,17 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-27
+
+### Fixed
+- Re-running the installer from inside the install directory now pulls
+  updates first (previously it reused the old checkout, so fixes never
+  arrived).
+- Child commands (docker compose, git) no longer consume the piped
+  installer script from stdin, which silently ate the final summary.
+- Installer adds the hostname to /etc/hosts when missing, silencing
+  "sudo: unable to resolve host" warnings on some VPS images.
+
 ## [0.1.2] - 2026-12-27
 
 ### Fixed
