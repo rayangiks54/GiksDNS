@@ -75,6 +75,34 @@ fa: {
   network_error:'خطای شبکه؛ اتصال به سرور برقرار نشد.',
   session_expired:'نشست منقضی شده است؛ دوباره وارد شوید.',
   close:'بستن', optional:'اختیاری', never:'هرگز',
+  analytics:'آنالیتیکس', clients:'کلاینت‌ها', upstreams_nav:'آپ‌استریم‌ها', blocklist_nav:'لیست مسدودسازی',
+  settings_nav:'تنظیمات', nav_overview:'نمای کلی', nav_dns:'DNS', nav_system:'سیستم',
+  public_dns:'سرور DNS عمومی شما', public_dns_sub:'این سرور همین حالا یک سرور DNS عمومی است؛ هر کسی می‌تواند با همین آدرس‌ها به آن وصل شود.',
+  dns_address:'آدرس DNS (UDP/TCP)', doh_address:'DNS-over-HTTPS (DoH)', dot_address:'DNS-over-TLS (DoT)',
+  online_svc:'آنلاین', offline_svc:'آفلاین', connect_windows:'ویندوز', connect_android:'اندروید', connect_ios:'آیفون / iOS',
+  connect_windows_hint:'تنظیمات ← شبکه ← آداپتور ← IPv4 ← DNS ترجیحی را همین IP بگذارید.',
+  connect_android_hint:'تنظیمات ← شبکه ← DNS خصوصی ← نام میزبان DoT را وارد کنید، یا در وای‌فای DNS را دستی همین IP بگذارید.',
+  connect_ios_hint:'تنظیمات ← وای‌فای ← (i) ← پیکربندی DNS ← دستی ← همین IP را اضافه کنید.',
+  queries_24:'کوئری ۲۴ ساعت', blocked_24:'مسدودشده ۲۴ ساعت', avg_latency:'میانگین تأخیر',
+  unique_clients:'کلاینت یکتا', cache_size:'حجم کش', cache_hits:'برخورد کش', cache_misses:'عدم برخورد کش',
+  rate_limited:'محدودشده (Rate limit)', protocol_mix:'ترکیب پروتکل‌ها', result_mix:'نتایج پاسخ',
+  qtype_mix:'انواع کوئری', live_feed:'فید زندهٔ کوئری‌ها', live:'زنده', paused:'متوقف',
+  upstream_health:'سلامت آپ‌استریم‌ها', blocklist_stats:'آمار لیست مسدودسازی',
+  remote_domains:'دامنه‌های لیست راه‌دور', custom_domains:'دامنه‌های سفارشی', last_refresh:'آخرین به‌روزرسانی لیست',
+  refresh_blocklist:'به‌روزرسانی لیست‌ها', refreshing:'در حال به‌روزرسانی…', refreshed:'لیست به‌روزرسانی شد: {x} دامنه',
+  range_1h:'۱ ساعت', range_24h:'۲۴ ساعت', range_7d:'۷ روز', p95_latency:'تأخیر p95',
+  total_queries:'مجموع کوئری‌ها', client_name:'نام کلاینت', enabled:'فعال', disabled:'غیرفعال',
+  rate_limit_qps:'محدودیت نرخ (کوئری/ثانیه)', note:'یادداشت', edit_client:'ویرایش کلاینت',
+  queries_count:'تعداد کوئری', test_upstreams:'تست آپ‌استریم‌ها', testing:'در حال تست…',
+  test_results:'نتایج تست', upstream_ok:'پاسخ می‌دهد', upstream_fail:'بدون پاسخ',
+  public_resolver:'ریزالور عمومی (همه بتوانند وصل شوند)', doh_public:'DoH عمومی (بدون ورود)',
+  dot_enabled:'فعال بودن DoT (پورت ۸۵۳)', rate_limit_burst:'ظرفیت انفجاری محدودیت نرخ (burst)',
+  blocklist_urls:'آدرس لیست‌های مسدودسازی راه‌دور (هر خط یکی)',
+  cache_enabled:'فعال بودن کش', cache_max_entries:'حداکثر ورودی کش',
+  cache_min_ttl:'حداقل TTL کش (ثانیه)', cache_max_ttl:'حداکثر TTL کش (ثانیه)',
+  public_resolver_warn:'با فعال بودن ریزالور عمومی، هر کسی در اینترنت می‌تواند از DNS شما استفاده کند؛ محدودیت نرخ را فعال نگه دارید.',
+  general_settings:'تنظیمات عمومی و عمومی‌سازی', no_data:'داده‌ای نیست', of_total:'از مجموع',
+  errors:'خطاها', panel_domain:'دامنهٔ پنل',
 },
 en: {
   app_sub:'DNS & game-server management panel', login:'Sign in', username:'Username', password:'Password',
@@ -148,6 +176,34 @@ en: {
   network_error:'Network error — could not reach the server.',
   session_expired:'Session expired — please sign in again.',
   close:'Close', optional:'optional', never:'Never',
+  analytics:'Analytics', clients:'Clients', upstreams_nav:'Upstreams', blocklist_nav:'Blocklist',
+  settings_nav:'Settings', nav_overview:'Overview', nav_dns:'DNS', nav_system:'System',
+  public_dns:'Your public DNS server', public_dns_sub:'This server is already a public DNS server — anyone can connect using these addresses.',
+  dns_address:'DNS address (UDP/TCP)', doh_address:'DNS-over-HTTPS (DoH)', dot_address:'DNS-over-TLS (DoT)',
+  online_svc:'Online', offline_svc:'Offline', connect_windows:'Windows', connect_android:'Android', connect_ios:'iPhone / iOS',
+  connect_windows_hint:'Settings → Network → adapter → IPv4 → set Preferred DNS to this IP.',
+  connect_android_hint:'Settings → Network → Private DNS → enter the DoT hostname, or set DNS manually to this IP on Wi-Fi.',
+  connect_ios_hint:'Settings → Wi-Fi → (i) → Configure DNS → Manual → add this IP.',
+  queries_24:'Queries (24h)', blocked_24:'Blocked (24h)', avg_latency:'Avg latency',
+  unique_clients:'Unique clients', cache_size:'Cache size', cache_hits:'Cache hits', cache_misses:'Cache misses',
+  rate_limited:'Rate limited', protocol_mix:'Protocol mix', result_mix:'Response results',
+  qtype_mix:'Query types', live_feed:'Live query feed', live:'Live', paused:'Paused',
+  upstream_health:'Upstream health', blocklist_stats:'Blocklist stats',
+  remote_domains:'Remote list domains', custom_domains:'Custom domains', last_refresh:'Last list refresh',
+  refresh_blocklist:'Refresh lists', refreshing:'Refreshing…', refreshed:'Lists refreshed: {x} domains',
+  range_1h:'1 hour', range_24h:'24 hours', range_7d:'7 days', p95_latency:'p95 latency',
+  total_queries:'Total queries', client_name:'Client name', enabled:'Enabled', disabled:'Disabled',
+  rate_limit_qps:'Rate limit (queries/sec)', note:'Note', edit_client:'Edit client',
+  queries_count:'Queries', test_upstreams:'Test upstreams', testing:'Testing…',
+  test_results:'Test results', upstream_ok:'Responding', upstream_fail:'No response',
+  public_resolver:'Public resolver (anyone may connect)', doh_public:'Public DoH (no sign-in)',
+  dot_enabled:'DoT enabled (port 853)', rate_limit_burst:'Rate-limit burst capacity',
+  blocklist_urls:'Remote blocklist URLs (one per line)',
+  cache_enabled:'Cache enabled', cache_max_entries:'Max cache entries',
+  cache_min_ttl:'Min cache TTL (seconds)', cache_max_ttl:'Max cache TTL (seconds)',
+  public_resolver_warn:'With the public resolver on, anyone on the internet can use your DNS — keep rate limiting enabled.',
+  general_settings:'General & public access settings', no_data:'No data', of_total:'of total',
+  errors:'Errors', panel_domain:'Panel domain',
 }};
 
 /* ============================== state ============================== */
@@ -161,7 +217,7 @@ const state = {
   user: null, csrf: null, route: 'dashboard',
   zones: [], selectedZoneId: null, records: [],
   profiles: [], logTab: 'queries', logLimit: 100, blockFilter: 'all',
-  totpSetup: null, chartData: null,
+  totpSetup: null, chartData: null, analyticsHours: 24, liveTimer: null,
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const locale = () => (state.lang === 'fa' ? 'fa-IR' : 'en-US');
@@ -223,6 +279,14 @@ const ICONS = {
   zap:'<path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/>',
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   inbox:'<path d="M3 13l3-8h12l3 8v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6z"/><path d="M3 13h6l1.5 2h3L15 13h6"/>',
+  chart:'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  gauge:'<path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><path d="M2 20h20"/>',
+  filter:'<path d="M3 5h18l-7 8v6l-4-2v-4L3 5z"/>',
+  gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+  wifi:'<path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.6 16a6 6 0 0 1 6.8 0"/><circle cx="12" cy="19.4" r="1.1" fill="currentColor"/>',
+  monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  phone:'<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 const icon = (name) =>
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -444,9 +508,13 @@ const prefButtons = () =>
 /* ============================== login ============================== */
 function renderLogin(errorMsg, showTotp) {
   document.getElementById('root').innerHTML =
-    '<div class="login-wrap"><div class="login-tools">' + prefButtons() + '</div>' +
+    '<div class="login-wrap"><div class="radar" aria-hidden="true"><span class="sweep"></span>' +
+    '<span class="ring"></span><span class="ring"></span><span class="ring"></span><span class="ring"></span></div>' +
+    '<div class="login-tools">' + prefButtons() + '</div>' +
     '<div class="login-card">' + logo() +
     '<p class="login-sub">' + esc(t('app_sub')) + '</p>' +
+    '<div class="login-pills"><span class="badge ok">UDP/TCP 53</span><span class="badge ok">DoH</span>' +
+    '<span class="badge ok">DoT 853</span><span class="badge info plain">' + esc(t('public_dns')) + '</span></div>' +
     '<div class="login-error' + (errorMsg ? ' show' : '') + '" id="login-error">' + esc(errorMsg || '') + '</div>' +
     '<form id="login-form">' +
     '<div class="field"><label>' + esc(t('username')) + '</label>' +
@@ -499,11 +567,19 @@ function wirePrefButtons() {
 
 /* ============================== shell ============================== */
 const NAV = [
+  { group: 'nav_overview' },
   { route: 'dashboard', icon: 'grid', label: 'dashboard' },
+  { route: 'analytics', icon: 'chart', label: 'analytics' },
+  { group: 'nav_dns' },
   { route: 'zones', icon: 'globe', label: 'zones' },
   { route: 'games', icon: 'game', label: 'games' },
-  { route: 'resolver', icon: 'server', label: 'resolver' },
+  { route: 'clients', icon: 'users', label: 'clients' },
+  { route: 'upstreams', icon: 'server', label: 'upstreams_nav' },
+  { route: 'blocklist', icon: 'filter', label: 'blocklist_nav' },
+  { route: 'resolver', icon: 'gauge', label: 'resolver' },
   { route: 'ddns', icon: 'refresh', label: 'ddns' },
+  { group: 'nav_system' },
+  { route: 'settings', icon: 'gear', label: 'settings_nav' },
   { route: 'users', icon: 'users', label: 'users', admin: true },
   { route: 'security', icon: 'shield', label: 'security' },
   { route: 'logs', icon: 'list', label: 'logs' },
@@ -513,9 +589,11 @@ const VIEWS = {}; /* filled below */
 function renderShell() {
   if (!state.user) return renderLogin();
   if (state.route === 'users' && !isAdmin()) state.route = 'dashboard';
-  const nav = NAV.filter((n) => !n.admin || isAdmin()).map((n) =>
-    '<button type="button" class="nav-item' + (state.route === n.route ? ' active' : '') +
-    '" data-route="' + n.route + '">' + icon(n.icon) + esc(t(n.label)) + '</button>').join('');
+  if (state.liveTimer) { clearInterval(state.liveTimer); state.liveTimer = null; }
+  const nav = NAV.filter((n) => !n.admin || isAdmin()).map((n) => n.group
+    ? '<div class="nav-group">' + esc(t(n.group)) + '</div>'
+    : '<button type="button" class="nav-item' + (state.route === n.route ? ' active' : '') +
+      '" data-route="' + n.route + '">' + icon(n.icon) + esc(t(n.label)) + '</button>').join('');
   const initial = esc((state.user.username || '?').charAt(0).toUpperCase());
   document.getElementById('root').innerHTML =
     '<div class="shell">' +
@@ -527,6 +605,7 @@ function renderShell() {
     '<button type="button" class="nav-item" id="logout-btn">' + icon('logout') + esc(t('logout')) + '</button></div></aside>' +
     '<div class="main"><header class="topbar">' +
     '<button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="' + esc(t('menu')) + '">' + icon('menu') + '</button>' +
+    '<span class="live-dot" aria-hidden="true"></span>' +
     '<h1>' + esc(t((NAV.find((n) => n.route === state.route) || {}).label || 'dashboard')) + '</h1>' +
     '<span class="spacer"></span>' +
     (canWrite() ? '' : '<span class="badge warn plain">' + esc(t('role_viewer')) + '</span>') +
@@ -546,6 +625,7 @@ function renderShell() {
   document.getElementById('logout-btn').addEventListener('click', async () => {
     try { await api('/api/v1/auth/logout', { method: 'POST', body: {} }); } catch (e) { /* still log out locally */ }
     state.user = null; state.csrf = null; state.totpSetup = null;
+    if (state.liveTimer) { clearInterval(state.liveTimer); state.liveTimer = null; }
     renderLogin();
   });
   const view = VIEWS[state.route] || VIEWS.dashboard;
@@ -606,111 +686,343 @@ function rankList(rows, keyName) {
   return '<ol class="rank-list">' + rows.slice(0, 8).map((r, i) =>
     '<li><span class="rank-num">' + num(i + 1) + '</span><span class="rank-main">' +
     '<span class="name mono ltr" style="display:block">' + esc(r[keyName]) + '</span>' +
-    '<span class="rank-bar" style="display:block;width:' + Math.max(2, (Number(r.count) || 0) / max * 100) + '%"></span></span>' +
+    '<span class="rank-track" style="display:block"><span class="rank-bar" style="display:block;width:' + Math.max(2, (Number(r.count) || 0) / max * 100) + '%"></span></span></span>' +
     '<b>' + num(r.count) + '</b></li>').join('') + '</ol>';
 }
+/* ---- chart helpers (canvas/SVG, offline-safe) ---- */
+const cssVar = (name, fallback) =>
+  (getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
+const pct = (v) => {
+  if (v == null || isNaN(Number(v))) return '—';
+  const n = Number(v) <= 1 ? Number(v) * 100 : Number(v);
+  return num(Math.round(n * 10) / 10) + (state.lang === 'fa' ? '٪' : '%');
+};
+function sparkline(rows, key, color) {
+  const vals = (rows || []).map((r) => Number(r[key]) || 0);
+  if (vals.length < 2) return '';
+  const max = Math.max.apply(null, vals.concat([1]));
+  const w = 160, h = 30;
+  const pts = vals.map((v, i) =>
+    (i / (vals.length - 1) * w).toFixed(1) + ',' + (h - 3 - (v / max) * (h - 7)).toFixed(1)).join(' ');
+  return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+    '<polygon points="0,' + h + ' ' + pts + ' ' + w + ',' + h + '" fill="' + color + '" opacity="0.16"/>' +
+    '<polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round"/></svg>';
+}
+function deltaHtml(rows, key) {
+  const vals = (rows || []).map((r) => Number(r[key]) || 0);
+  if (vals.length < 4) return '';
+  const half = Math.floor(vals.length / 2);
+  const a = vals.slice(0, half).reduce((x, y) => x + y, 0);
+  const b = vals.slice(half).reduce((x, y) => x + y, 0);
+  if (!a) return '';
+  const d = Math.round((b - a) / a * 100);
+  return '<span class="delta ' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '▲ ' : '▼ ') + num(Math.abs(d)) +
+    (state.lang === 'fa' ? '٪' : '%') + '</span>';
+}
+const DONUT_COLORS = ['#9acd32', '#5f9e4d', '#c6e265', '#3f6d33', '#e3c565', '#8fc7a8', '#f08a6b'];
+function drawDonut(canvas, rows) {
+  if (!canvas) return;
+  const size = 172, dpr = window.devicePixelRatio || 1;
+  canvas.width = size * dpr; canvas.height = size * dpr;
+  const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
+  const total = rows.reduce((a, r) => a + (Number(r.count) || 0), 0);
+  const cx = size / 2, cy = size / 2, rO = 78, rI = 54;
+  ctx.clearRect(0, 0, size, size);
+  if (!total) {
+    ctx.beginPath(); ctx.arc(cx, cy, (rO + rI) / 2, 0, Math.PI * 2);
+    ctx.strokeStyle = cssVar('--surface4', '#27492f'); ctx.lineWidth = rO - rI; ctx.stroke();
+    return;
+  }
+  let ang = -Math.PI / 2;
+  rows.forEach((r, i) => {
+    const frac = (Number(r.count) || 0) / total;
+    if (!frac) return;
+    const end = ang + frac * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rO, ang, end); ctx.arc(cx, cy, rI, end, ang, true); ctx.closePath();
+    ctx.fillStyle = DONUT_COLORS[i % DONUT_COLORS.length]; ctx.fill();
+    ang = end;
+  });
+}
+function donutCard(title, rows, centerLabel) {
+  rows = (rows || []).filter((r) => Number(r.count) > 0);
+  const total = rows.reduce((a, r) => a + Number(r.count), 0);
+  const id = 'donut-' + Math.random().toString(36).slice(2, 8);
+  const html = '<div class="card"><div class="card-head"><h2>' + esc(title) + '</h2></div>' +
+    (rows.length
+      ? '<div class="donut-wrap"><div class="donut-box"><canvas id="' + id + '"></canvas>' +
+        '<div class="donut-center"><b>' + num(total) + '</b><span>' + esc(centerLabel || t('total_queries')) + '</span></div></div>' +
+        '<div class="legend" style="flex-direction:column;gap:.45rem;margin-top:0">' +
+        rows.map((r, i) => '<span><i style="background:' + DONUT_COLORS[i % DONUT_COLORS.length] +
+          ';color:' + DONUT_COLORS[i % DONUT_COLORS.length] + '"></i><span class="mono ltr">' + esc(r.name) + '</span> — <b>' +
+          num(r.count) + '</b> <span class="muted">(' + pct(total ? r.count / total : 0) + ')</span></span>').join('') +
+        '</div></div>'
+      : emptyHtml(t('no_data'))) + '</div>';
+  return { html, mount: () => drawDonut(document.getElementById(id), rows) };
+}
+function barsCard(title, rows, kindOf) {
+  rows = (rows || []).slice(0, 8);
+  const max = Math.max.apply(null, rows.map((r) => Number(r.count) || 0).concat([1]));
+  return '<div class="card"><div class="card-head"><h2>' + esc(title) + '</h2></div>' +
+    (rows.length
+      ? '<div class="bar-rows">' + rows.map((r) =>
+          '<div class="bar-row"><span class="bar-name mono ltr">' + esc(r.name) + '</span>' +
+          '<span class="bar-track"><span class="bar-fill ' + (kindOf ? kindOf(r) : '') +
+          '" style="display:block;width:' + Math.max(2, (Number(r.count) || 0) / max * 100) + '%"></span></span>' +
+          '<b>' + num(r.count) + '</b></div>').join('') + '</div>'
+      : emptyHtml(t('no_data'))) + '</div>';
+}
+function gaugeHtml(value01, label) {
+  const v = Math.max(0, Math.min(1, Number(value01) || 0));
+  const r = 54, c = 2 * Math.PI * r;
+  return '<div class="gauge-ring"><svg viewBox="0 0 128 128">' +
+    '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="' + cssVar('--surface4', '#27492f') + '" stroke-width="11"/>' +
+    '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="url(#gaugeGrad)" stroke-width="11" stroke-linecap="round" ' +
+    'stroke-dasharray="' + (c * v).toFixed(1) + ' ' + c.toFixed(1) + '"/>' +
+    '<defs><linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#5f9e4d"/><stop offset="1" stop-color="#c6e265"/></linearGradient></defs></svg>' +
+    '<div class="gauge-center"><b>' + pct(v) + '</b><span>' + esc(label) + '</span></div></div>';
+}
+function upstreamCards(upstreams) {
+  if (!upstreams || !upstreams.length) return emptyHtml(t('no_data'));
+  return '<div class="grid cols-2" style="gap:.9rem">' + upstreams.map((u) => {
+    const lat = u.latency_ms == null ? null : Number(u.latency_ms);
+    const w = lat == null ? 0 : Math.max(4, Math.min(100, lat / 3));
+    const cls = lat == null ? 'slow' : lat < 60 ? '' : lat < 160 ? 'mid' : 'slow';
+    return '<div class="upstream-card"><div class="upstream-head">' +
+      '<span class="mono ltr"><b>' + esc(u.ip) + '</b></span><span class="spacer"></span>' +
+      (u.ok === false
+        ? '<span class="badge bad">' + esc(t('upstream_fail')) + '</span>'
+        : '<span class="badge ok">' + esc(t('upstream_ok')) + '</span>') +
+      '<b class="nowrap">' + (lat == null ? '—' : num(Math.round(lat)) + ' ms') + '</b></div>' +
+      '<div class="lat-track"><div class="lat-fill ' + cls + '" style="width:' + w + '%"></div></div>' +
+      '<div class="small muted" style="margin-top:.5rem">' + esc(t('queries')) + ': ' + num(u.queries) +
+      ' · ' + esc(t('errors')) + ': ' + num(u.errors) + '</div></div>';
+  }).join('') + '</div>';
+}
+function heroCard(sys, health) {
+  sys = sys || {}; health = health || {};
+  const ip = sys.public_ip || '—';
+  const doh = sys.doh_url || (sys.panel_domain ? 'https://' + sys.panel_domain + '/dns-query' : '—');
+  const dot = sys.dot_host ? sys.dot_host + ':853' : (sys.panel_domain ? sys.panel_domain + ':853' : '—');
+  const pill = (label, on) =>
+    '<span class="pill' + (on ? '' : ' off') + '"><i></i>' + esc(label) + ' · ' + esc(on ? t('online_svc') : t('offline_svc')) + '</span>';
+  const box = (iconName, label, value, big) =>
+    '<div class="connect-box"><div class="k">' + icon(iconName) + esc(label) + '</div>' +
+    '<div class="connect-row"><span class="connect-val ' + (big ? 'big' : 'med') + '">' + esc(value) + '</span>' +
+    (value && value !== '—'
+      ? '<button type="button" class="copy-btn" data-copy-val="' + esc(value) + '">' + icon('copy') + esc(t('copy')) + '</button>'
+      : '') + '</div></div>';
+  return '<section class="hero"><h2><span class="live-dot"></span>' + esc(t('public_dns')) + '</h2>' +
+    '<p class="hero-sub">' + esc(t('public_dns_sub')) + '</p>' +
+    '<div class="hero-grid">' +
+    box('wifi', t('dns_address'), ip, true) +
+    box('lock', t('doh_address'), doh, false) +
+    box('shield', t('dot_address'), dot, false) +
+    '</div><div class="proto-pills">' +
+    pill('UDP 53', health.dns_udp !== false && health.dns_udp !== 'down') +
+    pill('TCP 53', health.dns_tcp !== false && health.dns_tcp !== 'down') +
+    pill('DoH', sys.doh_public !== false) +
+    pill('DoT 853', sys.dot_enabled !== false) +
+    (sys.public_resolver ? pill(t('public_resolver'), true) : '') +
+    '</div><div class="hero-steps">' +
+    [['monitor', 'connect_windows', 'connect_windows_hint'],
+     ['phone', 'connect_android', 'connect_android_hint'],
+     ['phone', 'connect_ios', 'connect_ios_hint']].map((s) =>
+      '<div class="hero-step"><b>' + icon(s[0]) + esc(t(s[1])) + '</b>' + esc(t(s[2])) + '</div>').join('') +
+    '</div></section>';
+}
+function wireCopyVals(el) {
+  el.querySelectorAll('[data-copy-val]').forEach((b) =>
+    b.addEventListener('click', () => copyText(b.dataset.copyVal)));
+}
+
 VIEWS.dashboard = async (el) => {
   let d;
   try { d = await api('/api/v1/dashboard'); } catch (e) { return viewError(el, e); }
-  const tot = d.totals || {}, health = d.health || {}, sys = d.system || {};
-  const hitRate = tot.cache_hit_rate == null ? '—'
-    : num(Math.round((Number(tot.cache_hit_rate) <= 1 ? Number(tot.cache_hit_rate) * 100 : Number(tot.cache_hit_rate)) * 10) / 10) +
-      (state.lang === 'fa' ? '٪' : '%');
-  const stats = [
-    ['globe', t('zones_total'), num(tot.zones)],
-    ['list', t('records_total'), num(tot.records)],
-    ['activity', t('queries_today'), num(tot.queries_today)],
-    ['ban', t('blocked_today'), num(tot.blocked_today)],
-    ['zap', t('cache_hit'), hitRate],
-    ['game', t('game_servers'), num(tot.game_servers)],
-    ['users', t('users_total'), num(tot.users)],
+  let sys = d.system || null, an = d.analytics || null;
+  if (!sys || !sys.public_ip) {
+    try { sys = Object.assign({}, sys || {}, await api('/api/v1/system')); } catch (e) { sys = sys || {}; }
+  }
+  if (!an) {
+    try { an = await api('/api/v1/analytics?hours=24'); } catch (e) { an = null; }
+  }
+  const tot = d.totals || {}, health = d.health || {};
+  sys = sys || {};
+  const hourly = (an && an.hourly && an.hourly.length ? an.hourly : d.queries_24h) || [];
+  const aTot = (an && an.totals) || {};
+  const cache = sys.cache || {};
+  const hitRate = cache.hit_rate != null ? cache.hit_rate : tot.cache_hit_rate;
+  const kpis = [
+    ['activity', t('queries_24'), num(aTot.queries != null ? aTot.queries : tot.queries_today),
+      sparkline(hourly, 'count', '#9acd32'), deltaHtml(hourly, 'count')],
+    ['ban', t('blocked_24'), num(aTot.blocked != null ? aTot.blocked : tot.blocked_today),
+      sparkline(hourly, 'blocked', '#f08a6b'), deltaHtml(hourly, 'blocked')],
+    ['zap', t('cache_hit'), pct(hitRate), '', ''],
+    ['gauge', t('avg_latency'),
+      (aTot.avg_latency_ms != null ? num(Math.round(aTot.avg_latency_ms)) + ' ms' : '—'), '', ''],
+    ['users', t('unique_clients'), num(aTot.unique_clients), '', ''],
+    ['globe', t('zones_total') + ' / ' + t('records_total'),
+      num(tot.zones) + ' / ' + num(tot.records), '', ''],
+    ['game', t('game_servers'), num(tot.game_servers), '', ''],
+    ['refresh', t('uptime'), fmtUptime(sys.uptime_s != null ? sys.uptime_s : sys.uptime_seconds), '', ''],
   ];
+  const proto = donutCard(t('protocol_mix'), an && an.by_protocol);
+  const bl = sys.blocklist || {};
   el.innerHTML =
-    '<div class="toolbar"><span class="spacer"></span>' +
+    '<div class="toolbar"><span class="badge ok">' + esc(t('live')) + '</span><span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="dash-refresh">' + icon('refresh') + esc(t('refresh')) + '</button></div>' +
-    '<div class="stats">' + stats.map((s) =>
-      '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + '</div><div class="value">' + esc(s[2]) + '</div></div>').join('') + '</div>' +
+    heroCard(sys, health) +
+    '<div class="stats">' + kpis.map((s) =>
+      '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + '</div>' +
+      '<div class="value">' + esc(s[2]) + s[4] + '</div>' + s[3] + '</div>').join('') + '</div>' +
+    '<div class="grid cols-32">' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + '</h2></div>' +
-    '<div class="chart-box"><canvas id="qchart" height="240"></canvas><div class="chart-tip" id="chart-tip"></div></div>' +
-    '<div class="legend"><span><i style="background:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
-    '<span><i style="background:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>' +
+    '<div class="chart-box"><canvas id="qchart" height="248"></canvas><div class="chart-tip" id="chart-tip"></div></div>' +
+    '<div class="legend"><span><i style="background:var(--accent);color:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
+    '<span><i style="background:var(--danger);color:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>' +
+    proto.html + '</div>' +
     '<div class="grid cols-2">' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + '</h2></div>' + rankList(d.top_domains, 'qname') + '</div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + '</h2></div>' + rankList(d.top_clients, 'client_ip') + '</div></div>' +
+    barsCard(t('result_mix'), an && an.by_result,
+      (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '') +
+    barsCard(t('qtype_mix'), an && an.by_qtype) + '</div>' +
     '<div class="grid cols-2">' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + '</h2></div>' +
+    rankList((an && an.top_domains) || d.top_domains, 'qname') + '</div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + '</h2></div>' +
+    rankList((an && an.top_clients) || d.top_clients, 'client_ip') + '</div></div>' +
+    '<div class="section-title">' + icon('activity') + esc(t('live_feed')) +
+    '<span class="badge ok" id="live-badge">' + esc(t('live')) + '</span></div>' +
+    '<div class="card"><div class="live-feed" id="live-feed">' + queriesTable(d.recent_queries) + '</div></div>' +
+    '<div class="section-title">' + icon('server') + esc(t('upstream_health')) + '</div>' +
+    '<div class="card">' + upstreamCards(sys.upstreams) + '</div>' +
+    '<div class="grid cols-3">' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('cache')) + '</h2></div><div class="gauge">' +
+    gaugeHtml(hitRate == null ? 0 : (Number(hitRate) <= 1 ? Number(hitRate) : Number(hitRate) / 100), t('cache_hit')) +
+    '<dl class="kv"><dt>' + esc(t('cache_size')) + '</dt><dd>' + num(cache.size) + '</dd>' +
+    '<dt>' + esc(t('cache_hits')) + '</dt><dd>' + num(cache.hits) + '</dd>' +
+    '<dt>' + esc(t('cache_misses')) + '</dt><dd>' + num(cache.misses) + '</dd></dl></div></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist_stats')) + '</h2></div>' +
+    '<dl class="kv"><dt>' + esc(t('remote_domains')) + '</dt><dd>' + num(bl.remote_count) + '</dd>' +
+    '<dt>' + esc(t('custom_domains')) + '</dt><dd>' + num(bl.custom_count) + '</dd>' +
+    '<dt>' + esc(t('last_refresh')) + '</dt><dd>' + fmtDate(bl.last_update) + '</dd>' +
+    '<dt>' + esc(t('rate_limited')) + '</dt><dd>' + num(sys.rate_limited) + '</dd></dl></div>' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('health')) + '</h2></div><div class="health-grid">' +
     [['dns_udp', health.dns_udp], ['dns_tcp', health.dns_tcp], ['panel', health.panel], ['db', health.db]]
       .map((h) => '<div class="health-item"><div class="k">' + esc(t(h[0])) + '</div>' + statusBadge(h[1]) + '</div>').join('') +
-    '</div><dl class="kv" style="margin-top:1rem"><dt>' + esc(t('uptime')) + '</dt><dd class="ltr">' + esc(fmtUptime(sys.uptime_seconds)) + '</dd>' +
-    '<dt>' + esc(t('version')) + '</dt><dd class="mono ltr">' + esc(sys.version || '—') + '</dd></dl></div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('recent_queries')) + '</h2></div>' + queriesTable(d.recent_queries) + '</div></div>';
+    '</div><dl class="kv" style="margin-top:1rem"><dt>' + esc(t('version')) + '</dt><dd class="mono ltr">' +
+    esc(sys.version || '—') + '</dd><dt>' + esc(t('panel_domain')) + '</dt><dd class="mono ltr">' +
+    esc(sys.panel_domain || '—') + '</dd></dl></div></div>';
   document.getElementById('dash-refresh').addEventListener('click', () => renderShell());
-  state.chartData = d.queries_24h || [];
-  drawChart(state.chartData);
+  wireCopyVals(el);
+  proto.mount();
+  state.chartData = hourly;
+  drawChart(hourly);
+  /* live feed: refresh every 5s, pause while tab hidden */
+  let lastTop = d.recent_queries && d.recent_queries[0]
+    ? JSON.stringify(d.recent_queries[0]) : '';
+  if (state.liveTimer) clearInterval(state.liveTimer);
+  state.liveTimer = setInterval(async () => {
+    const badge = document.getElementById('live-badge');
+    if (document.hidden) {
+      if (badge) { badge.textContent = t('paused'); badge.className = 'badge warn'; }
+      return;
+    }
+    if (badge) { badge.textContent = t('live'); badge.className = 'badge ok'; }
+    try {
+      const rows = items(await api('/api/v1/queries?limit=12'));
+      const feed = document.getElementById('live-feed');
+      if (!feed || state.route !== 'dashboard') return;
+      const top = rows[0] ? JSON.stringify(rows[0]) : '';
+      if (top !== lastTop) {
+        lastTop = top;
+        feed.innerHTML = queriesTable(rows);
+        const first = feed.querySelector('tbody tr');
+        if (first) first.classList.add('new-row');
+      }
+    } catch (e) { /* keep last feed */ }
+  }, 5000);
 };
 function drawChart(rows) {
   const canvas = document.getElementById('qchart');
   if (!canvas) return;
   const tip = document.getElementById('chart-tip');
-  const css = getComputedStyle(document.documentElement);
-  const cAccent = css.getPropertyValue('--accent').trim() || '#2dd4bf';
-  const cDanger = css.getPropertyValue('--danger').trim() || '#fb7185';
-  const cGrid = css.getPropertyValue('--border-soft').trim() || '#243152';
-  const cText = css.getPropertyValue('--muted').trim() || '#94a3c4';
+  const cAccent = cssVar('--accent', '#9acd32');
+  const cAccent3 = cssVar('--accent3', '#c6e265');
+  const cDanger = cssVar('--danger', '#f08a6b');
+  const cGrid = cssVar('--border-soft', 'rgba(94,143,94,.22)');
+  const cText = cssVar('--muted', '#a7bfa0');
+  const labelOf = (r) => {
+    const v = r.hour != null ? r.hour : r.ts;
+    if (v == null) return '';
+    const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v);
+    return isNaN(d) ? String(v) : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+  };
   const render = () => {
-    const w = canvas.clientWidth, h = 240, dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = 248, dpr = window.devicePixelRatio || 1;
     if (!w) return;
     canvas.width = w * dpr; canvas.height = h * dpr;
     const ctx = canvas.getContext('2d');
     ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
-    const padL = 44, padR = 10, padT = 14, padB = 28;
+    const padL = 46, padR = 12, padT = 16, padB = 30;
     const iw = w - padL - padR, ih = h - padT - padB;
     const max = Math.max.apply(null, rows.map((r) => Number(r.count) || 0).concat([1]));
     ctx.font = '11px system-ui'; ctx.fillStyle = cText;
     for (let i = 0; i <= 4; i++) {
       const y = padT + ih - (ih * i / 4);
       ctx.strokeStyle = cGrid; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + iw, y); ctx.stroke();
-      ctx.textAlign = 'right'; ctx.fillText(String(Math.round(max * i / 4)), padL - 6, y + 4);
+      ctx.textAlign = 'right'; ctx.fillText(String(Math.round(max * i / 4)), padL - 7, y + 4);
     }
     if (!rows.length) {
-      ctx.textAlign = 'center'; ctx.fillText(t('empty'), padL + iw / 2, padT + ih / 2);
+      ctx.textAlign = 'center'; ctx.fillText(t('no_data'), padL + iw / 2, padT + ih / 2);
       return;
     }
-    const slot = iw / rows.length, bw = Math.max(2, Math.min(26, slot * 0.62));
-    rows.forEach((r, i) => {
-      const x = padL + slot * i + (slot - bw) / 2;
-      const bh = ih * (Number(r.count) || 0) / max;
-      const blockedH = ih * (Number(r.blocked) || 0) / max;
-      ctx.fillStyle = cAccent;
+    const X = (i) => padL + (rows.length === 1 ? iw / 2 : iw * i / (rows.length - 1));
+    const Y = (v) => padT + ih - ih * (Number(v) || 0) / max;
+    const area = (key, stroke, fillTop) => {
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(x, padT + ih - bh, bw, bh, [3, 3, 0, 0]); else ctx.rect(x, padT + ih - bh, bw, bh);
-      ctx.fill();
-      if (blockedH > 0) { ctx.fillStyle = cDanger; ctx.fillRect(x, padT + ih - blockedH, bw, blockedH); }
-      if (rows.length <= 24 && (i % Math.ceil(rows.length / 12) === 0)) {
-        ctx.fillStyle = cText; ctx.textAlign = 'center';
-        const label = typeof r.hour === 'string' && r.hour.includes('T')
-          ? new Date(r.hour).toLocaleTimeString(locale(), { hour: '2-digit' })
-          : String(r.hour);
-        ctx.fillText(label, x + bw / 2, h - 8);
-      }
-    });
-    canvas._geom = { padL, slot, padT, ih };
+      rows.forEach((r, i) => { if (i === 0) ctx.moveTo(X(i), Y(r[key])); else ctx.lineTo(X(i), Y(r[key])); });
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + ih);
+      grad.addColorStop(0, fillTop); grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.save();
+      ctx.lineTo(X(rows.length - 1), padT + ih); ctx.lineTo(X(0), padT + ih); ctx.closePath();
+      ctx.fillStyle = grad; ctx.fill(); ctx.restore();
+      ctx.beginPath();
+      rows.forEach((r, i) => { if (i === 0) ctx.moveTo(X(i), Y(r[key])); else ctx.lineTo(X(i), Y(r[key])); });
+      ctx.strokeStyle = stroke; ctx.lineWidth = 2.4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.shadowColor = stroke; ctx.shadowBlur = 7; ctx.stroke(); ctx.shadowBlur = 0;
+      rows.forEach((r, i) => {
+        ctx.beginPath(); ctx.arc(X(i), Y(r[key]), 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = stroke; ctx.fill();
+      });
+    };
+    area('count', cAccent, 'rgba(154,205,50,.34)');
+    if (rows.some((r) => Number(r.blocked) > 0)) area('blocked', cDanger, 'rgba(240,138,107,.3)');
+    const step = Math.max(1, Math.ceil(rows.length / 10));
+    ctx.fillStyle = cText; ctx.textAlign = 'center';
+    rows.forEach((r, i) => { if (i % step === 0) ctx.fillText(labelOf(r), X(i), h - 9); });
+    canvas._geom = { padL, iw, X };
+    canvas._accent3 = cAccent3;
   };
   render();
   canvas.onmousemove = (e) => {
     if (!rows.length || !canvas._geom) return;
     const rect = canvas.getBoundingClientRect();
-    const i = Math.floor((e.clientX - rect.left - canvas._geom.padL) / canvas._geom.slot);
+    const rel = (e.clientX - rect.left - canvas._geom.padL) / canvas._geom.iw;
+    const i = Math.round(rel * (rows.length - 1));
     if (i < 0 || i >= rows.length) { tip.style.display = 'none'; return; }
     const r = rows[i];
-    tip.textContent = String(r.hour) + ' — ' + t('queries') + ': ' + num(r.count) + ' · ' + t('blocked') + ': ' + num(r.blocked);
-    tip.style.left = (canvas._geom.padL + canvas._geom.slot * (i + 0.5)) + 'px';
-    tip.style.top = '30px'; tip.style.display = 'block';
+    tip.textContent = labelOf(r) + ' — ' + t('queries') + ': ' + num(r.count) +
+      ' · ' + t('blocked') + ': ' + num(r.blocked);
+    tip.style.left = canvas._geom.X(i) + 'px';
+    tip.style.top = '34px'; tip.style.display = 'block';
   };
   canvas.onmouseleave = () => { tip.style.display = 'none'; };
   if (!drawChart._resizeWired) {
     drawChart._resizeWired = true;
-    window.addEventListener('resize', () => { if (state.route === 'dashboard' && state.chartData) drawChart(state.chartData); });
+    window.addEventListener('resize', () => {
+      if (state.chartData && document.getElementById('qchart')) drawChart(state.chartData);
+    });
   }
 }
 
@@ -1014,36 +1326,28 @@ async function gameModal(s) {
 VIEWS.resolver = async (el) => {
   let settings, profiles, clients, blocklist;
   try {
-    [settings, profiles, clients, blocklist] = await Promise.all([
+    let sysInfo;
+    [settings, profiles, clients, blocklist, sysInfo] = await Promise.all([
       api('/api/v1/settings').catch(() => ({})),
       api('/api/v1/profiles').then(items),
       api('/api/v1/resolver-clients').then(items),
       api('/api/v1/blocklist').then(items),
+      api('/api/v1/system').catch(() => null),
     ]);
+    var resolverSys = sysInfo;
   } catch (e) { return viewError(el, e); }
   state.profiles = profiles;
   const profileName = (id) => {
     const p = profiles.find((x) => sameId(x.id, id));
     return p ? p.name : (id == null ? '—' : '#' + id);
   };
-  const blockOptions = ['nxdomain', 'zero'];
-  const curBlock = settings.block_response || 'nxdomain';
-  if (!blockOptions.includes(curBlock)) blockOptions.unshift(curBlock);
   const filteredBlock = blocklist.filter((b) => state.blockFilter === 'all' || b.list_type === state.blockFilter);
 
   el.innerHTML =
     /* settings */
     '<div class="card"><div class="card-head"><h2>' + esc(t('settings')) + '</h2>' +
     (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
-    '<form id="settings-form"><div class="form-grid">' +
-    fieldHtml({ name: 'upstreams', label: t('upstreams'), type: 'textarea', ltr: true, value: arrayToLines(settings.upstreams), placeholder: '1.1.1.1\n8.8.8.8' }) +
-    fieldHtml({ name: 'allowed_cidrs', label: t('allowed_cidrs'), type: 'textarea', ltr: true, value: arrayToLines(settings.allowed_cidrs), placeholder: '0.0.0.0/0' }) +
-    fieldHtml({ name: 'block_response', label: t('block_response'), type: 'select', value: curBlock,
-      options: blockOptions.map((o) => ({ value: o, label: o })) }) +
-    fieldHtml({ name: 'log_retention', label: t('log_retention'), type: 'number', ltr: true, min: 0,
-      value: settings.log_retention != null ? settings.log_retention : '' }) +
-    fieldHtml({ name: 'blocklist_enabled', label: t('blocklist_enabled'), type: 'checkbox', value: !!settings.blocklist_enabled, full: true }) +
-    '</div>' + (isAdmin()
+    '<form id="settings-form">' + settingsFieldsHtml(settings, resolverSys) + (isAdmin()
       ? '<button type="submit" class="btn primary">' + icon('check') + esc(t('save')) + '</button>'
       : '<button type="submit" class="btn primary" disabled title="' + esc(t('admin_only_save')) + '">' + esc(t('save')) + '</button>') +
     '</form></div>' +
@@ -1063,8 +1367,9 @@ VIEWS.resolver = async (el) => {
     '<div class="card"><div class="card-head"><h2>' + esc(t('resolver_clients')) + '</h2><span class="spacer"></span>' +
     writeBtn('<button type="button" class="btn sm primary" id="client-new">' + icon('plus') + esc(t('new_client')) + '</button>') + '</div>' +
     (clients.length
-      ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('cidr')) + '</th><th>' + esc(t('profile')) + '</th><th></th></tr></thead><tbody>' +
-        clients.map((c) => '<tr><td class="mono ltr">' + esc(c.cidr) + '</td><td>' + esc(c.profile_name || profileName(c.profile_id)) + '</td>' +
+      ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('client_name')) + '</th><th>' + esc(t('cidr')) + '</th><th>' + esc(t('profile')) + '</th><th>' + esc(t('status')) + '</th><th></th></tr></thead><tbody>' +
+        clients.map((c) => '<tr><td><b>' + esc(c.name || '—') + '</b></td><td class="mono ltr">' + esc(c.cidr) + '</td><td>' + esc(c.profile_name || profileName(c.profile_id)) + '</td>' +
+          '<td>' + (c.enabled === false ? '<span class="badge bad">' + esc(t('disabled')) + '</span>' : '<span class="badge ok">' + esc(t('enabled')) + '</span>') + '</td>' +
           '<td>' + (canWrite() ? '<div class="row-actions"><button type="button" class="icon-btn danger" data-client-del="' + esc(c.id) + '" title="' + esc(t('delete')) + '">' + icon('trash') + '</button></div>' : '') +
           '</td></tr>').join('') + '</tbody></table></div>'
       : emptyHtml()) + '</div>' +
@@ -1091,13 +1396,7 @@ VIEWS.resolver = async (el) => {
     e.preventDefault();
     if (!isAdmin()) return;
     const f = e.target;
-    const body = {
-      upstreams: linesToArray(f.upstreams.value),
-      allowed_cidrs: linesToArray(f.allowed_cidrs.value),
-      blocklist_enabled: f.blocklist_enabled.checked,
-      block_response: f.block_response.value,
-      log_retention: optNum(f.log_retention.value),
-    };
+    const body = readSettingsForm(f, settings);
     try {
       await api('/api/v1/settings', { method: 'PUT', body });
       toast(t('saved'), 'success');
@@ -1120,21 +1419,9 @@ VIEWS.resolver = async (el) => {
         toast(t('deleted'), 'success'); renderShell();
       } catch (e) { toastErr(e); }
     });
-  document.getElementById('client-new').addEventListener('click', async () => {
+  document.getElementById('client-new').addEventListener('click', () => {
     if (!profiles.length) { toast(t('need_profile'), 'error'); return; }
-    const v = await formModal({
-      title: t('new_client'), submitLabel: t('create'),
-      fields: [
-        { name: 'cidr', label: t('cidr'), required: true, ltr: true, placeholder: '192.168.1.0/24' },
-        { name: 'profile_id', label: t('profile'), type: 'select', required: true,
-          options: profiles.map((p) => ({ value: p.id, label: p.name })) },
-      ],
-    });
-    if (!v) return;
-    try {
-      await api('/api/v1/resolver-clients', { method: 'POST', body: { cidr: v.cidr, profile_id: idVal(v.profile_id) } });
-      toast(t('created'), 'success'); renderShell();
-    } catch (e) { toastErr(e); }
+    clientModal(null, profiles);
   });
   el.querySelectorAll('[data-client-del]').forEach((b) => b.addEventListener('click', async () => {
     const c = clients.find((x) => sameId(x.id, b.dataset.clientDel)); if (!c) return;
@@ -1530,6 +1817,390 @@ VIEWS.tools = async (el) => {
       } catch (err) { toastErr(err); }
     });
   }
+};
+
+/* ============================== analytics ============================== */
+VIEWS.analytics = async (el) => {
+  const hours = state.analyticsHours || 24;
+  let an = null, sys = null;
+  try {
+    [an, sys] = await Promise.all([
+      api('/api/v1/analytics?hours=' + hours).catch(() => null),
+      api('/api/v1/system').catch(() => null),
+    ]);
+  } catch (e) { return viewError(el, e); }
+  if (!an) {
+    el.innerHTML = '<div class="card">' + emptyHtml(t('no_data')) + '</div>';
+    return;
+  }
+  const tot = an.totals || {}, lat = an.latency || {};
+  const rangeTabs = [[1, 'range_1h'], [24, 'range_24h'], [168, 'range_7d']].map((r) =>
+    '<button type="button" class="tab' + (hours === r[0] ? ' active' : '') + '" data-range="' + r[0] + '">' +
+    esc(t(r[1])) + '</button>').join('');
+  const kpis = [
+    ['activity', t('total_queries'), num(tot.queries)],
+    ['ban', t('blocked'), num(tot.blocked) +
+      (tot.queries ? ' (' + pct(tot.blocked / tot.queries) + ')' : '')],
+    ['zap', t('cache_hits'), num(tot.cache_hits)],
+    ['users', t('unique_clients'), num(tot.unique_clients)],
+    ['gauge', t('avg_latency'), tot.avg_latency_ms != null ? num(Math.round(tot.avg_latency_ms)) + ' ms'
+      : (lat.avg != null ? num(Math.round(lat.avg)) + ' ms' : '—')],
+    ['gauge', t('p95_latency'), lat.p95 != null ? num(Math.round(lat.p95)) + ' ms' : '—'],
+  ];
+  const proto = donutCard(t('protocol_mix'), an.by_protocol);
+  el.innerHTML =
+    '<div class="toolbar"><span class="tabs">' + rangeTabs + '</span><span class="spacer"></span>' +
+    '<button type="button" class="btn sm" id="an-refresh">' + icon('refresh') + esc(t('refresh')) + '</button></div>' +
+    '<div class="stats">' + kpis.map((s) =>
+      '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + '</div>' +
+      '<div class="value">' + esc(s[2]) + '</div></div>').join('') + '</div>' +
+    '<div class="grid cols-32">' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + '</h2></div>' +
+    '<div class="chart-box"><canvas id="qchart" height="248"></canvas><div class="chart-tip" id="chart-tip"></div></div>' +
+    '<div class="legend"><span><i style="background:var(--accent);color:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
+    '<span><i style="background:var(--danger);color:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>' +
+    proto.html + '</div>' +
+    '<div class="grid cols-2">' +
+    barsCard(t('result_mix'), an.by_result,
+      (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '') +
+    barsCard(t('qtype_mix'), an.by_qtype) + '</div>' +
+    '<div class="grid cols-2">' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + '</h2></div>' +
+    rankList(an.top_domains, 'qname') + '</div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + '</h2></div>' +
+    rankList(an.top_clients, 'client_ip') + '</div></div>' +
+    (sys && sys.upstreams
+      ? '<div class="section-title">' + icon('server') + esc(t('upstream_health')) + '</div>' +
+        '<div class="card">' + upstreamCards(sys.upstreams) + '</div>'
+      : '');
+  el.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => {
+    state.analyticsHours = Number(b.dataset.range); renderShell();
+  }));
+  document.getElementById('an-refresh').addEventListener('click', () => renderShell());
+  proto.mount();
+  state.chartData = an.hourly || [];
+  drawChart(state.chartData);
+};
+
+/* ============================== clients ============================== */
+async function clientModal(c, profiles) {
+  const v = await formModal({
+    title: c ? t('edit_client') : t('new_client'), submitLabel: c ? t('save') : t('create'), wide: true,
+    fields: [
+      { name: 'name', label: t('client_name') + ' (' + t('optional') + ')', value: c ? (c.name || '') : '', placeholder: 'Home / Office' },
+      { name: 'cidr', label: t('cidr'), required: true, ltr: true, value: c ? c.cidr : '', placeholder: '192.168.1.0/24' },
+      { name: 'profile_id', label: t('profile'), type: 'select', required: true, value: c ? c.profile_id : '',
+        options: profiles.map((p) => ({ value: p.id, label: p.name })) },
+      { name: 'rate_limit_qps', label: t('rate_limit_qps') + ' (' + t('optional') + ')', type: 'number', ltr: true, min: 0,
+        value: c && c.rate_limit_qps != null ? c.rate_limit_qps : '' },
+      { name: 'note', label: t('note') + ' (' + t('optional') + ')', full: true, value: c ? (c.note || '') : '' },
+      { name: 'enabled', label: t('enabled'), type: 'checkbox', value: c ? c.enabled !== false : true, full: true },
+    ],
+  });
+  if (!v) return;
+  const body = {
+    name: v.name || null, cidr: v.cidr, profile_id: idVal(v.profile_id),
+    rate_limit_qps: optNum(v.rate_limit_qps), note: v.note || null, enabled: v.enabled,
+  };
+  try {
+    if (c) await api('/api/v1/resolver-clients/' + encodeURIComponent(c.id), { method: 'PUT', body });
+    else await api('/api/v1/resolver-clients', { method: 'POST', body });
+    toast(c ? t('updated') : t('created'), 'success'); renderShell();
+  } catch (e) { toastErr(e); }
+}
+VIEWS.clients = async (el) => {
+  let clients, profiles, an;
+  try {
+    [clients, profiles, an] = await Promise.all([
+      api('/api/v1/resolver-clients').then(items),
+      api('/api/v1/profiles').then(items).catch(() => []),
+      api('/api/v1/analytics?hours=24').catch(() => null),
+    ]);
+  } catch (e) { return viewError(el, e); }
+  state.profiles = profiles;
+  const profileName = (id) => {
+    const p = profiles.find((x) => sameId(x.id, id));
+    return p ? p.name : (id == null ? '—' : '#' + id);
+  };
+  const counts = {};
+  ((an && an.top_clients) || []).forEach((r) => { counts[r.client_ip] = r.count; });
+  const countFor = (c) => {
+    if (c.queries != null) return c.queries;
+    if (c.query_count != null) return c.query_count;
+    const ip = String(c.cidr || '').split('/')[0];
+    return counts[ip] != null ? counts[ip] : null;
+  };
+  el.innerHTML =
+    '<div class="card"><div class="card-head"><h2>' + esc(t('resolver_clients')) + '</h2><span class="spacer"></span>' +
+    '<button type="button" class="btn sm" id="clients-refresh">' + icon('refresh') + esc(t('refresh')) + '</button>' +
+    writeBtn('<button type="button" class="btn sm primary" id="client-new">' + icon('plus') + esc(t('new_client')) + '</button>') +
+    '</div><div class="toolbar"><input class="input" id="client-search" type="search" placeholder="' + esc(t('search')) + '"></div>' +
+    (clients.length
+      ? '<div class="table-wrap"><table><thead><tr>' +
+        [t('client_name'), t('cidr'), t('profile'), t('status'), t('rate_limit_qps'), t('queries_count'), t('note'), '']
+          .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+        clients.map((c) =>
+          '<tr data-search="' + esc(((c.name || '') + ' ' + c.cidr + ' ' + (c.note || '')).toLowerCase()) + '">' +
+          '<td><b>' + esc(c.name || '—') + '</b></td>' +
+          '<td class="mono ltr">' + esc(c.cidr) + '</td>' +
+          '<td>' + esc(c.profile_name || profileName(c.profile_id)) + '</td>' +
+          '<td>' + (c.enabled === false
+            ? '<span class="badge bad">' + esc(t('disabled')) + '</span>'
+            : '<span class="badge ok">' + esc(t('enabled')) + '</span>') + '</td>' +
+          '<td>' + num(c.rate_limit_qps) + '</td>' +
+          '<td>' + num(countFor(c)) + '</td>' +
+          '<td>' + esc(c.note || '—') + '</td>' +
+          '<td>' + actionBtns(c.id, c.name || c.cidr) + '</td></tr>').join('') +
+        '</tbody></table></div>'
+      : emptyHtml()) + '</div>';
+  filterTable(document.getElementById('client-search'), el);
+  document.getElementById('clients-refresh').addEventListener('click', () => renderShell());
+  if (!canWrite()) return;
+  document.getElementById('client-new').addEventListener('click', () => {
+    if (!profiles.length) { toast(t('need_profile'), 'error'); return; }
+    clientModal(null, profiles);
+  });
+  wireRowActions(el,
+    (id) => clientModal(clients.find((c) => sameId(c.id, id)), profiles),
+    async (id) => {
+      const c = clients.find((x) => sameId(x.id, id)); if (!c) return;
+      if (!(await confirmDelete(c.name || c.cidr))) return;
+      try {
+        await api('/api/v1/resolver-clients/' + encodeURIComponent(id), { method: 'DELETE' });
+        toast(t('deleted'), 'success'); renderShell();
+      } catch (e) { toastErr(e); }
+    });
+};
+
+/* ============================== upstreams ============================== */
+VIEWS.upstreams = async (el) => {
+  let settings, sys;
+  try {
+    [settings, sys] = await Promise.all([
+      api('/api/v1/settings').catch(() => ({})),
+      api('/api/v1/system').catch(() => null),
+    ]);
+  } catch (e) { return viewError(el, e); }
+  el.innerHTML =
+    '<div class="section-title" style="margin-top:0">' + icon('server') + esc(t('upstream_health')) + '</div>' +
+    '<div class="card">' + upstreamCards(sys && sys.upstreams) + '</div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('upstreams_nav')) + '</h2>' +
+    (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
+    '<form id="upstreams-form"><div class="form-grid">' +
+    fieldHtml({ name: 'upstreams', label: t('upstreams'), type: 'textarea', ltr: true, full: true,
+      value: arrayToLines(settings.upstreams), placeholder: '1.1.1.1\n8.8.8.8\n9.9.9.9' }) +
+    '</div><div class="toolbar" style="margin-bottom:0">' +
+    '<button type="button" class="btn" id="upstreams-test">' + icon('activity') + esc(t('test_upstreams')) + '</button>' +
+    (isAdmin()
+      ? '<button type="submit" class="btn primary">' + icon('check') + esc(t('save')) + '</button>'
+      : '<button type="submit" class="btn primary" disabled>' + esc(t('save')) + '</button>') +
+    '</div></form><div id="upstreams-result" style="margin-top:1.2rem"></div></div>';
+  document.getElementById('upstreams-test').addEventListener('click', async (e) => {
+    const btn = e.currentTarget, out = document.getElementById('upstreams-result');
+    const list = linesToArray(document.querySelector('[name="upstreams"]').value);
+    if (!list.length) { toast(t('required'), 'error'); return; }
+    btn.disabled = true; btn.textContent = t('testing');
+    out.innerHTML = '<div class="spinner"></div>';
+    try {
+      const data = await api('/api/v1/upstreams/test', { method: 'POST', body: { upstreams: list } });
+      const results = (data && data.results) || items(data);
+      out.innerHTML = '<h3 style="margin:.2rem 0 .8rem">' + esc(t('test_results')) + '</h3>' +
+        upstreamCards(results.map((r) => ({
+          ip: r.ip, ok: r.ok, latency_ms: r.latency_ms, queries: r.queries, errors: r.errors,
+        })));
+    } catch (err) {
+      out.innerHTML = emptyHtml(err.message); toastErr(err);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = icon('activity') + esc(t('test_upstreams'));
+    }
+  });
+  document.getElementById('upstreams-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!isAdmin()) return;
+    const body = Object.assign({}, settings, {
+      upstreams: linesToArray(e.target.upstreams.value),
+    });
+    try {
+      await api('/api/v1/settings', { method: 'PUT', body });
+      toast(t('saved'), 'success'); renderShell();
+    } catch (err) { toastErr(err); }
+  });
+};
+
+/* ============================== blocklist ============================== */
+VIEWS.blocklist = async (el) => {
+  let blocklist, sys, settings;
+  try {
+    [blocklist, sys, settings] = await Promise.all([
+      api('/api/v1/blocklist').then(items),
+      api('/api/v1/system').catch(() => null),
+      api('/api/v1/settings').catch(() => ({})),
+    ]);
+  } catch (e) { return viewError(el, e); }
+  const bl = (sys && sys.blocklist) || {};
+  const filtered = blocklist.filter((b) => state.blockFilter === 'all' || b.list_type === state.blockFilter);
+  el.innerHTML =
+    '<div class="stats">' +
+    [['filter', t('remote_domains'), num(bl.remote_count)],
+     ['list', t('custom_domains'), num(bl.custom_count != null ? bl.custom_count : blocklist.length)],
+     ['refresh', t('last_refresh'), fmtDate(bl.last_update)],
+     ['shield', t('blocklist_enabled'), settings.blocklist_enabled ? t('yes') : t('no')]].map((s) =>
+      '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + '</div>' +
+      '<div class="value" style="font-size:1.35rem">' + esc(s[2]) + '</div></div>').join('') + '</div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist_stats')) + '</h2><span class="spacer"></span>' +
+    writeBtn('<button type="button" class="btn sm primary" id="block-refresh">' + icon('refresh') +
+      esc(t('refresh_blocklist')) + '</button>') + '</div>' +
+    (linesToArray(settings.blocklist_urls).length
+      ? '<div class="bar-rows">' + linesToArray(settings.blocklist_urls).map((u) =>
+          '<div class="mono ltr small" style="word-break:break-all">' + esc(u) + '</div>').join('') + '</div>'
+      : '<p class="muted" style="margin:0">' + esc(t('no_data')) + '</p>') + '</div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist')) + '</h2><span class="spacer"></span>' +
+    '<span class="tabs">' + ['all', 'deny', 'allow'].map((f) =>
+      '<button type="button" class="tab' + (state.blockFilter === f ? ' active' : '') + '" data-block-filter="' + f + '">' +
+      esc(f === 'all' ? t('all') : t(f)) + '</button>').join('') + '</span>' +
+    writeBtn('<button type="button" class="btn sm primary" id="block-new">' + icon('plus') + esc(t('add_domain')) + '</button>') +
+    '</div><div class="toolbar"><input class="input" id="block-search" type="search" placeholder="' + esc(t('search')) + '"></div>' +
+    (filtered.length
+      ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('domain')) + '</th><th>' + esc(t('list_type')) +
+        '</th><th></th></tr></thead><tbody>' +
+        filtered.map((b) => '<tr data-search="' + esc(String(b.domain).toLowerCase()) + '">' +
+          '<td class="mono ltr">' + esc(b.domain) + '</td>' +
+          '<td>' + (b.list_type === 'allow'
+            ? '<span class="badge ok">' + esc(t('allow')) + '</span>'
+            : '<span class="badge bad">' + esc(t('deny')) + '</span>') + '</td>' +
+          '<td>' + (canWrite()
+            ? '<div class="row-actions"><button type="button" class="icon-btn danger" data-block-del="' + esc(b.id) +
+              '" title="' + esc(t('delete')) + '">' + icon('trash') + '</button></div>'
+            : '') + '</td></tr>').join('') + '</tbody></table></div>'
+      : emptyHtml()) + '</div>';
+  el.querySelectorAll('[data-block-filter]').forEach((b) =>
+    b.addEventListener('click', () => { state.blockFilter = b.dataset.blockFilter; renderShell(); }));
+  filterTable(document.getElementById('block-search'), el);
+  if (!canWrite()) return;
+  document.getElementById('block-refresh').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true; btn.textContent = t('refreshing');
+    try {
+      const data = await api('/api/v1/blocklist/refresh', { method: 'POST', body: {} });
+      const count = data && (data.count != null ? data.count : data.remote_count);
+      toast(t('refreshed').replace('{x}', num(count)), 'success');
+      renderShell();
+    } catch (err) {
+      toastErr(err); btn.disabled = false;
+      btn.innerHTML = icon('refresh') + esc(t('refresh_blocklist'));
+    }
+  });
+  document.getElementById('block-new').addEventListener('click', async () => {
+    const v = await formModal({
+      title: t('add_domain'), submitLabel: t('add'),
+      fields: [
+        { name: 'domain', label: t('domain'), required: true, ltr: true, placeholder: 'ads.example.com' },
+        { name: 'list_type', label: t('list_type'), type: 'select', required: true,
+          value: state.blockFilter === 'allow' ? 'allow' : 'deny',
+          options: [{ value: 'deny', label: t('deny') }, { value: 'allow', label: t('allow') }] },
+      ],
+    });
+    if (!v) return;
+    try {
+      await api('/api/v1/blocklist', { method: 'POST', body: { domain: v.domain, list_type: v.list_type } });
+      toast(t('created'), 'success'); renderShell();
+    } catch (err) { toastErr(err); }
+  });
+  el.querySelectorAll('[data-block-del]').forEach((b) => b.addEventListener('click', async () => {
+    const item = blocklist.find((x) => sameId(x.id, b.dataset.blockDel)); if (!item) return;
+    if (!(await confirmDelete(item.domain))) return;
+    try {
+      await api('/api/v1/blocklist/' + encodeURIComponent(item.id), { method: 'DELETE' });
+      toast(t('deleted'), 'success'); renderShell();
+    } catch (err) { toastErr(err); }
+  }));
+};
+
+/* ============================== settings ============================== */
+function settingsFieldsHtml(settings, sys) {
+  settings = settings || {}; sys = sys || {};
+  const pick = (key, dflt) => (settings[key] != null ? settings[key]
+    : (sys[key] != null ? sys[key] : dflt));
+  const blockOptions = ['nxdomain', 'zero'];
+  const curBlock = settings.block_response || 'nxdomain';
+  if (!blockOptions.includes(curBlock)) blockOptions.unshift(curBlock);
+  return '<div class="warn-box">' + esc(t('public_resolver_warn')) + '</div>' +
+    '<div class="form-grid">' +
+    fieldHtml({ name: 'public_resolver', label: t('public_resolver'), type: 'checkbox', value: !!pick('public_resolver', true) }) +
+    fieldHtml({ name: 'doh_public', label: t('doh_public'), type: 'checkbox', value: !!pick('doh_public', true) }) +
+    fieldHtml({ name: 'dot_enabled', label: t('dot_enabled'), type: 'checkbox', value: pick('dot_enabled', true) !== false }) +
+    fieldHtml({ name: 'blocklist_enabled', label: t('blocklist_enabled'), type: 'checkbox', value: !!settings.blocklist_enabled }) +
+    fieldHtml({ name: 'allowed_cidrs', label: t('allowed_cidrs'), type: 'textarea', ltr: true,
+      value: arrayToLines(settings.allowed_cidrs), placeholder: '0.0.0.0/0\n::/0' }) +
+    fieldHtml({ name: 'upstreams', label: t('upstreams'), type: 'textarea', ltr: true,
+      value: arrayToLines(settings.upstreams), placeholder: '1.1.1.1\n8.8.8.8' }) +
+    fieldHtml({ name: 'blocklist_urls', label: t('blocklist_urls'), type: 'textarea', ltr: true, full: true,
+      value: arrayToLines(settings.blocklist_urls), placeholder: 'https://example.com/hosts.txt' }) +
+    fieldHtml({ name: 'rate_limit_qps', label: t('rate_limit_qps'), type: 'number', ltr: true, min: 0,
+      value: settings.rate_limit_qps != null ? settings.rate_limit_qps : '' }) +
+    fieldHtml({ name: 'rate_limit_burst', label: t('rate_limit_burst'), type: 'number', ltr: true, min: 0,
+      value: settings.rate_limit_burst != null ? settings.rate_limit_burst : '' }) +
+    fieldHtml({ name: 'block_response', label: t('block_response'), type: 'select', value: curBlock,
+      options: blockOptions.map((o) => ({ value: o, label: o })) }) +
+    fieldHtml({ name: 'log_retention', label: t('log_retention'), type: 'number', ltr: true, min: 0,
+      value: settings.log_retention != null ? settings.log_retention : '' }) +
+    fieldHtml({ name: 'cache_enabled', label: t('cache_enabled'), type: 'checkbox',
+      value: settings.cache_enabled !== false }) +
+    fieldHtml({ name: 'cache_max_entries', label: t('cache_max_entries'), type: 'number', ltr: true, min: 0,
+      value: settings.cache_max_entries != null ? settings.cache_max_entries : '' }) +
+    fieldHtml({ name: 'cache_min_ttl', label: t('cache_min_ttl'), type: 'number', ltr: true, min: 0,
+      value: settings.cache_min_ttl != null ? settings.cache_min_ttl : '' }) +
+    fieldHtml({ name: 'cache_max_ttl', label: t('cache_max_ttl'), type: 'number', ltr: true, min: 0,
+      value: settings.cache_max_ttl != null ? settings.cache_max_ttl : '' }) +
+    '</div>';
+}
+function readSettingsForm(f, base) {
+  const body = Object.assign({}, base || {}, {
+    upstreams: linesToArray(f.upstreams.value),
+    allowed_cidrs: linesToArray(f.allowed_cidrs.value),
+    blocklist_urls: linesToArray(f.blocklist_urls.value),
+    blocklist_enabled: f.blocklist_enabled.checked,
+    public_resolver: f.public_resolver.checked,
+    doh_public: f.doh_public.checked,
+    dot_enabled: f.dot_enabled.checked,
+    block_response: f.block_response.value,
+    log_retention: optNum(f.log_retention.value),
+    rate_limit_qps: optNum(f.rate_limit_qps.value),
+    rate_limit_burst: optNum(f.rate_limit_burst.value),
+    cache_enabled: f.cache_enabled.checked,
+    cache_max_entries: optNum(f.cache_max_entries.value),
+    cache_min_ttl: optNum(f.cache_min_ttl.value),
+    cache_max_ttl: optNum(f.cache_max_ttl.value),
+  });
+  return body;
+}
+VIEWS.settings = async (el) => {
+  let settings, sys;
+  try {
+    [settings, sys] = await Promise.all([
+      api('/api/v1/settings').catch(() => ({})),
+      api('/api/v1/system').catch(() => null),
+    ]);
+  } catch (e) { return viewError(el, e); }
+  el.innerHTML =
+    (sys ? heroCard(sys, {}) : '') +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('general_settings')) + '</h2>' +
+    (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
+    '<form id="settings-form">' + settingsFieldsHtml(settings, sys) +
+    (isAdmin()
+      ? '<button type="submit" class="btn primary">' + icon('check') + esc(t('save')) + '</button>'
+      : '<button type="submit" class="btn primary" disabled title="' + esc(t('admin_only_save')) + '">' + esc(t('save')) + '</button>') +
+    '</form></div>';
+  wireCopyVals(el);
+  document.getElementById('settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!isAdmin()) return;
+    try {
+      await api('/api/v1/settings', { method: 'PUT', body: readSettingsForm(e.target, settings) });
+      toast(t('saved'), 'success'); renderShell();
+    } catch (err) { toastErr(err); }
+  });
 };
 
 /* ============================== init ============================== */

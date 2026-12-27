@@ -1,13 +1,24 @@
-"""Recursive resolver helpers: cache, blocklist, upstream forwarding."""
+"""Recursive resolver: cache, blocklist, upstream racing, anti-abuse.
+
+v0.2.0 makes the installed server a public DNS server by default, so the
+abuse controls live here: per-client-IP token-bucket rate limiting (with
+per-client overrides), ANY refusal (in the engine), UDP truncation (in the
+engine), negative caching, serve-stale, and a remotely refreshed blocklist.
+"""
 import ipaddress
+import queue
+import re
+import secrets
 import socket
 import struct
 import threading
 import time
+import urllib.request
 
 from . import dns_wire
 
-# Small built-in starter lists. Users extend them via custom allow/deny lists.
+# Small built-in starter lists. Users extend them via custom allow/deny lists
+# and the remotely refreshed blocklist (blocklist_urls setting).
 ADS_DOMAINS = {
     "doubleclick.net", "googlesyndication.com", "googleadservices.com",
     "adservice.google.com", "ads.yahoo.com", "adnxs.com", "adsrvr.org",
@@ -19,6 +30,11 @@ MALWARE_DOMAINS = {
     "phishing.example", "malware.example",
 }
 
+NEGATIVE_CACHE_TTL = 60        # NXDOMAIN / NODATA caching
+STALE_MAX_AGE = 3600           # serve-stale window after expiry
+_DOMAIN_RE = re.compile(
+    r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
 
 def _matches(domain, domain_set):
     domain = domain.rstrip(".").lower()
@@ -29,13 +45,84 @@ def _matches(domain, domain_set):
     return domain in domain_set
 
 
+def parse_blocklist_text(text):
+    """Parse hosts-format and plain domain lists into a set of domains."""
+    domains = set()
+    for line in text.splitlines():
+        line = line.strip().lower()
+        if not line or line.startswith(("#", "!", "[", ";")):
+            continue
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        candidate = None
+        if len(parts) >= 2:
+            # hosts format: "0.0.0.0 ads.example.com" (take the hostname;
+            # extra aliases on the same line are added too)
+            try:
+                ipaddress.ip_address(parts[0])
+                for part in parts[1:]:
+                    part = part.rstrip(".")
+                    if _DOMAIN_RE.match(part) and part not in (
+                            "localhost", "localhost.localdomain", "broadcasthost"):
+                        domains.add(part)
+                continue
+            except ValueError:
+                candidate = parts[0]
+        else:
+            candidate = parts[0]
+        candidate = candidate.rstrip(".").lstrip("*.").removeprefix("||").rstrip("^")
+        if _DOMAIN_RE.match(candidate):
+            domains.add(candidate)
+    domains.discard("localhost")
+    return domains
+
+
+class RateLimiter:
+    """Per-key token bucket. Thread-safe; stale buckets are pruned."""
+
+    def __init__(self):
+        self._buckets = {}  # key -> [tokens, last_seen]
+        self._lock = threading.Lock()
+
+    def allow(self, key, qps, burst):
+        if qps is None or qps <= 0:
+            return True
+        burst = max(1.0, float(burst or qps))
+        now = time.monotonic()
+        with self._lock:
+            if len(self._buckets) > 20000:
+                cutoff = now - 600
+                self._buckets = {k: v for k, v in self._buckets.items()
+                                 if v[1] > cutoff}
+            tokens, last = self._buckets.get(key, (burst, now))
+            tokens = min(burst, tokens + (now - last) * qps)
+            if tokens >= 1.0:
+                self._buckets[key] = (tokens - 1.0, now)
+                return True
+            self._buckets[key] = (tokens, now)
+            return False
+
+
 class DNSCache:
+    """Response cache with negative entries and serve-stale support.
+
+    Expired entries are kept (until evicted) so they can be served stale
+    when every upstream fails.
+    """
+
     def __init__(self, max_entries=5000):
-        self._data = {}
+        self._data = {}  # (qname,qtype) -> (expiry, packet)
         self._lock = threading.Lock()
         self.max_entries = max_entries
         self.hits = 0
         self.misses = 0
+
+    @property
+    def size(self):
+        with self._lock:
+            return len(self._data)
 
     def get(self, qname, qtype):
         key = (qname.lower(), qtype.upper())
@@ -44,9 +131,16 @@ class DNSCache:
             if entry and entry[0] > time.time():
                 self.hits += 1
                 return entry[1]
-            if entry:
-                del self._data[key]
             self.misses += 1
+            return None
+
+    def get_stale(self, qname, qtype, max_age=STALE_MAX_AGE):
+        """Expired-but-recent entry for serve-stale, else None."""
+        key = (qname.lower(), qtype.upper())
+        with self._lock:
+            entry = self._data.get(key)
+            if entry and entry[0] <= time.time() <= entry[0] + max_age:
+                return entry[1]
             return None
 
     def put(self, qname, qtype, packet, ttl):
@@ -54,7 +148,7 @@ class DNSCache:
             return
         ttl = min(ttl, 3600)
         with self._lock:
-            if len(self._data) >= self.max_entries:
+            if self.max_entries and len(self._data) >= self.max_entries:
                 # Drop oldest-expiring entries.
                 for key in sorted(self._data, key=lambda k: self._data[k][0])[:500]:
                     del self._data[key]
@@ -71,8 +165,23 @@ class Resolver:
     def __init__(self, db):
         self.db = db
         self.cache = DNSCache()
+        self.limiter = RateLimiter()
+        self.rate_limited = 0
+        self._stats_lock = threading.Lock()
+        self._upstream_stats = {}  # ip -> dict(queries,errors,latency_ms,ok)
+        self._remote_domains = None      # in-memory set, loaded lazily
+        self._remote_lock = threading.Lock()
+        self._custom_cache = None        # (loaded_at, allow_set, deny_set)
+        self._custom_lock = threading.Lock()
 
-    # -- policy --------------------------------------------------------------
+    # -- settings helpers ------------------------------------------------------
+    def _setting_float(self, key, default):
+        try:
+            return float(self.db.get_setting(key, "") or default)
+        except (TypeError, ValueError):
+            return float(default)
+
+    # -- policy ----------------------------------------------------------------
     def allowed_networks(self):
         raw = self.db.get_setting("allowed_cidrs", "")
         networks = []
@@ -93,22 +202,34 @@ class Resolver:
             return False
         return any(ip in net for net in self.allowed_networks() if ip.version == net.version)
 
-    def profile_for_client(self, client_ip):
-        """Per-CIDR profile override, else the General/default profile."""
+    def public_resolver(self):
+        return any(net.prefixlen == 0 for net in self.allowed_networks())
+
+    def client_rule(self, client_ip):
+        """Most-specific resolver_clients row matching the client, or None."""
         try:
             ip = ipaddress.ip_address(client_ip)
         except ValueError:
-            ip = None
-        if ip is not None:
-            for rule in self.db.query(
-                    "SELECT rc.cidr, p.* FROM resolver_clients rc"
-                    " JOIN profiles p ON p.id = rc.profile_id"):
-                try:
-                    net = ipaddress.ip_network(rule["cidr"], strict=False)
-                except ValueError:
-                    continue
-                if ip.version == net.version and ip in net:
-                    return rule
+            return None
+        best, best_len = None, -1
+        for rule in self.db.query("SELECT * FROM resolver_clients"):
+            try:
+                net = ipaddress.ip_network(rule["cidr"], strict=False)
+            except ValueError:
+                continue
+            if ip.version == net.version and ip in net and net.prefixlen > best_len:
+                best, best_len = rule, net.prefixlen
+        return best
+
+    def profile_for_client(self, client_ip, rule=None):
+        """Per-CIDR profile override, else the General/default profile."""
+        if rule is None:
+            rule = self.client_rule(client_ip)
+        if rule is not None and rule.get("profile_id"):
+            profile = self.db.query_one(
+                "SELECT * FROM profiles WHERE id=?", (rule["profile_id"],))
+            if profile:
+                return profile
         profile = self.db.query_one("SELECT * FROM profiles WHERE name='General'")
         if profile is None:
             profile = self.db.query_one("SELECT * FROM profiles ORDER BY id LIMIT 1")
@@ -117,12 +238,53 @@ class Resolver:
             "block_ads": 0, "block_malware": 1,
         }
 
+    def check_rate(self, client_ip, rule=None):
+        """True if the query may proceed; counts refusals."""
+        if rule is None:
+            rule = self.client_rule(client_ip)
+        qps = None
+        if rule is not None and rule.get("rate_limit_qps"):
+            qps = float(rule["rate_limit_qps"])
+        else:
+            qps = self._setting_float("rate_limit_qps", 50)
+        burst = self._setting_float("rate_limit_burst", 100)
+        if self.limiter.allow(client_ip, qps, burst):
+            return True
+        with self._stats_lock:
+            self.rate_limited += 1
+        return False
+
+    # -- blocklist ---------------------------------------------------------------
+    def _custom_lists(self):
+        with self._custom_lock:
+            cached = self._custom_cache
+            if cached and time.time() - cached[0] < 5:
+                return cached[1], cached[2]
+            custom = self.db.query("SELECT domain,list_type FROM blocklist_custom")
+            allow = {r["domain"] for r in custom if r["list_type"] == "allow"}
+            deny = {r["domain"] for r in custom if r["list_type"] == "deny"}
+            self._custom_cache = (time.time(), allow, deny)
+            return allow, deny
+
+    def invalidate_custom(self):
+        with self._custom_lock:
+            self._custom_cache = None
+
+    def remote_domains(self):
+        with self._remote_lock:
+            if self._remote_domains is None:
+                try:
+                    self._remote_domains = {
+                        r["domain"] for r in
+                        self.db.query("SELECT domain FROM blocklist_remote")}
+                except Exception:
+                    self._remote_domains = set()
+            return self._remote_domains
+
     def is_blocked(self, qname, profile):
         if self.db.get_setting("blocklist_enabled", "1") != "1":
             return False
-        custom = self.db.query("SELECT domain,list_type FROM blocklist_custom")
-        allow = {r["domain"] for r in custom if r["list_type"] == "allow"}
-        deny = {r["domain"] for r in custom if r["list_type"] == "deny"}
+        allow, deny = self._custom_lists()
         if _matches(qname, allow):
             return False
         if _matches(qname, deny):
@@ -131,38 +293,225 @@ class Resolver:
             return True
         if profile.get("block_malware") and _matches(qname, MALWARE_DOMAINS):
             return True
+        # Remote list (ads+malware): applies when either category is on.
+        if profile.get("block_ads") or profile.get("block_malware"):
+            if _matches(qname, self.remote_domains()):
+                return True
         return False
 
-    # -- forwarding ----------------------------------------------------------
-    def forward(self, packet, upstreams, timeout=3.0):
-        """Send packet to first responding upstream; return response bytes or None."""
-        for upstream in upstreams:
-            upstream = upstream.strip()
-            if not upstream:
-                continue
-            family = socket.AF_INET6 if ":" in upstream else socket.AF_INET
-            sock = socket.socket(family, socket.SOCK_DGRAM)
-            sock.settimeout(timeout)
+    def refresh_blocklist(self, fetch=None):
+        """Fetch configured blocklist URLs and replace the remote table.
+
+        Returns {"count": n, "errors": [...]}; failures are reported, never
+        raised, and a failed refresh keeps the previous list.
+        """
+        urls = [u.strip() for u in
+                (self.db.get_setting("blocklist_urls", "") or "").replace("\n", ",").split(",")
+                if u.strip()]
+        domains, errors = set(), []
+        for url in urls:
             try:
-                sock.sendto(packet, (upstream, 53))
+                if fetch is not None:
+                    text = fetch(url)
+                else:
+                    req = urllib.request.Request(
+                        url, headers={"User-Agent": "GiksDNS/0.2 blocklist"})
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        text = resp.read(32 * 1024 * 1024).decode("utf-8", "replace")
+                domains |= parse_blocklist_text(text)
+            except Exception as err:  # network/parse failure: keep old list
+                errors.append(f"{url}: {err}")
+        if not domains:
+            return {"count": len(self.remote_domains()), "errors": errors,
+                    "updated": False}
+        now = time.time()
+        conn = self.db.conn()
+        try:
+            conn.execute("BEGIN")
+            conn.execute("DELETE FROM blocklist_remote")
+            conn.executemany(
+                "INSERT OR IGNORE INTO blocklist_remote(domain,source,updated_at)"
+                " VALUES(?,?,?)",
+                [(d, ",".join(urls)[:200], now) for d in domains])
+            conn.commit()
+        except Exception as err:
+            conn.rollback()
+            return {"count": len(self.remote_domains()),
+                    "errors": errors + [str(err)], "updated": False}
+        with self._remote_lock:
+            self._remote_domains = domains
+        self.db.set_setting("blocklist_last_update", str(now))
+        return {"count": len(domains), "errors": errors, "updated": True}
+
+    def blocklist_info(self):
+        last = self.db.get_setting("blocklist_last_update", "")
+        try:
+            last_update = float(last) if last else None
+        except ValueError:
+            last_update = None
+        return {
+            "remote_count": len(self.remote_domains()),
+            "custom_count": self.db.query_one(
+                "SELECT COUNT(*) c FROM blocklist_custom")["c"],
+            "last_update": last_update,
+        }
+
+    def start_blocklist_refresher(self):
+        """Background thread: refresh when due (checked every minute)."""
+        stop = threading.Event()
+
+        def loop():
+            while not stop.wait(5):
+                try:
+                    hours = self._setting_float("blocklist_refresh_hours", 24)
+                    if hours > 0 and self.db.get_setting("blocklist_enabled", "1") == "1":
+                        last = self.blocklist_info()["last_update"] or 0
+                        if time.time() - last >= hours * 3600:
+                            self.refresh_blocklist()
+                except Exception:
+                    pass  # refresher must never take the server down
+                if stop.wait(55):
+                    break
+
+        thread = threading.Thread(target=loop, daemon=True, name="blocklist-refresh")
+        thread.start()
+        return stop
+
+    # -- upstream forwarding -----------------------------------------------------
+    def _record_upstream(self, ip, ok, latency_ms=None):
+        with self._stats_lock:
+            stats = self._upstream_stats.setdefault(
+                ip, {"ip": ip, "queries": 0, "errors": 0,
+                     "latency_ms": None, "ok": None})
+            stats["queries"] += 1
+            stats["ok"] = bool(ok)
+            if ok and latency_ms is not None:
+                if stats["latency_ms"] is None:
+                    stats["latency_ms"] = round(latency_ms, 2)
+                else:  # EWMA, alpha=0.3
+                    stats["latency_ms"] = round(
+                        0.7 * stats["latency_ms"] + 0.3 * latency_ms, 2)
+            elif not ok:
+                stats["errors"] += 1
+
+    def upstream_stats(self, configured=None):
+        with self._stats_lock:
+            stats = {ip: dict(s) for ip, s in self._upstream_stats.items()}
+        result = []
+        seen = set()
+        for ip in (configured or []):
+            ip = ip.strip()
+            if ip and ip not in seen:
+                seen.add(ip)
+                result.append(stats.get(ip, {"ip": ip, "queries": 0, "errors": 0,
+                                             "latency_ms": None, "ok": None}))
+        for ip, entry in stats.items():
+            if ip not in seen:
+                result.append(entry)
+        return result
+
+    def _sorted_upstreams(self, upstreams):
+        """Fastest-known first (unknown upstreams get a neutral prior)."""
+        with self._stats_lock:
+            latency = {ip: s["latency_ms"] for ip, s in self._upstream_stats.items()}
+        return sorted(upstreams,
+                      key=lambda ip: latency.get(ip) if latency.get(ip) is not None else 50.0)
+
+    def _query_upstream(self, packet, upstream, timeout):
+        family = socket.AF_INET6 if ":" in upstream else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        sock.settimeout(timeout)
+        started = time.monotonic()
+        try:
+            sock.sendto(packet, (upstream, 53))
+            while True:
                 data, _ = sock.recvfrom(4096)
                 if len(data) >= 2 and data[:2] == packet[:2]:
+                    return data, (time.monotonic() - started) * 1000
+        finally:
+            sock.close()
+
+    def forward(self, packet, upstreams, timeout=2.5):
+        """Race the fastest upstreams; first valid response wins.
+
+        Returns response bytes (AD/CD bits preserved as upstream sent them)
+        or None if every upstream failed.
+        """
+        candidates = [u.strip() for u in upstreams if u and u.strip()]
+        if not candidates:
+            return None
+        candidates = self._sorted_upstreams(candidates)
+        # Race in batches of 3: low latency without spraying every upstream.
+        for start in range(0, len(candidates), 3):
+            batch = candidates[start:start + 3]
+            results = queue.Queue()
+
+            def worker(ip):
+                try:
+                    data, latency = self._query_upstream(packet, ip, timeout)
+                    results.put((ip, data, latency, None))
+                except Exception as err:
+                    results.put((ip, None, None, err))
+
+            for ip in batch:
+                threading.Thread(target=worker, args=(ip,), daemon=True).start()
+            deadline = time.monotonic() + timeout + 0.5
+            failures = 0
+            while failures < len(batch):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    ip, data, latency, err = results.get(timeout=remaining)
+                except queue.Empty:
+                    break
+                if data is not None:
+                    self._record_upstream(ip, True, latency)
                     return data
-            except OSError:
-                continue
-            finally:
-                sock.close()
+                self._record_upstream(ip, False)
+                failures += 1
+            # Whole batch failed/timed out: try the next batch, if any.
         return None
 
-    def resolve_wire(self, query, client_ip):
-        """Return (response_bytes, result_label, blocked, cache_hit) or None if refused."""
+    def test_upstream(self, ip, timeout=3.0):
+        packet = dns_wire.build_query_packet(
+            "example.com", "A", txid=secrets.randbelow(65536))
+        try:
+            _data, latency = self._query_upstream(packet, ip, timeout)
+            self._record_upstream(ip, True, latency)
+            return {"ip": ip, "ok": True, "latency_ms": round(latency, 2)}
+        except Exception:
+            self._record_upstream(ip, False)
+            return {"ip": ip, "ok": False, "latency_ms": None}
+
+    def test_upstreams(self, ips, timeout=3.0):
+        results = [None] * len(ips)
+
+        def run(index, ip):
+            results[index] = self.test_upstream(ip, timeout)
+
+        threads = [threading.Thread(target=run, args=(i, ip), daemon=True)
+                   for i, ip in enumerate(ips)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout + 2)
+        return [r or {"ip": ips[i], "ok": False, "latency_ms": None}
+                for i, r in enumerate(results)]
+
+    # -- main entry ----------------------------------------------------------------
+    def resolve_wire(self, query, client_ip, protocol="udp"):
+        """Return (response_bytes, result_label, blocked, cache_hit)."""
         if not query.questions:
             return dns_wire.build_response(query, dns_wire.RCODE_FORMERR, []), "FORMERR", 0, 0
         q = query.questions[0]
+        rule = self.client_rule(client_ip)
+        if rule is not None and not rule.get("enabled", 1):
+            return dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []), "REFUSED", 0, 0
         if not self.client_allowed(client_ip):
             return dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []), "REFUSED", 0, 0
 
-        profile = self.profile_for_client(client_ip)
+        profile = self.profile_for_client(client_ip, rule)
         if self.is_blocked(q.name, profile):
             if self.db.get_setting("block_response", "nxdomain") == "zero" and q.qtype in ("A", "AAAA"):
                 content = "0.0.0.0" if q.qtype == "A" else "::"
@@ -172,7 +521,11 @@ class Resolver:
             return (dns_wire.build_response(query, dns_wire.RCODE_NXDOMAIN, []),
                     "BLOCKED", 1, 0)
 
-        cached = self.cache.get(q.name, q.qtype)
+        cache_enabled = self.db.get_setting("cache_enabled", "1") == "1"
+        self.cache.max_entries = int(
+            self._setting_float("cache_max_entries",
+                                self._setting_float("cache_size", 5000))) or 5000
+        cached = self.cache.get(q.name, q.qtype) if cache_enabled else None
         if cached is not None:
             # Patch transaction ID to the client's.
             patched = struct.pack(">H", query.txid) + cached[2:]
@@ -181,12 +534,23 @@ class Resolver:
         upstreams = (profile.get("upstreams") or self.db.get_setting("upstreams", "1.1.1.1")).split(",")
         response = self.forward(query.raw, upstreams)
         if response is None:
+            stale = self.cache.get_stale(q.name, q.qtype) if cache_enabled else None
+            if stale is not None:
+                patched = struct.pack(">H", query.txid) + stale[2:]
+                return patched, "STALE", 0, 1
             return (dns_wire.build_response(query, dns_wire.RCODE_SERVFAIL, []),
                     "SERVFAIL", 0, 0)
         try:
-            rcode, _an, min_ttl, _answers = dns_wire.parse_response_meta(response)
-            if rcode == 0:
-                self.cache.put(q.name, q.qtype, response, min_ttl)
+            rcode, answer_count, min_ttl, _answers = dns_wire.parse_response_meta(response)
+            if cache_enabled and rcode == 0 and answer_count > 0 and min_ttl:
+                ttl = max(int(self._setting_float("cache_min_ttl", 0)),
+                          min(min_ttl,
+                              int(self._setting_float("cache_max_ttl", 3600)) or 3600))
+                self.cache.put(q.name, q.qtype, response, ttl)
+            elif cache_enabled and (rcode == dns_wire.RCODE_NXDOMAIN
+                                    or (rcode == 0 and answer_count == 0)):
+                # Negative caching (NXDOMAIN / NODATA).
+                self.cache.put(q.name, q.qtype, response, NEGATIVE_CACHE_TTL)
             label = dns_wire.RCODE_NAMES.get(rcode, str(rcode))
         except dns_wire.DNSFormatError:
             label = "UPSTREAM"

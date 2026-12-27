@@ -48,7 +48,7 @@ found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.1.0"}` — used by Docker healthcheck |
+| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.2.0"}` — used by Docker healthcheck |
 
 ## Auth
 
@@ -65,7 +65,11 @@ found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/dashboard` | Totals (zones, records, game servers, DDNS hosts), query counts (24h), top queried/blocked domains, resolver cache stats, server status |
+| GET | `/api/v1/dashboard` | Totals (zones, records, game servers, DDNS hosts), query counts (24h), top domains/clients, plus `system` (see below) and `analytics` (24h) summaries |
+| GET | `/api/v1/analytics?hours=24` | `{totals:{queries,blocked,cache_hits,unique_clients,avg_latency_ms}, by_protocol, by_result, by_qtype, top_domains, top_clients, hourly:[{ts,count,blocked}], latency:{avg,p95}}` |
+| GET | `/api/v1/system` | `{version, uptime_s, public_ip, panel_domain, doh_url, dot_host, dns_port, dot_enabled, doh_public, public_resolver, cache:{size,hits,misses,hit_rate}, upstreams:[{ip,latency_ms,ok,queries,errors}], rate_limited, blocklist:{remote_count,custom_count,last_update}}` |
+| POST | `/api/v1/upstreams/test` | Body `{"upstreams":["1.1.1.1",…]}` → `{results:[{ip,ok,latency_ms}]}` (real DNS query to each) |
+| GET | `/metrics` | Prometheus text format (auth required): query/blocked/cache/rate-limit counters, cache/blocklist gauges, per-upstream latency |
 
 ## Zones & records
 
@@ -104,16 +108,16 @@ address, CNAME cannot coexist with other types at the same name).
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/settings` | Server settings (resolver enabled, allowed CIDRs, upstream resolvers, cache TTL bounds, …) |
-| PUT/PATCH | `/api/v1/settings` | Update settings (admin). Default allowed CIDRs are localhost + private networks — widening to `0.0.0.0/0` creates an open resolver; don't. |
+| GET | `/api/v1/settings` | Server settings: `public_resolver`, `doh_public`, `dot_enabled`, `allowed_cidrs`, `upstreams`, `blocklist_urls`, `rate_limit_qps`, `rate_limit_burst`, `block_response`, `log_retention`, `cache_enabled`, `cache_max_entries`, `cache_min_ttl`, `cache_max_ttl`, … (unknown keys preserved) |
+| PUT | `/api/v1/settings` | Update settings (admin; null = blank/keep). Since v0.2.0 the resolver is **public by default** (`allowed_cidrs=0.0.0.0/0,::/0`) with anti-abuse guards (per-IP rate limits, ANY refusal, UDP truncation); set `public_resolver:false` or restrict `allowed_cidrs` to make it private. |
 | GET/POST | `/api/v1/profiles` | Resolver profiles (e.g. default / family / gaming): blocklist on/off, upstream choice, cache behaviour |
 | GET/PUT/DELETE | `/api/v1/profiles/{id}` | Profile details / update / delete |
-| GET/POST | `/api/v1/resolver-clients` | Map client IPs/CIDRs to a profile |
-| PUT/DELETE | `/api/v1/resolver-clients/{id}` | Update / delete client mapping |
+| GET/POST | `/api/v1/resolver-clients` | Map client IPs/CIDRs to a profile; fields `name, cidr, profile_id, rate_limit_qps, note, enabled` (nulls allowed for optional fields; disabled clients are refused, `rate_limit_qps` overrides the global limit) |
+| PUT/DELETE | `/api/v1/resolver-clients/{id}` | Update / delete client mapping (same fields) |
 | GET | `/api/v1/blocklist` | List blocked domains (paginated, `?search=`) |
 | POST | `/api/v1/blocklist` | Add domain `{"domain":"ads.example.com"}` |
 | DELETE | `/api/v1/blocklist/{id}` | Remove entry |
-| POST | `/api/v1/blocklist/import` | Bulk import, one domain per line / hosts-file format |
+| POST | `/api/v1/blocklist/refresh` | Fetch `blocklist_urls` now (admin) → `{count, remote_count, errors, updated}`; failures are reported, previous list kept. Auto-refresh runs in the background every `blocklist_refresh_hours`. |
 
 ## DDNS
 
@@ -159,8 +163,15 @@ treat backup files as secrets.
 
 ## DNS-over-HTTPS (DoH)
 
-`GET`/`POST /dns-query` — **authentication required** (session cookie or
-`X-API-Key`), so the resolver is never exposed anonymously.
+`GET`/`POST /dns-query` — **public by default** since v0.2.0
+(`doh_public=1`, rate-limited per client IP, logged with
+`protocol=doh`). Set `doh_public=0` in Settings to require authentication
+(session cookie or `X-API-Key`) again.
+
+DNS-over-TLS is served on port **853** using the panel domain's Let's
+Encrypt certificate (the same one Caddy issued); it starts automatically
+once the certificate exists and reloads on renewal. Point DoT clients at
+the panel domain.
 
 - **Wire format (RFC 8484):** `POST /dns-query` with
   `Content-Type: application/dns-message` and a raw DNS message body, or
@@ -189,6 +200,6 @@ curl -X POST https://panel.example.com/api/v1/zones/1/records \
   -d '{"name":"www","type":"A","value":"203.0.113.10","ttl":300}'
 
 # DoH JSON query
-curl -H 'X-API-Key: YOUR_KEY' -H 'Accept: application/dns-json' \
+curl -H 'Accept: application/dns-json' \
   'https://panel.example.com/dns-query?name=example.com&type=A'
 ```

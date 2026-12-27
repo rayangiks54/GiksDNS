@@ -1,16 +1,21 @@
 # GiksDNS — app (panel + DNS) behind Caddy (automatic HTTPS).
 #
 # The panel port (8080) is NOT published to the host; only Caddy can reach
-# it, over the internal Compose network. DNS (53/udp + 53/tcp) is published
-# directly. Copy .env.example to .env and fill it in, or just run install.sh.
+# it, over the internal Compose network. DNS is published directly:
+# 53/udp + 53/tcp (plain DNS, public by default since v0.2.0) and 853/tcp
+# (DNS-over-TLS). Copy .env.example to .env and fill it in, or run install.sh.
 services:
   app:
     build: .
     container_name: giksdns-app
     restart: unless-stopped
+    # Root inside the container so DoT can read the panel domain's TLS
+    # private key from the Caddy volume (Caddy stores keys mode 0600).
+    user: "0:0"
     ports:
       - "53:53/udp"
       - "53:53/tcp"
+      - "853:853/tcp" # DNS-over-TLS
     expose:
       - "8080"
     env_file:
@@ -25,8 +30,14 @@ services:
       GIKSDNS_ADMIN_PASSWORD: ${GIKSDNS_ADMIN_PASSWORD:-}
       GIKSDNS_SECRET: ${GIKSDNS_SECRET:-}
       GIKSDNS_PANEL_DOMAIN: ${GIKSDNS_PANEL_DOMAIN:-}
+      PANEL_DOMAIN: ${PANEL_DOMAIN:-}
+      GIKSDNS_PUBLIC_IP: ${GIKSDNS_PUBLIC_IP:-}
+      GIKSDNS_DOT_PORT: "853"
     volumes:
       - giksdns-data:/data
+      # Read-only: DoT reuses the Let's Encrypt cert Caddy issued for the
+      # panel domain (/caddy-data/caddy/certificates/**/<domain>/).
+      - caddy-data:/caddy-data:ro
 
   caddy:
     image: caddy:2-alpine

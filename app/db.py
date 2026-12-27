@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS query_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL, client_ip TEXT, qname TEXT, qtype TEXT,
     result TEXT, latency_ms REAL, blocked INTEGER NOT NULL DEFAULT 0,
-    cache_hit INTEGER NOT NULL DEFAULT 0
+    cache_hit INTEGER NOT NULL DEFAULT 0, protocol TEXT NOT NULL DEFAULT 'udp'
 );
 CREATE INDEX IF NOT EXISTS idx_query_ts ON query_log(ts);
 CREATE TABLE IF NOT EXISTS game_servers (
@@ -92,7 +92,12 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE TABLE IF NOT EXISTS resolver_clients (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     cidr TEXT UNIQUE NOT NULL,
-    profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL
+    profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+    name TEXT, enabled INTEGER NOT NULL DEFAULT 1,
+    rate_limit_qps REAL, note TEXT
+);
+CREATE TABLE IF NOT EXISTS blocklist_remote (
+    domain TEXT PRIMARY KEY, source TEXT, updated_at REAL
 );
 CREATE TABLE IF NOT EXISTS blocklist_custom (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,13 +106,32 @@ CREATE TABLE IF NOT EXISTS blocklist_custom (
 );
 """
 
+OLD_PRIVATE_CIDRS = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
+PUBLIC_CIDRS = "0.0.0.0/0,::/0"
+DEFAULT_BLOCKLIST_URL = (
+    "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts")
+
 DEFAULT_SETTINGS = {
     "upstreams": "1.1.1.1,8.8.8.8",
-    # Private networks + localhost only: NOT an open resolver by default.
-    "allowed_cidrs": "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128",
+    # v0.2.0: the server is a public DNS server by default. Abuse is
+    # contained by per-IP rate limits, ANY refusal and UDP truncation
+    # (see resolver.py); admins can restrict allowed_cidrs in Settings.
+    "allowed_cidrs": PUBLIC_CIDRS,
     "blocklist_enabled": "1",
     "block_response": "nxdomain",  # or "zero"
     "log_retention": "20000",
+    "doh_public": "1",
+    "dot_enabled": "1",
+    "rate_limit_qps": "50",
+    "rate_limit_burst": "100",
+    "cache_size": "5000",
+    "cache_max_entries": "5000",
+    "cache_enabled": "1",
+    "cache_min_ttl": "0",
+    "cache_max_ttl": "3600",
+    "blocklist_urls": DEFAULT_BLOCKLIST_URL,
+    "blocklist_refresh_hours": "24",
+    "blocklist_last_update": "",
 }
 
 DEFAULT_PROFILES = [
@@ -135,9 +159,31 @@ class Database:
             self._local.conn = conn
         return conn
 
+    # Columns added after v0.1.x: (table, column, DDL type/default)
+    _ADDED_COLUMNS = [
+        ("query_log", "protocol", "TEXT NOT NULL DEFAULT 'udp'"),
+        ("resolver_clients", "name", "TEXT"),
+        ("resolver_clients", "enabled", "INTEGER NOT NULL DEFAULT 1"),
+        ("resolver_clients", "rate_limit_qps", "REAL"),
+        ("resolver_clients", "note", "TEXT"),
+    ]
+
     def init_schema(self):
         conn = self.conn()
+        # Snapshot pre-existing settings BEFORE defaults are inserted, so the
+        # one-time public-resolver migration can tell a fresh install from an
+        # upgrade and can respect admin-customised values.
+        existing = {}
+        try:
+            existing = {r["key"]: r["value"] for r in
+                        conn.execute("SELECT key,value FROM settings").fetchall()}
+        except Exception:
+            existing = {}
         conn.executescript(SCHEMA)
+        for table, column, ddl in self._ADDED_COLUMNS:
+            cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key, value))
@@ -145,6 +191,21 @@ class Database:
             conn.execute(
                 "INSERT OR IGNORE INTO profiles(name,upstreams,block_ads,block_malware)"
                 " VALUES(?,?,?,?)", (name, upstreams, ads, malware))
+        # One-time migration to the public-by-default resolver (v0.2.0).
+        # Only installs still on the exact old private-only default are
+        # switched; a customised allowed_cidrs is respected. The flag makes
+        # sure later admin changes are never overridden again.
+        if "public_resolver_migrated" not in existing:
+            if existing.get("allowed_cidrs") == OLD_PRIVATE_CIDRS:
+                for key, value in (("allowed_cidrs", PUBLIC_CIDRS),
+                                   ("doh_public", "1"), ("dot_enabled", "1")):
+                    conn.execute(
+                        "INSERT INTO settings(key,value) VALUES(?,?)"
+                        " ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (key, value))
+            conn.execute(
+                "INSERT OR IGNORE INTO settings(key,value)"
+                " VALUES('public_resolver_migrated','1')")
         conn.commit()
 
     # -- generic helpers -----------------------------------------------------
@@ -182,12 +243,12 @@ class Database:
             (time.time(), user["id"] if user else None,
              user["username"] if user else "system", action, details, ip))
 
-    def log_query(self, client_ip, qname, qtype, result, latency_ms, blocked=0, cache_hit=0):
+    def log_query(self, client_ip, qname, qtype, result, latency_ms, blocked=0, cache_hit=0, protocol='udp'):
         try:
             self.execute(
-                "INSERT INTO query_log(ts,client_ip,qname,qtype,result,latency_ms,blocked,cache_hit)"
-                " VALUES(?,?,?,?,?,?,?,?)",
-                (time.time(), client_ip, qname, qtype, result, latency_ms, blocked, cache_hit))
+                "INSERT INTO query_log(ts,client_ip,qname,qtype,result,latency_ms,blocked,cache_hit,protocol)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (time.time(), client_ip, qname, qtype, result, latency_ms, blocked, cache_hit, protocol))
             retention = int(self.get_setting("log_retention", "20000") or 20000)
             # Cheap periodic trim.
             if retention > 0 and int(time.time()) % 60 == 0:

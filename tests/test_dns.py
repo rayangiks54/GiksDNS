@@ -102,9 +102,13 @@ class TestAuthoritative(unittest.TestCase):
         self.assertEqual(count, 0)
 
     def test_refused_for_disallowed_client(self):
-        # Unknown name + public client IP not in allowed CIDRs -> REFUSED.
-        rcode, _c, _t, _a = query(self.engine, "other.org", "A", client="203.0.113.9")
-        self.assertEqual(rcode, dns_wire.RCODE_REFUSED)
+        # v0.2.0: public by default; restricting allowed_cidrs refuses others.
+        self.db.set_setting("allowed_cidrs", "127.0.0.0/8")
+        try:
+            rcode, _c, _t, _a = query(self.engine, "other.org", "A", client="203.0.113.9")
+            self.assertEqual(rcode, dns_wire.RCODE_REFUSED)
+        finally:
+            self.db.set_setting("allowed_cidrs", "0.0.0.0/0,::/0")
 
     def test_engine_survives_garbage(self):
         self.assertIsNone(self.engine.handle(b"\x01", "127.0.0.1"))
@@ -152,10 +156,17 @@ class TestResolverPolicy(unittest.TestCase):
         cls.db, cls.engine = make_engine()
         cls.resolver = Resolver(cls.db)
 
-    def test_private_allowed_public_refused(self):
+    def test_public_by_default_and_restrictable(self):
+        # v0.2.0 default: everyone may use the resolver.
         self.assertTrue(self.resolver.client_allowed("192.168.1.5"))
-        self.assertTrue(self.resolver.client_allowed("127.0.0.1"))
-        self.assertFalse(self.resolver.client_allowed("203.0.113.9"))
+        self.assertTrue(self.resolver.client_allowed("203.0.113.9"))
+        self.assertTrue(self.resolver.public_resolver())
+        self.db.set_setting("allowed_cidrs", "192.168.0.0/16,127.0.0.0/8")
+        try:
+            self.assertTrue(self.resolver.client_allowed("192.168.1.5"))
+            self.assertFalse(self.resolver.client_allowed("203.0.113.9"))
+        finally:
+            self.db.set_setting("allowed_cidrs", "0.0.0.0/0,::/0")
 
     def test_blocklist(self):
         profile = {"block_ads": 1, "block_malware": 1}
@@ -163,6 +174,7 @@ class TestResolverPolicy(unittest.TestCase):
         self.assertFalse(self.resolver.is_blocked("example.org", profile))
         self.db.execute(
             "INSERT INTO blocklist_custom(domain,list_type) VALUES('doubleclick.net','allow')")
+        self.resolver.invalidate_custom()  # API does this on every change
         self.assertFalse(self.resolver.is_blocked("ads.doubleclick.net", profile))
 
     def test_cache(self):

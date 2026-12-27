@@ -23,6 +23,21 @@ else
   echo "==> Not a git checkout; rebuilding from current files."
 fi
 
+# v0.2.0+: make sure the public DNS IP is recorded for panel/summary.
+if [ -f .env ] && ! grep -q '^GIKSDNS_PUBLIC_IP=.' .env; then
+  PUBLIC_IP="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')"
+  if [ -n "$PUBLIC_IP" ]; then
+    if grep -q '^GIKSDNS_PUBLIC_IP=' .env; then
+      sed -i "s|^GIKSDNS_PUBLIC_IP=.*|GIKSDNS_PUBLIC_IP=$PUBLIC_IP|" .env
+    else
+      printf 'GIKSDNS_PUBLIC_IP=%s\n' "$PUBLIC_IP" >> .env
+    fi
+    echo "==> Recorded GIKSDNS_PUBLIC_IP=$PUBLIC_IP in .env"
+  fi
+fi
+echo "==> Note: v0.2.0 also publishes DNS-over-TLS on 853/tcp — open it in"
+echo "    your provider firewall if you want DoT clients to reach it."
+
 echo "==> Rebuilding and restarting ..."
 docker compose up -d --build
 

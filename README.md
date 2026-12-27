@@ -1,7 +1,8 @@
 # GiksDNS
 
 پنل مدیریت DNS کامل و زیبا برای سرور لینوکس — سرور DNS معتبر (Authoritative)،
-ریزالور بازگشتی با پروفایل و بلاک‌لیست، DNS-over-HTTPS، مدیریت سرورهای گیمینگ
+ریزالور عمومی (سروری که نصب می‌شود به‌صورت پیش‌فرض سرور DNS بقیه است) با
+پروفایل و بلاک‌لیست به‌روزشونده، DNS-over-HTTPS و DNS-over-TLS، مدیریت سرورهای گیمینگ
 با بررسی سلامت و فیل‌اور خودکار، DDNS و API کامل؛ همه در یک پنل وب با نصب
 تک‌دستوری و HTTPS خودکار.
 
@@ -43,7 +44,8 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
 - برای HTTPS خودکار: یک دامنه (مثلاً `panel.example.com`) که رکورد A آن
   به IP سرور اشاره کند؛
 - باز بودن پورت‌های زیر در فایروال/گروه امنیتی ارائه‌دهنده:
-  - `53/udp` و `53/tcp` — DNS
+  - `53/udp` و `53/tcp` — DNS عمومی
+  - `853/tcp` — DNS-over-TLS (DoT)
   - `80/tcp` و `443/tcp` (+ `443/udp` برای HTTP/3) — پنل و صدور گواهی
 - اگر `systemd-resolved` پورت 53 را اشغال کرده باشد (Stub Listener روی
   `127.0.0.53`)، نصاب خودش آن را آزاد می‌کند (فقط Stub Listener غیرفعال
@@ -58,10 +60,18 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
 - **DNS معتبر (Authoritative):** مدیریت Zone و رکوردهای
   A, AAAA, CNAME, MX, TXT, NS, SRV, CAA, PTR, SOA؛ ایمپورت/اکسپورت
   فایل Zone به سبک BIND؛ قالب‌های آمادهٔ رکورد.
-- **ریزالور بازگشتی:** پروفایل‌های مختلف برای کلاینت‌ها، بلاک‌لیست دامنه،
-  کش پاسخ، کنترل دسترسی با CIDRهای مجاز.
+- **ریزالور عمومی:** به‌صورت پیش‌فرض همه می‌توانند DNS خود را روی IP این
+  سرور بگذارند؛ پروفایل‌های مختلف برای کلاینت‌ها، بلاک‌لیست دامنه با
+  به‌روزرسانی خودکار از اینترنت (StevenBlack)، کش پاسخ با کش منفی و
+  Serve-Stale، مسابقهٔ سریع‌ترین آپ‌استریم برای پینگ پایین گیمینگ، و
+  کنترل دسترسی با CIDRهای مجاز (قابل خصوصی‌سازی در تنظیمات).
 - **DNS-over-HTTPS (DoH):** اندپوینت `/dns-query` با فرمت Wire (RFC 8484)
-  و JSON — فقط برای کاربران احراز هویت‌شده.
+  و JSON — عمومی به‌صورت پیش‌فرض (`doh_public`)، با محدودیت نرخ.
+- **DNS-over-TLS (DoT):** پورت `853` با همان گواهی Let's Encrypt دامنهٔ
+  پنل؛ به‌محض صدور گواهی خودکار فعال می‌شود.
+- **تحلیل و مانیتورینگ:** API آنالیتیکس (پروتکل/نتیجه/نوع رکورد/ساعتی/
+  تأخیر p95)، اطلاعات سیستم و آپ‌استریم‌ها، تست آپ‌استریم و `/metrics`
+  به فرمت Prometheus.
 - **سرورهای گیمینگ:** تعریف سرور بازی، بررسی سلامت دوره‌ای و فیل‌اور
   خودکار بین IPهای پشتیبان.
 - **DDNS:** هاست‌های داینامیک با توکن و اندپوینت به‌روزرسانی.
@@ -91,10 +101,12 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
 
 ## نکات امنیتی
 
-- **ریزالور باز نیست:** به‌صورت پیش‌فرض فقط localhost و شبکه‌های خصوصی
-  اجازهٔ ریزالو بازگشتی دارند. باز کردن آن به روی کل اینترنت خطر سوءاستفاده
-  (Open Resolver / Amplification) دارد؛ با احتیاط و فقط در صورت نیاز
-  CIDRهای مجاز را در تنظیمات تغییر دهید.
+- **ریزالور عمومی با محافظ ضدسوءاستفاده:** به‌صورت پیش‌فرض همه می‌توانند
+  از DNS این سرور استفاده کنند، اما با محدودیت نرخ به‌ازای هر IP
+  (پیش‌فرض ۵۰ کوئری/ثانیه)، رد کوئری ANY، برش پاسخ‌های بزرگ UDP
+  (ضد Amplification)، بلاک‌لیست و سقف هم‌زمانی. با این حال هر ریزالور
+  عمومی ممکن است هدف سوءاستفاده شود؛ اگر عمومی بودن لازم نیست،
+  CIDRهای مجاز را در تنظیمات محدود کنید.
 - **HTTPS خودکار:** Caddy گواهی Let's Encrypt را برای دامنهٔ پنل صادر و
   پیش از انقضا تمدید می‌کند. حالت HTTP بدون دامنه فقط برای راه‌اندازی
   اولیه است.
@@ -108,7 +120,7 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
 | بخش | اندپوینت‌ها |
 |---|---|
 | احراز هویت | `POST /api/v1/auth/login` · `POST /api/v1/auth/logout` · `GET /api/v1/auth/me` |
-| داشبورد | `GET /api/v1/dashboard` |
+| داشبورد | `GET /api/v1/dashboard` · `GET /api/v1/analytics` · `GET /api/v1/system` · `GET /metrics` |
 | Zone و رکورد | `GET/POST /api/v1/zones` · `…/zones/{id}/records` · ایمپورت/اکسپورت · قالب‌ها |
 | سرور گیمینگ | `GET/POST /api/v1/game-servers` · `POST …/{id}/check` |
 | ریزالور | `profiles` · `resolver-clients` · `blocklist` · `settings` |
@@ -116,7 +128,7 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
 | کاربران و امنیت | `users` · `auth/totp/*` · `api-keys` |
 | گزارش و ابزار | `queries` · `audit` · `tools/lookup` |
 | پشتیبان | `backup/export` · `backup/restore` |
-| DoH | `GET/POST /dns-query` (نیازمند احراز هویت) |
+| DoH | `GET/POST /dns-query` (عمومی به‌صورت پیش‌فرض) · DoT روی پورت 853 |
 
 مرجع کامل: [docs/API.md](docs/API.md)
 
@@ -145,7 +157,6 @@ python3 -m unittest discover -s tests -v
 موارد زیر **در نسخهٔ فعلی وجود ندارند** و برای آینده برنامه‌ریزی شده‌اند:
 
 - DNSSEC (امضا و اعتبارسنجی)
-- DNS-over-TLS (DoT)
 - کلاسترینگ / همگام‌سازی چند سرور
 - Anycast
 
@@ -158,7 +169,9 @@ MIT — فایل [LICENSE](LICENSE) را ببینید.
 # GiksDNS (English)
 
 A complete, polished DNS panel for a Linux server: authoritative DNS,
-recursive resolver with profiles and blocklist, DNS-over-HTTPS, gaming
+a public recursive resolver (the server you install on becomes everyone
+else's DNS server by default) with profiles and an auto-updating
+blocklist, DNS-over-HTTPS and DNS-over-TLS, gaming
 server health checks with automatic failover, DDNS, and a full REST API —
 in one web panel with one-command install and automatic HTTPS.
 
@@ -194,8 +207,9 @@ Update: `sudo bash update.sh` · Uninstall: `sudo bash uninstall.sh`
 - Ubuntu/Debian server with root access;
 - For automatic HTTPS: a domain (e.g. `panel.example.com`) whose A record
   points at the server;
-- Open ports: `53/udp` + `53/tcp` (DNS), `80/tcp` + `443/tcp`
-  (+ `443/udp` for HTTP/3) for the panel and certificate issuance;
+- Open ports: `53/udp` + `53/tcp` (public DNS), `853/tcp`
+  (DNS-over-TLS), `80/tcp` + `443/tcp` (+ `443/udp` for HTTP/3) for the
+  panel and certificate issuance;
 - If `systemd-resolved` holds port 53 (stub listener on `127.0.0.53`),
   the installer frees it automatically (only the stub listener is
   disabled; the server's own resolver keeps working).
@@ -206,10 +220,18 @@ Update: `sudo bash update.sh` · Uninstall: `sudo bash uninstall.sh`
   users with admin / operator / viewer roles, API keys.
 - **Authoritative DNS:** zones and A, AAAA, CNAME, MX, TXT, NS, SRV, CAA,
   PTR, SOA records; BIND-style zone import/export; record templates.
-- **Recursive resolver:** per-client profiles, domain blocklist, response
-  cache, allowed-CIDR access control.
+- **Public recursive resolver:** anyone can point their DNS at this
+  server by default; per-client profiles, auto-refreshing remote
+  blocklist (StevenBlack by default), response cache with negative
+  caching and serve-stale, fastest-upstream racing for low gaming
+  latency, allowed-CIDR access control (make it private in Settings).
 - **DNS-over-HTTPS:** `/dns-query` with RFC 8484 wire format and JSON,
-  authenticated only.
+  public by default (`doh_public`), rate-limited.
+- **DNS-over-TLS:** port `853`, reusing the panel domain's Let's Encrypt
+  certificate; activates automatically once the cert is issued.
+- **Analytics & monitoring:** analytics API (protocol/result/qtype/
+  hourly/p95 latency), system + upstream stats, upstream tester and a
+  Prometheus `/metrics` endpoint.
 - **Gaming servers:** health checks with automatic failover between
   backend IPs.
 - **DDNS:** dynamic hosts with token update endpoint.
@@ -239,10 +261,11 @@ internal Compose network.
 
 ## Security notes
 
-- **Not an open resolver:** by default only localhost and private
-  networks may use recursive resolution. Opening it to the whole internet
-  risks open-resolver/amplification abuse — change allowed CIDRs in
-  Settings only carefully and if you really need to.
+- **Public resolver with anti-abuse guards:** by default anyone may use
+  this server's DNS, contained by per-IP rate limits (50 qps default),
+  ANY refusal, UDP response truncation (anti-amplification), blocklist
+  and concurrency caps. Any public resolver can still attract abuse; if
+  you don't need it public, restrict allowed CIDRs in Settings.
 - **Automatic HTTPS:** Caddy issues the Let's Encrypt certificate for the
   panel domain and renews it before expiry. The no-domain HTTP mode is
   for first setup only.
@@ -256,7 +279,7 @@ internal Compose network.
 | Area | Endpoints |
 |---|---|
 | Auth | `POST /api/v1/auth/login` · `POST /api/v1/auth/logout` · `GET /api/v1/auth/me` |
-| Dashboard | `GET /api/v1/dashboard` |
+| Dashboard | `GET /api/v1/dashboard` · `GET /api/v1/analytics` · `GET /api/v1/system` · `GET /metrics` |
 | Zones & records | `GET/POST /api/v1/zones` · `…/zones/{id}/records` · import/export · templates |
 | Game servers | `GET/POST /api/v1/game-servers` · `POST …/{id}/check` |
 | Resolver | `profiles` · `resolver-clients` · `blocklist` · `settings` |
@@ -264,7 +287,7 @@ internal Compose network.
 | Users & security | `users` · `auth/totp/*` · `api-keys` |
 | Logs & tools | `queries` · `audit` · `tools/lookup` |
 | Backup | `backup/export` · `backup/restore` |
-| DoH | `GET/POST /dns-query` (authentication required) |
+| DoH | `GET/POST /dns-query` (public by default) · DoT on port 853 |
 
 Full reference: [docs/API.md](docs/API.md)
 
@@ -294,7 +317,6 @@ The following are **not included** in the current release and are planned
 for the future:
 
 - DNSSEC (signing and validation)
-- DNS-over-TLS (DoT)
 - Clustering / multi-server sync
 - Anycast
 

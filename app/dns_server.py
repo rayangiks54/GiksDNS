@@ -1,9 +1,14 @@
-"""Authoritative DNS engine + UDP/TCP servers.
+"""Authoritative DNS engine + UDP/TCP/DoT servers.
 
 Answer order: local zones first (authoritative), otherwise the recursive
-resolver (only for allowed client CIDRs; never an open resolver by default).
+resolver. Since v0.2.0 the server is a public DNS server by default
+(allowed_cidrs=0.0.0.0/0,::/0) with anti-abuse controls: per-IP rate
+limiting, ANY refusal and UDP response truncation.
 """
+import glob
+import os
 import socket
+import ssl
 import struct
 import threading
 import time
@@ -105,10 +110,11 @@ class DNSEngine:
         return dns_wire.build_response(query, 0, [], soa), "NODATA"
 
     # -- main entry ----------------------------------------------------------
-    def handle(self, packet, client_ip):
+    def handle(self, packet, client_ip, protocol="udp"):
         """Return response bytes, or None to drop. Never raises."""
         started = time.time()
         qname, qtype, result, blocked, cache_hit = "", "", "FORMERR", 0, 0
+        query = None
         try:
             query = dns_wire.parse_query(packet)
             if not query.questions:
@@ -116,12 +122,22 @@ class DNSEngine:
             else:
                 q = query.questions[0]
                 qname, qtype = q.name, q.qtype
-                zone = self.find_zone(qname)
-                if zone:
-                    response, result = self.authoritative_answer(query, zone)
+                if qtype.upper() == "ANY":
+                    # ANY is the classic amplification vector: minimal refusal.
+                    response = dns_wire.build_response(
+                        query, dns_wire.RCODE_REFUSED, [])
+                    result = "REFUSED"
+                elif not self.resolver.check_rate(client_ip):
+                    response = dns_wire.build_response(
+                        query, dns_wire.RCODE_REFUSED, [])
+                    result = "RATE_LIMITED"
                 else:
-                    response, result, blocked, cache_hit = self.resolver.resolve_wire(
-                        query, client_ip)
+                    zone = self.find_zone(qname)
+                    if zone:
+                        response, result = self.authoritative_answer(query, zone)
+                    else:
+                        response, result, blocked, cache_hit = \
+                            self.resolver.resolve_wire(query, client_ip, protocol)
         except dns_wire.DNSFormatError:
             # Best effort FORMERR if we can read a txid, else drop.
             if len(packet) >= 2:
@@ -138,9 +154,16 @@ class DNSEngine:
                 result = "SERVFAIL"
             else:
                 return None
+        if protocol == "udp" and response:
+            # Amplification guard: cap UDP size (respect EDNS, default 1232).
+            limit = 1232
+            if query is not None and query.edns_bufsize:
+                limit = max(512, min(query.edns_bufsize, 4096))
+            response = dns_wire.truncate_udp(response, limit)
         latency = round((time.time() - started) * 1000, 2)
         if qname:
-            self.db.log_query(client_ip, qname, qtype, result, latency, blocked, cache_hit)
+            self.db.log_query(client_ip, qname, qtype, result, latency,
+                              blocked, cache_hit, protocol)
         return response
 
 
@@ -150,6 +173,7 @@ class DNSServer:
         self.host = host
         self.port = port
         self._stop = threading.Event()
+        self._workers = threading.BoundedSemaphore(256)
         self.udp_sock = None
         self.tcp_sock = None
         self.threads = []
@@ -191,16 +215,20 @@ class DNSServer:
                 continue
             except OSError:
                 break
+            if not self._workers.acquire(blocking=False):
+                continue  # overloaded: drop rather than spawn unbounded threads
             threading.Thread(target=self._handle_udp, args=(packet, addr),
                              daemon=True).start()
 
     def _handle_udp(self, packet, addr):
         try:
-            response = self.engine.handle(packet, addr[0])
+            response = self.engine.handle(packet, addr[0], "udp")
             if response:
                 self.udp_sock.sendto(response, addr)
         except OSError:
             pass
+        finally:
+            self._workers.release()
 
     def _tcp_loop(self):
         while not self._stop.is_set():
@@ -210,6 +238,9 @@ class DNSServer:
                 continue
             except OSError:
                 break
+            if not self._workers.acquire(blocking=False):
+                conn.close()
+                continue
             threading.Thread(target=self._handle_tcp, args=(conn, addr),
                              daemon=True).start()
 
@@ -224,12 +255,13 @@ class DNSServer:
                 packet = self._recv_exact(conn, length)
                 if not packet:
                     break
-                response = self.engine.handle(packet, addr[0])
+                response = self.engine.handle(packet, addr[0], "tcp")
                 if response:
                     conn.sendall(struct.pack(">H", len(response)) + response)
         except OSError:
             pass
         finally:
+            self._workers.release()
             try:
                 conn.close()
             except OSError:
@@ -244,3 +276,154 @@ class DNSServer:
                 return None
             data += chunk
         return data
+
+
+def find_dot_cert(panel_domain=None, base_dir=None):
+    """Locate a TLS cert/key for DoT. Returns (cert_path, key_path) or None.
+
+    Explicit env GIKSDNS_TLS_CERT/GIKSDNS_TLS_KEY wins; otherwise Caddy's
+    storage is searched: <base>/caddy/certificates/**/<panel_domain>/*.crt
+    with a sibling .key (base defaults to /caddy-data, the read-only mount
+    of the caddy-data volume in docker-compose.yml).
+    """
+    cert = os.environ.get("GIKSDNS_TLS_CERT", "")
+    key = os.environ.get("GIKSDNS_TLS_KEY", "")
+    if cert and key and os.path.isfile(cert) and os.path.isfile(key):
+        return cert, key
+    domain = (panel_domain or os.environ.get("GIKSDNS_PANEL_DOMAIN")
+              or os.environ.get("PANEL_DOMAIN") or "").strip().lower()
+    if not domain:
+        return None
+    base = base_dir or os.environ.get("GIKSDNS_CADDY_DATA_DIR", "/caddy-data")
+    pattern = os.path.join(base, "caddy", "certificates", "**", domain, "*.crt")
+    for cert_path in sorted(glob.glob(pattern, recursive=True)):
+        key_path = cert_path[:-4] + ".key"
+        if os.path.isfile(key_path):
+            return cert_path, key_path
+    return None
+
+
+class DoTServer:
+    """DNS-over-TLS (RFC 7858) on port 853.
+
+    The certificate is the one Caddy obtained for the panel domain. If it
+    does not exist yet (first boot, ACME still running) the server retries
+    in the background and starts listening as soon as it appears; it also
+    reloads when the certificate file changes (renewal). Never crashes the
+    process.
+    """
+
+    def __init__(self, engine, host="0.0.0.0", port=853, panel_domain=None,
+                 retry_seconds=30):
+        self.engine = engine
+        self.host = host
+        self.port = port
+        self.panel_domain = panel_domain
+        self.retry_seconds = retry_seconds
+        self.running = False
+        self._stop = threading.Event()
+        self._workers = threading.BoundedSemaphore(128)
+        self._sock = None
+        self._thread = None
+
+    def start(self):
+        self._thread = threading.Thread(target=self._serve_forever,
+                                        daemon=True, name="dot-server")
+        self._thread.start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+        if self._sock:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+
+    def _enabled(self):
+        try:
+            return self.engine.db.get_setting("dot_enabled", "1") == "1"
+        except Exception:
+            return True
+
+    def _serve_forever(self):
+        while not self._stop.is_set():
+            if not self._enabled():
+                self.running = False
+                self._stop.wait(self.retry_seconds)
+                continue
+            found = find_dot_cert(self.panel_domain)
+            if not found:
+                self.running = False
+                self._stop.wait(self.retry_seconds)
+                continue
+            cert_path, key_path = found
+            try:
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.minimum_version = ssl.TLSVersion.TLSv1_2
+                context.load_cert_chain(cert_path, key_path)
+                family = socket.AF_INET6 if ":" in self.host else socket.AF_INET
+                sock = socket.socket(family, socket.SOCK_STREAM)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind((self.host, self.port))
+                sock.listen(64)
+                sock.settimeout(2)
+            except Exception as err:
+                print(f"[GiksDNS] DoT not started yet ({err}); retrying.")
+                self.running = False
+                self._stop.wait(self.retry_seconds)
+                continue
+            self._sock = sock
+            self.port = sock.getsockname()[1]
+            self.running = True
+            print(f"[GiksDNS] DNS-over-TLS listening on {self.host}:{self.port}")
+            try:
+                cert_mtime = os.path.getmtime(cert_path)
+            except OSError:
+                cert_mtime = None
+            try:
+                while not self._stop.is_set() and self._enabled():
+                    # Reload on certificate renewal.
+                    try:
+                        if cert_mtime and os.path.getmtime(cert_path) != cert_mtime:
+                            break
+                    except OSError:
+                        break
+                    try:
+                        conn, addr = sock.accept()
+                    except socket.timeout:
+                        continue
+                    except OSError:
+                        break
+                    if not self._workers.acquire(blocking=False):
+                        conn.close()
+                        continue
+                    threading.Thread(target=self._handle, args=(context, conn, addr),
+                                     daemon=True).start()
+            finally:
+                self.running = False
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+                self._sock = None
+
+    def _handle(self, context, conn, addr):
+        try:
+            conn.settimeout(10)
+            with context.wrap_socket(conn, server_side=True) as tls:
+                while not self._stop.is_set():
+                    header = DNSServer._recv_exact(tls, 2)
+                    if not header:
+                        break
+                    length = struct.unpack(">H", header)[0]
+                    packet = DNSServer._recv_exact(tls, length)
+                    if not packet:
+                        break
+                    response = self.engine.handle(packet, addr[0], "dot")
+                    if response:
+                        tls.sendall(struct.pack(">H", len(response)) + response)
+        except (OSError, ssl.SSLError):
+            pass
+        finally:
+            self._workers.release()

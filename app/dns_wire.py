@@ -8,7 +8,7 @@ import struct
 
 TYPE_CODES = {
     "A": 1, "NS": 2, "CNAME": 5, "SOA": 6, "PTR": 12, "MX": 15,
-    "TXT": 16, "AAAA": 28, "SRV": 33, "CAA": 257,
+    "TXT": 16, "AAAA": 28, "SRV": 33, "CAA": 257, "ANY": 255,
 }
 CODE_TYPES = {v: k for k, v in TYPE_CODES.items()}
 CLASS_IN = 1
@@ -90,18 +90,20 @@ class Question:
 
 
 class Query:
-    def __init__(self, txid, flags, questions, raw):
+    def __init__(self, txid, flags, questions, raw, edns_bufsize=None):
         self.txid = txid
         self.flags = flags
         self.questions = questions
         self.raw = raw
         self.rd = bool(flags & 0x0100)
+        self.cd = bool(flags & 0x0010)  # checking-disabled, copied to replies
+        self.edns_bufsize = edns_bufsize  # advertised UDP size, if EDNS OPT sent
 
 
 def parse_query(packet):
     if len(packet) < 12:
         raise DNSFormatError("packet too short")
-    txid, flags, qd, _an, _ns, _ar = struct.unpack(">HHHHHH", packet[:12])
+    txid, flags, qd, an, ns, ar = struct.unpack(">HHHHHH", packet[:12])
     if flags & 0x8000:
         raise DNSFormatError("not a query")
     offset = 12
@@ -113,7 +115,23 @@ def parse_query(packet):
         qtype_code, qclass = struct.unpack(">HH", packet[offset:offset + 4])
         offset += 4
         questions.append(Question(name, CODE_TYPES.get(qtype_code, str(qtype_code)), qclass))
-    return Query(txid, flags, questions, packet)
+    # Best-effort EDNS OPT scan (additional section): the OPT record's CLASS
+    # field is the requester's advertised UDP payload size. Malformed
+    # trailing records must not reject an otherwise valid question.
+    edns_bufsize = None
+    try:
+        for _ in range(an + ns + ar):
+            _name, offset = decode_name(packet, offset)
+            if offset + 10 > len(packet):
+                break
+            rtype, rclass, _ttl, rdlen = struct.unpack(
+                ">HHIH", packet[offset:offset + 10])
+            offset += 10 + rdlen
+            if rtype == 41:  # OPT
+                edns_bufsize = rclass
+    except DNSFormatError:
+        pass
+    return Query(txid, flags, questions, packet, edns_bufsize)
 
 
 def parse_response_meta(packet):
@@ -235,7 +253,7 @@ def build_rdata(record, zone_name=None):
 
 def build_response(query, rcode, answers, authority=None, authoritative=True):
     """answers/authority: list of (name, record_dict)."""
-    flags = 0x8000 | (query.flags & 0x0100) | 0x0080  # QR + copy RD + RA
+    flags = 0x8000 | (query.flags & 0x0110) | 0x0080  # QR + copy RD/CD + RA
     if authoritative:
         flags |= 0x0400
     flags |= rcode & 0x000F
@@ -260,3 +278,22 @@ def build_query_packet(name, qtype, txid=0x1234, rd=True):
         + encode_name(name)
         + struct.pack(">HH", TYPE_CODES.get(qtype.upper(), 1), CLASS_IN)
     )
+
+
+def truncate_udp(packet, limit):
+    """Amplification guard: if a UDP response exceeds `limit`, return a
+    header+question-only response with the TC bit set (client retries TCP).
+    """
+    if len(packet) <= limit or len(packet) < 12:
+        return packet
+    txid, flags, qd, _an, _ns, _ar = struct.unpack(">HHHHHH", packet[:12])
+    offset = 12
+    try:
+        for _ in range(qd):
+            _name, offset = decode_name(packet, offset)
+            offset += 4
+    except DNSFormatError:
+        offset = 12
+        qd = 0
+    header = struct.pack(">HHHHHH", txid, flags | 0x0200, qd, 0, 0, 0)  # TC
+    return header + packet[12:offset]

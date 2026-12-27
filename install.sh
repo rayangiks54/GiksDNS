@@ -153,6 +153,14 @@ else
 fi
 cd "$INSTALL_DIR"
 
+# Public IP: this server becomes the DNS server others connect to, so the
+# address is stored in .env (GIKSDNS_PUBLIC_IP) and shown in the summary.
+detect_public_ip() {
+  curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null \
+    || hostname -I 2>/dev/null | awk '{print $1}'
+}
+SERVER_IP="$(detect_public_ip || true)"
+
 # ------------------------------------------------------------------- .env --
 GENERATED_PASSWORD=""
 if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
@@ -171,6 +179,13 @@ if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
   if [ "$(env_get CADDYFILE)" != "$DESIRED_CADDYFILE" ]; then
     sed -i "s|^CADDYFILE=.*|CADDYFILE=$DESIRED_CADDYFILE|" .env
     info "Updated CADDYFILE in .env to $DESIRED_CADDYFILE"
+  fi
+  if [ -n "$SERVER_IP" ]; then
+    if grep -q '^GIKSDNS_PUBLIC_IP=' .env; then
+      sed -i "s|^GIKSDNS_PUBLIC_IP=.*|GIKSDNS_PUBLIC_IP=$SERVER_IP|" .env
+    else
+      printf 'GIKSDNS_PUBLIC_IP=%s\n' "$SERVER_IP" >> .env
+    fi
   fi
 else
   # Values may come from the environment (non-interactive) or prompts.
@@ -223,6 +238,7 @@ GIKSDNS_PANEL_DOMAIN=$PANEL_DOMAIN
 GIKSDNS_ADMIN_USERNAME=$ADMIN_USERNAME
 GIKSDNS_ADMIN_PASSWORD=$ADMIN_PASSWORD
 GIKSDNS_SECRET=$(gen_secret)
+GIKSDNS_PUBLIC_IP=$SERVER_IP
 EOF
   chmod 600 .env
   info "Wrote .env (chmod 600)."
@@ -232,7 +248,6 @@ fi
 # Warn (never fail) if the panel domain does not resolve to this server yet:
 # Let's Encrypt issuance will fail until DNS points here.
 if [ -n "${PANEL_DOMAIN:-}" ]; then
-  SERVER_IP="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
   RESOLVED=""
   if command -v dig >/dev/null 2>&1; then
     RESOLVED="$(dig +short A "$PANEL_DOMAIN" 2>/dev/null | head -n1 || true)"
@@ -313,17 +328,19 @@ if ! docker compose ps --status running </dev/null 2>/dev/null | grep -q giksdns
   check_port 53 tcp
   check_port 80 tcp
   check_port 443 tcp
-  ok "Ports 53, 80 and 443 are free."
+  check_port 853 tcp
+  ok "Ports 53, 80, 443 and 853 (DNS-over-TLS) are free."
 fi
 
 # Open firewall ports if ufw is active.
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'; then
-  info "ufw is active — opening 53/udp, 53/tcp, 80/tcp, 443/tcp, 443/udp ..."
+  info "ufw is active — opening 53/udp, 53/tcp, 80/tcp, 443/tcp, 443/udp, 853/tcp ..."
   ufw allow 53/udp >/dev/null || true
   ufw allow 53/tcp >/dev/null || true
   ufw allow 80/tcp >/dev/null || true
   ufw allow 443/tcp >/dev/null || true
   ufw allow 443/udp >/dev/null || true
+  ufw allow 853/tcp >/dev/null || true
 fi
 
 # ------------------------------------------------------------------ start --
@@ -343,7 +360,7 @@ done
 [ "$HEALTHY" -eq 1 ] || warn "Panel did not report healthy yet. Check: docker compose logs -f (in $INSTALL_DIR)"
 
 # ----------------------------------------------------------------- report --
-SERVER_IP="${SERVER_IP:-$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')}"
+SERVER_IP="${SERVER_IP:-$(detect_public_ip || true)}"
 echo
 printf '\033[1;32m╭──────────────────────────────────────────────────────────────╮\033[0m\n'
 printf '\033[1;32m│\033[0m  \033[1mGiksDNS is installed\033[0m  (%s)\n' "$INSTALL_DIR"
@@ -354,6 +371,11 @@ else
   printf '\033[1;32m│\033[0m  Panel:    \033[1;36mhttp://%s\033[0m  (plain HTTP — add a domain for HTTPS)\n' "${SERVER_IP:-<server-ip>}"
 fi
 printf '\033[1;32m│\033[0m  Username: %s\n' "${ADMIN_USERNAME:-admin}"
+printf '\033[1;32m│\033[0m  DNS server for others: \033[1;36m%s\033[0m  (port 53 udp+tcp)\n' "${SERVER_IP:-<server-ip>}"
+if [ -n "${PANEL_DOMAIN:-}" ]; then
+  printf '\033[1;32m│\033[0m  DNS-over-HTTPS: \033[1;36mhttps://%s/dns-query\033[0m\n' "$PANEL_DOMAIN"
+  printf '\033[1;32m│\033[0m  DNS-over-TLS:   \033[1;36m%s\033[0m  (port 853)\n' "$PANEL_DOMAIN"
+fi
 if [ -n "$GENERATED_PASSWORD" ]; then
   printf '\033[1;32m│\033[0m  Password: %s   \033[1;33m<-- save it now, not shown again\033[0m\n' "$GENERATED_PASSWORD"
 fi
@@ -365,8 +387,9 @@ Next steps:
   2. Add your first zone, then point your domain's NS records at this
      server (create glue/A records for ns1.<your-domain> -> server IP at
      your registrar).
-  3. Resolver clients: by default only localhost/private networks may use
-     recursive resolution. Adjust allowed CIDRs in Settings if needed —
-     do not open it to the whole internet (open-resolver abuse risk).
+  3. This server is now a PUBLIC DNS server by default: anyone can point
+     their DNS at the IP above (also DoH/DoT). Anti-abuse is built in
+     (per-IP rate limits, ANY refusal, UDP truncation, blocklist). To make
+     it private again, restrict allowed CIDRs in Settings.
   4. Update later with:  sudo bash update.sh   (in the install directory)
 EOF

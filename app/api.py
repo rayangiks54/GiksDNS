@@ -21,7 +21,7 @@ from .validation import (
     validate_username,
 )
 
-VERSION_FALLBACK = "0.1.0"
+VERSION_FALLBACK = "0.2.0"
 SESSION_TTL = 7 * 24 * 3600
 ROLES = ("admin", "operator", "viewer")
 
@@ -196,6 +196,8 @@ def make_handler(app):
                     return self._ddns_update(query)
                 if path == "/dns-query":
                     return self._doh(method, query)
+                if path == "/metrics" and method == "GET":
+                    return self._metrics()
                 if path.startswith("/api/v1/"):
                     return self._api(method, path[len("/api/v1"):], query)
                 raise ApiError(404, "not_found", "not found")
@@ -269,6 +271,16 @@ def make_handler(app):
 
             if path == "/dashboard" and method == "GET":
                 return self._send(200, self._dashboard())
+            if path == "/analytics" and method == "GET":
+                return self._send(200, self._analytics(query.get("hours", 24)))
+            if path == "/system" and method == "GET":
+                return self._send(200, self._system_info())
+            if path == "/upstreams/test" and method == "POST":
+                ups = self._as_list(body.get("upstreams"))
+                for up in ups:
+                    validate_ip(up)
+                return self._send(200, {
+                    "results": app.engine.resolver.test_upstreams(ups)})
             if path == "/queries" and method == "GET":
                 limit = min(int(query.get("limit", 100)), 1000)
                 return self._send(200, {"items": db.query(
@@ -390,8 +402,9 @@ def make_handler(app):
                 "recent_queries": db.query(
                     "SELECT * FROM query_log ORDER BY id DESC LIMIT 20"),
                 "health": {"dns_udp": True, "dns_tcp": True, "panel": True, "db": True},
-                "system": {"uptime_seconds": int(time.time() - app.started_at),
-                           "version": app.version},
+                "system": dict(self._system_info(),
+                               uptime_seconds=int(time.time() - app.started_at)),
+                "analytics": self._analytics(24),
             }
 
         # -- zones & records ----------------------------------------------------
@@ -818,13 +831,37 @@ def make_handler(app):
         # -- resolver settings ------------------------------------------------------
         def _settings_view(self):
             s = app.db.all_settings()
-            return {
+
+            def num(key, default):
+                try:
+                    return float(s.get(key) or default)
+                except ValueError:
+                    return float(default)
+
+            # Unknown/legacy keys are preserved verbatim so a settings
+            # round-trip never wipes them; known keys are typed below.
+            view = dict(s)
+            view.update({
                 "upstreams": s.get("upstreams", ""),
                 "allowed_cidrs": s.get("allowed_cidrs", ""),
+                "public_resolver": app.engine.resolver.public_resolver(),
                 "blocklist_enabled": s.get("blocklist_enabled") == "1",
                 "block_response": s.get("block_response", "nxdomain"),
-                "log_retention": int(s.get("log_retention") or 20000),
-            }
+                "log_retention": int(num("log_retention", 20000)),
+                "doh_public": s.get("doh_public", "1") == "1",
+                "dot_enabled": s.get("dot_enabled", "1") == "1",
+                "rate_limit_qps": num("rate_limit_qps", 50),
+                "rate_limit_burst": num("rate_limit_burst", 100),
+                "cache_size": int(num("cache_size", 5000)),
+                "cache_max_entries": int(num("cache_max_entries",
+                                             num("cache_size", 5000))),
+                "cache_enabled": s.get("cache_enabled", "1") == "1",
+                "cache_min_ttl": int(num("cache_min_ttl", 0)),
+                "cache_max_ttl": int(num("cache_max_ttl", 3600)),
+                "blocklist_urls": s.get("blocklist_urls", ""),
+                "blocklist_refresh_hours": num("blocklist_refresh_hours", 24),
+            })
+            return view
 
         @staticmethod
         def _as_list(value):
@@ -835,23 +872,63 @@ def make_handler(app):
 
         def _settings_update(self, body, user):
             db = app.db
-            if "upstreams" in body:
+            # Only known keys are written; unknown keys already in the DB
+            # are preserved untouched. Null = blank field -> keep/default.
+            if body.get("upstreams") is not None:
                 ups = self._as_list(body["upstreams"])
                 for up in ups:
                     validate_ip(up)
-                db.set_setting("upstreams", ",".join(ups))
-            if "allowed_cidrs" in body:
+                if ups:
+                    db.set_setting("upstreams", ",".join(ups))
+            if body.get("allowed_cidrs") is not None:
                 cidrs = [validate_cidr(c) for c in self._as_list(body["allowed_cidrs"])]
-                db.set_setting("allowed_cidrs", ",".join(cidrs))
-            if "blocklist_enabled" in body:
-                db.set_setting("blocklist_enabled", "1" if body["blocklist_enabled"] else "0")
-            if "block_response" in body:
+                if cidrs:
+                    db.set_setting("allowed_cidrs", ",".join(cidrs))
+            if body.get("public_resolver") is not None:
+                if body["public_resolver"]:
+                    db.set_setting("allowed_cidrs", "0.0.0.0/0,::/0")
+                elif app.engine.resolver.public_resolver():
+                    # Turning public off without a private list supplied:
+                    # fall back to localhost + private networks.
+                    supplied = self._as_list(body.get("allowed_cidrs") or "")
+                    if not supplied or any(c in ("0.0.0.0/0", "::/0")
+                                           for c in supplied):
+                        db.set_setting(
+                            "allowed_cidrs",
+                            "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,"
+                            "192.168.0.0/16,::1/128")
+            for key in ("blocklist_enabled", "doh_public", "dot_enabled",
+                        "cache_enabled"):
+                if body.get(key) is not None:
+                    db.set_setting(key, "1" if body[key] else "0")
+            if body.get("block_response") is not None:
                 if body["block_response"] not in ("nxdomain", "zero"):
                     raise ValidationError("block_response must be nxdomain or zero")
                 db.set_setting("block_response", body["block_response"])
             if body.get("log_retention") is not None:
                 db.set_setting("log_retention",
                                str(max(0, min(int(body["log_retention"]), 1000000))))
+            for key, lo, hi in (("rate_limit_qps", 0, 100000),
+                                ("rate_limit_burst", 1, 1000000),
+                                ("cache_size", 100, 1000000),
+                                ("cache_max_entries", 100, 1000000),
+                                ("cache_min_ttl", 0, 86400),
+                                ("cache_max_ttl", 0, 604800),
+                                ("blocklist_refresh_hours", 0, 8760)):
+                if body.get(key) is not None:
+                    db.set_setting(key, str(max(lo, min(float(body[key]), hi))))
+            # cache_size and cache_max_entries are aliases; keep both in sync.
+            if body.get("cache_max_entries") is not None:
+                db.set_setting("cache_size",
+                               db.get_setting("cache_max_entries"))
+            elif body.get("cache_size") is not None:
+                db.set_setting("cache_max_entries", db.get_setting("cache_size"))
+            if body.get("blocklist_urls") is not None:
+                urls = self._as_list(body["blocklist_urls"])
+                for url in urls:
+                    if not url.startswith(("http://", "https://")):
+                        raise ValidationError("blocklist_urls must be http(s) URLs")
+                db.set_setting("blocklist_urls", ",".join(urls))
             db.audit(user, "settings.update", "", self.client_ip)
             return self._send(200, self._settings_view())
 
@@ -908,12 +985,38 @@ def make_handler(app):
                 cidr = validate_cidr(body.get("cidr"))
                 try:
                     rid = db.execute(
-                        "INSERT INTO resolver_clients(cidr,profile_id) VALUES(?,?)",
-                        (cidr, body.get("profile_id")))
+                        "INSERT INTO resolver_clients(cidr,profile_id,name,enabled,"
+                        "rate_limit_qps,note) VALUES(?,?,?,?,?,?)",
+                        (cidr, body.get("profile_id"),
+                         (body.get("name") or None),
+                         0 if body.get("enabled") is False else 1,
+                         body.get("rate_limit_qps") or None,
+                         body.get("note") or None))
                 except Exception:
                     raise ApiError(409, "exists", "این CIDR وجود دارد")
-                return self._send(201, {"id": rid, "cidr": cidr,
-                                        "profile_id": body.get("profile_id")})
+                return self._send(201, db.query_one(
+                    "SELECT rc.*, p.name AS profile_name FROM resolver_clients rc"
+                    " LEFT JOIN profiles p ON p.id=rc.profile_id WHERE rc.id=?", (rid,)))
+            if len(seg) == 2 and seg[1].isdigit() and method == "PUT":
+                current = db.query_one(
+                    "SELECT * FROM resolver_clients WHERE id=?", (int(seg[1]),))
+                if not current:
+                    raise ApiError(404, "not_found", "client not found")
+                merged = dict(current)
+                merged.update(body)
+                if "cidr" in body:
+                    merged["cidr"] = validate_cidr(body["cidr"])
+                db.execute(
+                    "UPDATE resolver_clients SET cidr=?,profile_id=?,name=?,"
+                    "enabled=?,rate_limit_qps=?,note=? WHERE id=?",
+                    (merged["cidr"], merged.get("profile_id"), merged.get("name"),
+                     0 if merged.get("enabled") in (False, 0) else 1,
+                     merged.get("rate_limit_qps") or None, merged.get("note"),
+                     int(seg[1])))
+                return self._send(200, db.query_one(
+                    "SELECT rc.*, p.name AS profile_name FROM resolver_clients rc"
+                    " LEFT JOIN profiles p ON p.id=rc.profile_id WHERE rc.id=?",
+                    (int(seg[1]),)))
             if len(seg) == 2 and seg[1].isdigit() and method == "DELETE":
                 db.execute("DELETE FROM resolver_clients WHERE id=?", (int(seg[1]),))
                 return self._send(200, {"ok": True})
@@ -922,8 +1025,18 @@ def make_handler(app):
         def _blocklist(self, method, seg, body, user):
             db = app.db
             if len(seg) == 1 and method == "GET":
-                return self._send(200, {"items": db.query(
-                    "SELECT * FROM blocklist_custom ORDER BY domain")})
+                payload = {"items": db.query(
+                    "SELECT * FROM blocklist_custom ORDER BY domain")}
+                payload.update(app.engine.resolver.blocklist_info())
+                return self._send(200, payload)
+            if len(seg) == 2 and seg[1] == "refresh" and method == "POST":
+                require_role(user, "admin")
+                result = app.engine.resolver.refresh_blocklist()
+                result["remote_count"] = result["count"]
+                db.audit(user, "blocklist.refresh",
+                         f"count={result['count']} errors={len(result['errors'])}",
+                         self.client_ip)
+                return self._send(200, result)
             require_role(user, "admin", "operator")
             if len(seg) == 1 and method == "POST":
                 domain = validate_domain(body.get("domain"))
@@ -936,11 +1049,155 @@ def make_handler(app):
                         (domain, list_type))
                 except Exception:
                     raise ApiError(409, "exists", "در لیست وجود دارد")
+                app.engine.resolver.invalidate_custom()
                 return self._send(201, {"id": bid, "domain": domain, "list_type": list_type})
             if len(seg) == 2 and seg[1].isdigit() and method == "DELETE":
                 db.execute("DELETE FROM blocklist_custom WHERE id=?", (int(seg[1]),))
+                app.engine.resolver.invalidate_custom()
                 return self._send(200, {"ok": True})
             raise ApiError(404, "not_found", "endpoint not found")
+
+
+        # -- analytics / system / metrics -------------------------------------
+        def _analytics(self, hours=24):
+            db = app.db
+            try:
+                hours = max(1, min(int(hours), 24 * 30))
+            except (TypeError, ValueError):
+                hours = 24
+            since = time.time() - hours * 3600
+            row = db.query_one(
+                "SELECT COUNT(*) queries, COALESCE(SUM(blocked),0) blocked,"
+                " COALESCE(SUM(cache_hit),0) cache_hits,"
+                " COUNT(DISTINCT client_ip) unique_clients,"
+                " COALESCE(AVG(latency_ms),0) avg_latency"
+                " FROM query_log WHERE ts>?", (since,))
+
+            def grouped(column):
+                return [{"name": r["name"] or "unknown", "count": r["c"]}
+                        for r in db.query(
+                            f"SELECT {column} AS name, COUNT(*) c FROM query_log"
+                            " WHERE ts>? GROUP BY name ORDER BY c DESC LIMIT 20",
+                            (since,))]
+
+            latencies = sorted(r["latency_ms"] for r in db.query(
+                "SELECT latency_ms FROM query_log WHERE ts>? AND latency_ms IS NOT NULL",
+                (since,)))
+            p95 = (latencies[min(len(latencies) - 1,
+                                 int(0.95 * len(latencies)))]
+                   if latencies else 0)
+            hour_rows = {int(r["bucket"]): r for r in db.query(
+                "SELECT CAST(ts/3600 AS INTEGER)*3600 AS bucket, COUNT(*) c,"
+                " COALESCE(SUM(blocked),0) b FROM query_log WHERE ts>?"
+                " GROUP BY bucket", (since,))}
+            first_bucket = int(since // 3600) * 3600
+            hourly = []
+            for i in range(hours + 1):
+                bucket = first_bucket + i * 3600
+                entry = hour_rows.get(bucket)
+                hourly.append({"ts": bucket,
+                               "count": entry["c"] if entry else 0,
+                               "blocked": entry["b"] if entry else 0})
+            return {
+                "hours": hours,
+                "totals": {
+                    "queries": row["queries"], "blocked": row["blocked"],
+                    "cache_hits": row["cache_hits"],
+                    "unique_clients": row["unique_clients"],
+                    "avg_latency_ms": round(row["avg_latency"], 2),
+                },
+                "by_protocol": grouped("COALESCE(protocol,'udp')"),
+                "by_result": grouped("result"),
+                "by_qtype": grouped("qtype"),
+                "top_domains": db.query(
+                    "SELECT qname, COUNT(*) count FROM query_log WHERE ts>?"
+                    " GROUP BY qname ORDER BY count DESC LIMIT 10", (since,)),
+                "top_clients": db.query(
+                    "SELECT client_ip, COUNT(*) count FROM query_log WHERE ts>?"
+                    " GROUP BY client_ip ORDER BY count DESC LIMIT 10", (since,)),
+                "hourly": hourly,
+                "latency": {"avg": round(row["avg_latency"], 2),
+                            "p95": round(p95, 2)},
+            }
+
+        def _system_info(self):
+            db = app.db
+            resolver = app.engine.resolver
+            panel_domain = (os.environ.get("GIKSDNS_PANEL_DOMAIN")
+                            or os.environ.get("PANEL_DOMAIN") or "")
+            public_ip = (os.environ.get("GIKSDNS_PUBLIC_IP")
+                         or db.get_setting("public_ip", "") or None)
+            cache = resolver.cache
+            return {
+                "version": app.version,
+                "uptime_s": int(time.time() - app.started_at),
+                "public_ip": public_ip,
+                "panel_domain": panel_domain or None,
+                "doh_url": (f"https://{panel_domain}/dns-query"
+                            if panel_domain else None),
+                "dot_host": panel_domain or None,
+                "dns_port": int(os.environ.get("GIKSDNS_DNS_PORT", "53")),
+                "dot_enabled": db.get_setting("dot_enabled", "1") == "1",
+                "doh_public": db.get_setting("doh_public", "1") == "1",
+                "public_resolver": resolver.public_resolver(),
+                "cache": {"size": cache.size, "hits": cache.hits,
+                          "misses": cache.misses,
+                          "hit_rate": cache.hit_rate()},
+                "upstreams": resolver.upstream_stats(
+                    (db.get_setting("upstreams", "") or "").split(",")),
+                "rate_limited": resolver.rate_limited,
+                "blocklist": resolver.blocklist_info(),
+            }
+
+        def _metrics(self):
+            self._authenticate(csrf_required=False)
+            db = app.db
+            resolver = app.engine.resolver
+            totals = db.query_one(
+                "SELECT COUNT(*) q, COALESCE(SUM(blocked),0) b FROM query_log")
+            info = resolver.blocklist_info()
+            lines = [
+                "# HELP giksdns_queries_total DNS queries logged",
+                "# TYPE giksdns_queries_total counter",
+                f"giksdns_queries_total {totals['q']}",
+                "# HELP giksdns_blocked_total Blocked queries",
+                "# TYPE giksdns_blocked_total counter",
+                f"giksdns_blocked_total {totals['b']}",
+                "# HELP giksdns_cache_hits_total Resolver cache hits",
+                "# TYPE giksdns_cache_hits_total counter",
+                f"giksdns_cache_hits_total {resolver.cache.hits}",
+                "# HELP giksdns_cache_misses_total Resolver cache misses",
+                "# TYPE giksdns_cache_misses_total counter",
+                f"giksdns_cache_misses_total {resolver.cache.misses}",
+                "# HELP giksdns_cache_entries Resolver cache entries",
+                "# TYPE giksdns_cache_entries gauge",
+                f"giksdns_cache_entries {resolver.cache.size}",
+                "# HELP giksdns_rate_limited_total Rate-limited queries",
+                "# TYPE giksdns_rate_limited_total counter",
+                f"giksdns_rate_limited_total {resolver.rate_limited}",
+                "# HELP giksdns_blocklist_remote_domains Remote blocklist size",
+                "# TYPE giksdns_blocklist_remote_domains gauge",
+                f"giksdns_blocklist_remote_domains {info['remote_count']}",
+                "# HELP giksdns_uptime_seconds Panel uptime",
+                "# TYPE giksdns_uptime_seconds gauge",
+                f"giksdns_uptime_seconds {int(time.time() - app.started_at)}",
+                "# HELP giksdns_upstream_latency_ms Upstream EWMA latency",
+                "# TYPE giksdns_upstream_latency_ms gauge",
+            ]
+            for up in resolver.upstream_stats(
+                    (db.get_setting("upstreams", "") or "").split(",")):
+                if up["latency_ms"] is not None:
+                    lines.append(
+                        f'giksdns_upstream_latency_ms{{upstream="{up["ip"]}"}}'
+                        f' {up["latency_ms"]}')
+                lines.append(
+                    f'giksdns_upstream_queries_total{{upstream="{up["ip"]}"}}'
+                    f' {up["queries"]}')
+                lines.append(
+                    f'giksdns_upstream_errors_total{{upstream="{up["ip"]}"}}'
+                    f' {up["errors"]}')
+            return self._send(200, "\n".join(lines) + "\n",
+                              "text/plain; version=0.0.4; charset=utf-8")
 
         # -- tools / DoH --------------------------------------------------------------
         def _lookup(self, body):
@@ -965,20 +1222,25 @@ def make_handler(app):
                 "answers": answers, "latency_ms": latency})
 
         def _doh(self, method, query):
-            # Auth required: an open DoH endpoint would be an open resolver.
-            self._authenticate(csrf_required=False)
+            # Public by default since v0.2.0 (rate-limited in the engine);
+            # set doh_public=0 to require authentication again.
+            if app.db.get_setting("doh_public", "1") != "1":
+                self._authenticate(csrf_required=False)
             if method == "POST":
                 length = int(self.headers.get("Content-Length") or 0)
                 packet = self.rfile.read(length)
             elif query.get("dns"):
-                packet = base64.urlsafe_b64decode(query["dns"] + "==")
+                try:
+                    packet = base64.urlsafe_b64decode(query["dns"] + "==")
+                except Exception:
+                    raise ApiError(400, "doh", "invalid base64url dns parameter")
             elif query.get("name"):
                 packet = dns_wire.build_query_packet(
                     query["name"], (query.get("type") or "A").upper(),
                     txid=secrets.randbelow(65536))
             else:
                 raise ApiError(400, "doh", "provide ?name=&type= or ?dns= or POST wireformat")
-            response = app.engine.handle(packet, self.client_ip)
+            response = app.engine.handle(packet, self.client_ip, "doh")
             if response is None:
                 raise ApiError(400, "doh", "malformed DNS packet")
             accept = self.headers.get("Accept", "")

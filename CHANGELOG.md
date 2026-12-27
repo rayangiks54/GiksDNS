@@ -4,6 +4,43 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-27
+
+### Added
+- The installed server is now a **public DNS server by default**
+  (`allowed_cidrs=0.0.0.0/0,::/0`); existing installs on the old
+  private-only default are migrated once (customised CIDRs respected,
+  later changes never overridden).
+- Anti-abuse for the public resolver: per-client-IP token-bucket rate
+  limiting (`rate_limit_qps`/`rate_limit_burst`, per-client override),
+  ANY query refusal, UDP response truncation with TC bit (EDNS-aware,
+  1232 default cap), concurrency caps, disabled-client refusal.
+- Resolver upgrades: negative caching (NXDOMAIN/NODATA, 60s),
+  serve-stale on upstream failure (up to 1h), configurable cache size,
+  upstream latency EWMA scoring with fastest-upstream racing, upstream
+  stats; AD/CD bits preserved from upstream.
+- DNS-over-TLS on port 853 reusing the panel domain's Let's Encrypt
+  certificate from the Caddy volume (background retry until issued,
+  reload on renewal). Compose publishes 853 and mounts caddy-data
+  read-only into the app; installer checks/opens 853 and records
+  `GIKSDNS_PUBLIC_IP`.
+- Public DoH by default (`doh_public=1`, rate-limited, logged as
+  protocol=doh); set to 0 to require authentication again.
+- Remote blocklist: `blocklist_urls` (StevenBlack hosts by default),
+  `blocklist_refresh_hours`, background auto-refresh, hosts/plain-list
+  parser, `POST /api/v1/blocklist/refresh`; in-memory matching.
+- Query log protocol column (udp/tcp/doh/dot); resolver clients gain
+  name/enabled/rate_limit_qps/note (API + migration).
+- New API: `GET /api/v1/analytics`, `GET /api/v1/system`,
+  `POST /api/v1/upstreams/test`, Prometheus `GET /metrics` (auth);
+  dashboard response extended with system + analytics.
+- Installer summary now shows the DNS server IP for others, the DoH URL
+  and the DoT host.
+
+### Not included (roadmap)
+- DNSSEC signing and clustering/multi-server sync are still planned,
+  not in 0.2.0.
+
 ## [0.1.4] - 2026-12-27
 
 ### Fixed

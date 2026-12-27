@@ -15,7 +15,7 @@ import threading
 from . import auth
 from .api import App, serve
 from .db import Database
-from .dns_server import DNSEngine, DNSServer
+from .dns_server import DNSEngine, DNSServer, DoTServer
 from .health import HealthMonitor
 
 
@@ -64,6 +64,17 @@ def main():
     dns_server = DNSServer(app.engine, dns_host, dns_port).start()
     print(f"[GiksDNS] DNS listening on {dns_host}:{dns_server.port} (udp+tcp)")
 
+    # DNS-over-TLS on 853, using the panel domain's Caddy certificate.
+    # Starts in the background and retries until the cert exists.
+    dot_port = int(os.environ.get("GIKSDNS_DOT_PORT", "853"))
+    dot_server = DoTServer(
+        app.engine, dns_host, dot_port,
+        panel_domain=os.environ.get("GIKSDNS_PANEL_DOMAIN")
+        or os.environ.get("PANEL_DOMAIN")).start()
+
+    # Remote blocklist auto-refresh (background, never fatal).
+    app.engine.resolver.start_blocklist_refresher()
+
     monitor = HealthMonitor(app.db)
     monitor.start()
 
@@ -75,6 +86,7 @@ def main():
         pass
     finally:
         monitor.stop()
+        dot_server.stop()
         dns_server.stop()
         http_server.shutdown()
 
