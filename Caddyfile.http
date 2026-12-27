@@ -1,0 +1,18 @@
+# GiksDNS panel — HTTP-only fallback (no panel domain configured).
+#
+# WARNING: the panel is served over plain HTTP. Login credentials, session
+# cookies and API keys travel unencrypted. Use this only for first setup or
+# on a trusted network, then set a panel domain (PANEL_DOMAIN in .env) and
+# switch CADDYFILE back to ./Caddyfile to get automatic HTTPS.
+:80 {
+	encode gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy app:8080
+}

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# GiksDNS updater: pull latest code, rebuild, restart.
+# Data (zones, users, settings) lives in the giksdns-data volume and the
+# .env file is left untouched, so updates preserve everything.
+#
+#   sudo bash update.sh            # from the install dir, or anywhere
+#   GIKSDNS_INSTALL_DIR=/path sudo -E bash update.sh
+set -euo pipefail
+
+INSTALL_DIR="${GIKSDNS_INSTALL_DIR:-/opt/giksdns}"
+# Prefer the current directory if it is a checkout.
+if [ -f "./docker-compose.yml" ] && [ -d "./app" ]; then
+  INSTALL_DIR="$(pwd)"
+fi
+[ -f "$INSTALL_DIR/docker-compose.yml" ] || {
+  echo "ERROR: no GiksDNS install found in $INSTALL_DIR" >&2; exit 1; }
+cd "$INSTALL_DIR"
+
+if [ -d .git ]; then
+  echo "==> Pulling latest code ..."
+  git pull --ff-only
+else
+  echo "==> Not a git checkout; rebuilding from current files."
+fi
+
+echo "==> Rebuilding and restarting ..."
+docker compose up -d --build
+
+echo "==> Waiting for health ..."
+for _ in $(seq 1 30); do
+  if docker compose exec -T app python -c \
+      "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=3)" \
+      >/dev/null 2>&1; then
+    echo "==> GiksDNS is healthy. Version: $(cat VERSION 2>/dev/null || echo unknown)"
+    # Clean up dangling images from previous builds (best effort).
+    docker image prune -f >/dev/null 2>&1 || true
+    exit 0
+  fi
+  sleep 2
+done
+echo "WARNING: panel did not report healthy yet. Check: docker compose logs -f" >&2
+exit 1

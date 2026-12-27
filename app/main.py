@@ -1,0 +1,83 @@
+"""GiksDNS entry point.
+
+Environment:
+  GIKSDNS_DB             SQLite path (default ./giksdns.db)
+  GIKSDNS_HTTP_HOST/PORT panel bind (default 0.0.0.0:8080)
+  GIKSDNS_DNS_HOST/PORT  DNS bind (default 0.0.0.0:53)
+  GIKSDNS_ADMIN_USERNAME / GIKSDNS_ADMIN_PASSWORD  first-run admin
+  GIKSDNS_SECRET         session/CSRF secret (generated+persisted if unset)
+  GIKSDNS_STATIC_DIR     frontend dir (default ./static)
+"""
+import os
+import secrets
+import threading
+
+from . import auth
+from .api import App, serve
+from .db import Database
+from .dns_server import DNSEngine, DNSServer
+from .health import HealthMonitor
+
+
+def build_app(db_path=None, static_dir=None):
+    db = Database(db_path or os.environ.get("GIKSDNS_DB", "giksdns.db"))
+    secret = os.environ.get("GIKSDNS_SECRET") or db.get_setting("server_secret")
+    if not secret:
+        secret = secrets.token_urlsafe(48)
+        db.set_setting("server_secret", secret)
+    engine = DNSEngine(db)
+    if static_dir is None:
+        candidates = [
+            os.environ.get("GIKSDNS_STATIC_DIR", ""),
+            "static",
+            os.path.join(os.path.dirname(__file__), "..", "static"),
+        ]
+        static_dir = next((c for c in candidates if c and os.path.isdir(c)), "static")
+    return App(db, engine, secret, static_dir)
+
+
+def ensure_admin(db):
+    if db.query_one("SELECT id FROM users LIMIT 1"):
+        return
+    username = os.environ.get("GIKSDNS_ADMIN_USERNAME", "admin")
+    password = os.environ.get("GIKSDNS_ADMIN_PASSWORD")
+    if not password:
+        password = secrets.token_urlsafe(12)
+        print(f"[GiksDNS] No admin password set. Generated admin password: {password}")
+        print("[GiksDNS] Log in and change it, or set GIKSDNS_ADMIN_PASSWORD.")
+    import time
+    db.execute(
+        "INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)",
+        (username, auth.hash_password(password), "admin", time.time()))
+    print(f"[GiksDNS] Created admin user '{username}'")
+
+
+def main():
+    app = build_app()
+    ensure_admin(app.db)
+
+    dns_host = os.environ.get("GIKSDNS_DNS_HOST", "0.0.0.0")
+    dns_port = int(os.environ.get("GIKSDNS_DNS_PORT", "53"))
+    http_host = os.environ.get("GIKSDNS_HTTP_HOST", "0.0.0.0")
+    http_port = int(os.environ.get("GIKSDNS_HTTP_PORT", "8080"))
+
+    dns_server = DNSServer(app.engine, dns_host, dns_port).start()
+    print(f"[GiksDNS] DNS listening on {dns_host}:{dns_server.port} (udp+tcp)")
+
+    monitor = HealthMonitor(app.db)
+    monitor.start()
+
+    http_server = serve(app, http_host, http_port)
+    print(f"[GiksDNS] Panel listening on http://{http_host}:{http_port}")
+    try:
+        http_server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        monitor.stop()
+        dns_server.stop()
+        http_server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

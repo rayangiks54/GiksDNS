@@ -1,0 +1,194 @@
+# GiksDNS API Reference
+
+Base URL: `https://<panel-domain>` (or `http://<server-ip>` in no-domain
+mode). All management endpoints live under `/api/v1` and speak JSON
+(`Content-Type: application/json`), except zone export, backup export and
+the DoH/DDNS endpoints noted below.
+
+## Authentication
+
+Two ways to authenticate:
+
+1. **Session cookie** — `POST /api/v1/auth/login` sets an `HttpOnly`
+   session cookie. State-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`)
+   made with the cookie must also send the CSRF token returned by login /
+   `GET /api/v1/auth/me` in the `X-CSRF-Token` header.
+2. **API key** — send `X-API-Key: <key>` on any request. API keys are
+   created in the panel (`/api/v1/api-keys`); the full key is shown only
+   once at creation. API-key requests do not need a CSRF token.
+
+If the user has TOTP two-factor authentication enabled, login requires the
+`totp` field with a current 6-digit code.
+
+### Roles
+
+| Role | Permissions |
+|---|---|
+| `admin` | Everything, including users, settings, backup restore |
+| `operator` | Manage zones/records, game servers, DDNS, blocklist, profiles |
+| `viewer` | Read-only access to panel data |
+
+Requests that exceed the caller's role return `403`.
+
+## Error format
+
+Errors are JSON with a machine-readable `error` code and a human-readable
+`message`:
+
+```json
+{ "error": "not_found", "message": "Zone not found" }
+```
+
+Common status codes: `400` validation error, `401` not authenticated /
+bad credentials, `403` insufficient role or bad CSRF token, `404` not
+found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
+`500` internal error.
+
+## Health
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.1.0"}` — used by Docker healthcheck |
+
+## Auth
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/v1/auth/login` | Body `{"username","password","totp"?}` → session cookie + `{"user":{…},"csrf_token":"…"}` |
+| POST | `/api/v1/auth/logout` | Ends the session |
+| GET | `/api/v1/auth/me` | Current user, role, TOTP status, CSRF token |
+| POST | `/api/v1/auth/totp/setup` | Start TOTP enrollment → `{"secret","otpauth_url"}` (scan with an authenticator app) |
+| POST | `/api/v1/auth/totp/enable` | Body `{"code"}` — confirm and enable 2FA |
+| POST | `/api/v1/auth/totp/disable` | Body `{"password"}` (and `code` if required) — disable 2FA |
+
+## Dashboard
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/dashboard` | Totals (zones, records, game servers, DDNS hosts), query counts (24h), top queried/blocked domains, resolver cache stats, server status |
+
+## Zones & records
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/zones` | List zones |
+| POST | `/api/v1/zones` | Create zone `{"name":"example.com", …}` (SOA/NS defaults applied) |
+| GET | `/api/v1/zones/{id}` | Zone details incl. SOA |
+| PUT/PATCH | `/api/v1/zones/{id}` | Update zone settings (SOA fields, enabled, …) |
+| DELETE | `/api/v1/zones/{id}` | Delete zone and its records |
+| GET | `/api/v1/zones/{id}/records` | List records (optional `?type=A&search=www`) |
+| POST | `/api/v1/zones/{id}/records` | Create record `{"name","type","value","ttl","priority"?}` — types: A, AAAA, CNAME, MX, TXT, NS, SRV, CAA, PTR |
+| PUT/PATCH | `/api/v1/zones/{id}/records/{record_id}` | Update record |
+| DELETE | `/api/v1/zones/{id}/records/{record_id}` | Delete record |
+| POST | `/api/v1/zones/{id}/import` | Import BIND-style zone file text (`{"content":"…"}` or raw text body) |
+| GET | `/api/v1/zones/{id}/export` | Download BIND-style zone file (`text/plain`) |
+| GET | `/api/v1/templates` | List record templates |
+| POST | `/api/v1/zones/{id}/apply-template` | Apply a template `{"template":"…"}` to the zone |
+
+Record notes: `name` is relative to the zone (`@` = apex). `priority`
+applies to MX/SRV. Values are validated per type (e.g. A must be an IPv4
+address, CNAME cannot coexist with other types at the same name).
+
+## Game servers
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/game-servers` | List game servers with health status and active backend |
+| POST | `/api/v1/game-servers` | Create `{"name","hostname","zone_id"?,"backends":["1.2.3.4",…],"check_type","check_port","check_interval"}` |
+| GET | `/api/v1/game-servers/{id}` | Details incl. recent check results |
+| PUT/PATCH | `/api/v1/game-servers/{id}` | Update (backends, check settings, enabled) |
+| DELETE | `/api/v1/game-servers/{id}` | Delete |
+| POST | `/api/v1/game-servers/{id}/check` | Run a health check now; failover switches the DNS answer to the first healthy backend |
+
+## Resolver: settings, profiles, clients, blocklist
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/settings` | Server settings (resolver enabled, allowed CIDRs, upstream resolvers, cache TTL bounds, …) |
+| PUT/PATCH | `/api/v1/settings` | Update settings (admin). Default allowed CIDRs are localhost + private networks — widening to `0.0.0.0/0` creates an open resolver; don't. |
+| GET/POST | `/api/v1/profiles` | Resolver profiles (e.g. default / family / gaming): blocklist on/off, upstream choice, cache behaviour |
+| GET/PUT/DELETE | `/api/v1/profiles/{id}` | Profile details / update / delete |
+| GET/POST | `/api/v1/resolver-clients` | Map client IPs/CIDRs to a profile |
+| PUT/DELETE | `/api/v1/resolver-clients/{id}` | Update / delete client mapping |
+| GET | `/api/v1/blocklist` | List blocked domains (paginated, `?search=`) |
+| POST | `/api/v1/blocklist` | Add domain `{"domain":"ads.example.com"}` |
+| DELETE | `/api/v1/blocklist/{id}` | Remove entry |
+| POST | `/api/v1/blocklist/import` | Bulk import, one domain per line / hosts-file format |
+
+## DDNS
+
+| Method | Path | Description |
+|---|---|---|
+| GET/POST | `/api/v1/ddns-hosts` | List / create DDNS hosts (response includes the host token, shown once) |
+| PUT/DELETE | `/api/v1/ddns-hosts/{id}` | Update / delete host |
+| POST | `/api/v1/ddns-hosts/{id}/regenerate-token` | Issue a new token |
+| GET | `/ddns/update?host=<hostname>&token=<token>&ip=<ipv4>` | Public update endpoint (token-authenticated). `ip` may be omitted to use the caller's IP. Returns plain text (`good <ip>` / `nochg <ip>` / error). |
+
+Example (router/cron):
+
+```bash
+curl "https://panel.example.com/ddns/update?host=home.example.com&token=YOUR_TOKEN"
+```
+
+## Users & API keys (admin)
+
+| Method | Path | Description |
+|---|---|---|
+| GET/POST | `/api/v1/users` | List / create users `{"username","password","role"}` |
+| PUT/DELETE | `/api/v1/users/{id}` | Update role/password / delete user |
+| GET/POST | `/api/v1/api-keys` | List keys (metadata only) / create key — full key returned once |
+| DELETE | `/api/v1/api-keys/{id}` | Revoke key |
+
+## Logs & tools
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/queries` | Recent DNS queries (`?limit=&search=&blocked=1`) |
+| GET | `/api/v1/audit` | Audit log of panel/API actions (admin) |
+| POST | `/api/v1/tools/lookup` | DNS lookup `{"name":"example.com","type":"A","server"?:"8.8.8.8"}` → answers with TTLs |
+
+## Backup
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/backup/export` | Download full backup JSON (zones, records, users*, settings, profiles, blocklist, DDNS, game servers) |
+| POST | `/api/v1/backup/restore` | Restore from backup JSON (admin; replaces current data — take a fresh export first) |
+
+\* Password hashes/TOTP secrets are handled according to the backup format;
+treat backup files as secrets.
+
+## DNS-over-HTTPS (DoH)
+
+`GET`/`POST /dns-query` — **authentication required** (session cookie or
+`X-API-Key`), so the resolver is never exposed anonymously.
+
+- **Wire format (RFC 8484):** `POST /dns-query` with
+  `Content-Type: application/dns-message` and a raw DNS message body, or
+  `GET /dns-query?dns=<base64url>`. Response is
+  `application/dns-message`.
+- **JSON:** `GET /dns-query?name=example.com&type=A` with
+  `Accept: application/dns-json` returns Google-style JSON
+  (`Status`, `Question`, `Answer[]` with `name/type/TTL/data`).
+
+## Examples
+
+```bash
+# Login (cookie jar) and fetch CSRF token
+curl -c cookies.txt -X POST https://panel.example.com/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"…"}'
+
+# Create a zone with an API key
+curl -X POST https://panel.example.com/api/v1/zones \
+  -H 'X-API-Key: YOUR_KEY' -H 'Content-Type: application/json' \
+  -d '{"name":"example.com"}'
+
+# Add an A record
+curl -X POST https://panel.example.com/api/v1/zones/1/records \
+  -H 'X-API-Key: YOUR_KEY' -H 'Content-Type: application/json' \
+  -d '{"name":"www","type":"A","value":"203.0.113.10","ttl":300}'
+
+# DoH JSON query
+curl -H 'X-API-Key: YOUR_KEY' -H 'Accept: application/dns-json' \
+  'https://panel.example.com/dns-query?name=example.com&type=A'
+```

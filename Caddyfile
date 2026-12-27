@@ -1,0 +1,25 @@
+# GiksDNS panel — HTTPS mode (a panel domain is configured).
+#
+# Caddy automatically obtains and renews a Let's Encrypt certificate for
+# {$PANEL_DOMAIN} (ACME HTTP-01/TLS-ALPN challenge on ports 80/443), so the
+# domain's A/AAAA record must point at this server and 80/443 must be open.
+# Certificates are stored in the caddy-data volume and renewed automatically.
+# {$PANEL_DOMAIN} and {$ACME_EMAIL} come from .env (see .env.example).
+{$PANEL_DOMAIN} {
+	tls {$ACME_EMAIL}
+
+	encode gzip
+
+	header {
+		# Security headers for the panel.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		# Hide the server banner.
+		-Server
+	}
+
+	reverse_proxy app:8080
+}

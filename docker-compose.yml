@@ -1,0 +1,56 @@
+# GiksDNS — app (panel + DNS) behind Caddy (automatic HTTPS).
+#
+# The panel port (8080) is NOT published to the host; only Caddy can reach
+# it, over the internal Compose network. DNS (53/udp + 53/tcp) is published
+# directly. Copy .env.example to .env and fill it in, or just run install.sh.
+services:
+  app:
+    build: .
+    container_name: giksdns-app
+    restart: unless-stopped
+    ports:
+      - "53:53/udp"
+      - "53:53/tcp"
+    expose:
+      - "8080"
+    env_file:
+      - .env
+    environment:
+      GIKSDNS_DB: /data/giksdns.db
+      GIKSDNS_HTTP_HOST: 0.0.0.0
+      GIKSDNS_HTTP_PORT: "8080"
+      GIKSDNS_DNS_HOST: 0.0.0.0
+      GIKSDNS_DNS_PORT: "53"
+      GIKSDNS_ADMIN_USERNAME: ${GIKSDNS_ADMIN_USERNAME:-admin}
+      GIKSDNS_ADMIN_PASSWORD: ${GIKSDNS_ADMIN_PASSWORD:-}
+      GIKSDNS_SECRET: ${GIKSDNS_SECRET:-}
+      GIKSDNS_PANEL_DOMAIN: ${GIKSDNS_PANEL_DOMAIN:-}
+    volumes:
+      - giksdns-data:/data
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: giksdns-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    env_file:
+      - .env
+    environment:
+      # Used by the Caddyfile placeholders {$PANEL_DOMAIN} / {$ACME_EMAIL}.
+      PANEL_DOMAIN: ${PANEL_DOMAIN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      # Installer sets CADDYFILE=./Caddyfile.http when no domain is given.
+      - ${CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  giksdns-data:
+  caddy-data:
+  caddy-config:

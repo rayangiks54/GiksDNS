@@ -1,0 +1,232 @@
+"""SQLite storage layer. One connection per thread via thread-local."""
+import json
+import os
+import sqlite3
+import threading
+import time
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'viewer',
+    totp_secret TEXT,
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at REAL NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS api_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    key_hash TEXT NOT NULL,
+    prefix TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    last_used_at REAL
+);
+CREATE TABLE IF NOT EXISTS zones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zone_id INTEGER NOT NULL REFERENCES zones(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    content TEXT NOT NULL,
+    ttl INTEGER NOT NULL DEFAULT 3600,
+    priority INTEGER,
+    port INTEGER,
+    weight INTEGER,
+    created_at REAL NOT NULL,
+    UNIQUE(zone_id, name, type, content)
+);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL, user_id INTEGER, username TEXT,
+    action TEXT NOT NULL, details TEXT, ip TEXT
+);
+CREATE TABLE IF NOT EXISTS query_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL, client_ip TEXT, qname TEXT, qtype TEXT,
+    result TEXT, latency_ms REAL, blocked INTEGER NOT NULL DEFAULT 0,
+    cache_hit INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_query_ts ON query_log(ts);
+CREATE TABLE IF NOT EXISTS game_servers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL, game_type TEXT NOT NULL DEFAULT 'generic',
+    zone_id INTEGER REFERENCES zones(id) ON DELETE SET NULL,
+    hostname TEXT, ip TEXT NOT NULL, port INTEGER NOT NULL,
+    backup_ip TEXT, auto_revert INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'unknown', latency_ms REAL,
+    last_check REAL, fail_count INTEGER NOT NULL DEFAULT 0,
+    current_ip TEXT, created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS health_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL REFERENCES game_servers(id) ON DELETE CASCADE,
+    ts REAL NOT NULL, status TEXT NOT NULL, latency_ms REAL
+);
+CREATE TABLE IF NOT EXISTS ddns_hosts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zone_id INTEGER NOT NULL REFERENCES zones(id) ON DELETE CASCADE,
+    hostname TEXT NOT NULL, token_hash TEXT NOT NULL,
+    current_ip TEXT, created_at REAL NOT NULL, updated_at REAL,
+    UNIQUE(zone_id, hostname)
+);
+CREATE TABLE IF NOT EXISTS profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL, upstreams TEXT NOT NULL,
+    block_ads INTEGER NOT NULL DEFAULT 0,
+    block_malware INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS resolver_clients (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cidr TEXT UNIQUE NOT NULL,
+    profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL
+);
+CREATE TABLE IF NOT EXISTS blocklist_custom (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    domain TEXT NOT NULL, list_type TEXT NOT NULL DEFAULT 'deny',
+    UNIQUE(domain, list_type)
+);
+"""
+
+DEFAULT_SETTINGS = {
+    "upstreams": "1.1.1.1,8.8.8.8",
+    # Private networks + localhost only: NOT an open resolver by default.
+    "allowed_cidrs": "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128",
+    "blocklist_enabled": "1",
+    "block_response": "nxdomain",  # or "zero"
+    "log_retention": "20000",
+}
+
+DEFAULT_PROFILES = [
+    ("Gaming", "1.1.1.1,1.0.0.1", 0, 1),
+    ("Family", "1.1.1.1,8.8.8.8", 1, 1),
+    ("General", "1.1.1.1,8.8.8.8", 0, 1),
+]
+
+
+class Database:
+    def __init__(self, path):
+        self.path = path
+        self._local = threading.local()
+        if path != ":memory:":
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        self.init_schema()
+
+    def conn(self):
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self.path, timeout=10)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA journal_mode=WAL")
+            self._local.conn = conn
+        return conn
+
+    def init_schema(self):
+        conn = self.conn()
+        conn.executescript(SCHEMA)
+        for key, value in DEFAULT_SETTINGS.items():
+            conn.execute(
+                "INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key, value))
+        for name, upstreams, ads, malware in DEFAULT_PROFILES:
+            conn.execute(
+                "INSERT OR IGNORE INTO profiles(name,upstreams,block_ads,block_malware)"
+                " VALUES(?,?,?,?)", (name, upstreams, ads, malware))
+        conn.commit()
+
+    # -- generic helpers -----------------------------------------------------
+    def query(self, sql, params=()):
+        return [dict(r) for r in self.conn().execute(sql, params).fetchall()]
+
+    def query_one(self, sql, params=()):
+        row = self.conn().execute(sql, params).fetchone()
+        return dict(row) if row else None
+
+    def execute(self, sql, params=()):
+        conn = self.conn()
+        cur = conn.execute(sql, params)
+        conn.commit()
+        return cur.lastrowid
+
+    # -- settings ------------------------------------------------------------
+    def get_setting(self, key, default=None):
+        row = self.query_one("SELECT value FROM settings WHERE key=?", (key,))
+        return row["value"] if row else default
+
+    def set_setting(self, key, value):
+        self.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?)"
+            " ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, str(value)))
+
+    def all_settings(self):
+        return {r["key"]: r["value"] for r in self.query("SELECT key,value FROM settings")}
+
+    # -- audit / query log ---------------------------------------------------
+    def audit(self, user, action, details="", ip=""):
+        self.execute(
+            "INSERT INTO audit_log(ts,user_id,username,action,details,ip) VALUES(?,?,?,?,?,?)",
+            (time.time(), user["id"] if user else None,
+             user["username"] if user else "system", action, details, ip))
+
+    def log_query(self, client_ip, qname, qtype, result, latency_ms, blocked=0, cache_hit=0):
+        try:
+            self.execute(
+                "INSERT INTO query_log(ts,client_ip,qname,qtype,result,latency_ms,blocked,cache_hit)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                (time.time(), client_ip, qname, qtype, result, latency_ms, blocked, cache_hit))
+            retention = int(self.get_setting("log_retention", "20000") or 20000)
+            # Cheap periodic trim.
+            if retention > 0 and int(time.time()) % 60 == 0:
+                self.execute(
+                    "DELETE FROM query_log WHERE id NOT IN"
+                    " (SELECT id FROM query_log ORDER BY id DESC LIMIT ?)", (retention,))
+        except Exception:
+            pass  # logging must never break DNS answers
+
+    # -- backup --------------------------------------------------------------
+    BACKUP_TABLES = [
+        "users", "zones", "records", "settings", "game_servers", "ddns_hosts",
+        "profiles", "resolver_clients", "blocklist_custom", "api_keys",
+    ]
+
+    def export_backup(self):
+        data = {"format": "giksdns-backup", "version": 1, "exported_at": time.time()}
+        for table in self.BACKUP_TABLES:
+            data[table] = self.query(f"SELECT * FROM {table}")
+        return data
+
+    def import_backup(self, data):
+        if not isinstance(data, dict) or data.get("format") != "giksdns-backup":
+            raise ValueError("invalid backup format")
+        conn = self.conn()
+        try:
+            conn.execute("BEGIN")
+            for table in reversed(self.BACKUP_TABLES):
+                conn.execute(f"DELETE FROM {table}")
+            for table in self.BACKUP_TABLES:
+                rows = data.get(table) or []
+                for row in rows:
+                    cols = [c for c in row.keys()]
+                    placeholders = ",".join("?" * len(cols))
+                    conn.execute(
+                        f"INSERT INTO {table}({','.join(cols)}) VALUES({placeholders})",
+                        [row[c] for c in cols])
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        self.init_schema()
