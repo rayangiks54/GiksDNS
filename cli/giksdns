@@ -120,11 +120,11 @@ have_docker() { command -v docker >/dev/null 2>&1; }
 # Run docker with a timeout when available so a wedged daemon cannot hang
 # the menu forever.
 docker_t() {
-  if command -v timeout >/dev/null 2>&1; then timeout 15 docker "$@";
-  else docker "$@"; fi
+  if command -v timeout >/dev/null 2>&1; then timeout 15 docker "$@" </dev/null;
+  else docker "$@" </dev/null; fi
 }
 
-compose() { ( cd "$INSTALL_DIR" && docker compose "$@" ); }
+compose() { ( cd "$INSTALL_DIR" && docker compose "$@" </dev/null ); }
 
 container_state() { # container_state <name> -> "running healthy" / "exited" / "missing"
   have_docker || { printf 'missing'; return; }
