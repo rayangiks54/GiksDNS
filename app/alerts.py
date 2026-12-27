@@ -1,0 +1,67 @@
+"""Alert webhook delivery (v0.4.0).
+
+Fire-and-forget JSON POSTs to the admin-configured alert_webhook_url
+(game-server failover, blocklist refresh failure, manual test).
+Delivery runs on a daemon thread and never blocks or breaks the main
+flow; failures are reported to the caller only for the synchronous
+test path.
+"""
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+
+
+def validate_webhook_url(url):
+    """Return cleaned URL or raise ValueError. Empty string is allowed
+    (alerts disabled)."""
+    url = (url or "").strip()
+    if not url:
+        return ""
+    if not url.startswith(("http://", "https://")) or len(url) > 2048:
+        raise ValueError("alert_webhook_url must be an http(s) URL")
+    host = url.split("://", 1)[1].split("/", 1)[0]
+    if not host or " " in url:
+        raise ValueError("alert_webhook_url must be an http(s) URL")
+    return url
+
+
+def post_webhook(url, payload, timeout=5):
+    """Synchronous POST. Returns {"ok", "status", "error"}; never raises."""
+    try:
+        request = urllib.request.Request(
+            url, data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json",
+                     "User-Agent": "GiksDNS/0.4 alerts"},
+            method="POST")
+        with urllib.request.urlopen(request, timeout=timeout) as resp:
+            status = resp.status
+        return {"ok": 200 <= status < 300, "status": status, "error": None}
+    except urllib.error.HTTPError as err:
+        return {"ok": False, "status": err.code, "error": f"HTTP {err.code}"}
+    except Exception as err:  # DNS/connect/TLS/timeout: report, never raise
+        return {"ok": False, "status": None, "error": str(err)}
+
+
+def send_alert(db, event, text, extra=None, url=None):
+    """Queue an alert on a background thread. Returns True if queued.
+
+    No-ops (False) when no webhook URL is configured. The payload is
+    {"text", "event", "ts", ...extra} so Slack/Discord-style receivers
+    and generic JSON webhooks both understand it.
+    """
+    try:
+        target = url if url is not None else db.get_setting(
+            "alert_webhook_url", "")
+        target = validate_webhook_url(target)
+    except Exception:
+        return False
+    if not target:
+        return False
+    payload = {"text": text, "event": event, "ts": time.time()}
+    if extra:
+        payload.update(extra)
+    threading.Thread(target=post_webhook, args=(target, payload),
+                     daemon=True, name="alert-webhook").start()
+    return True

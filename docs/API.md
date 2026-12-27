@@ -166,6 +166,22 @@ Behaviour notes:
   `smart_categories` / `smart_cat_<key>`.
 
 
+## Rewrites, policy, clients, system, alerts (v0.4.0)
+
+| Method | Path | Description |
+|---|---|---|
+| GET/POST | `/api/v1/rewrites` | List / create DNS rewrites. Body `{domain,answer,qtype:"A"|"AAAA"|"CNAME",enabled?,note?}`; answer validated per qtype. Rows `{id,domain,answer,qtype,enabled,note,created_at}` |
+| PUT/DELETE | `/api/v1/rewrites/{id}` | Partial update (admin/operator) / delete. Engine: suffix match, CNAME rewrite answers A/AAAA/CNAME, longest domain wins, result `REWRITE` |
+| PUT | `/api/v1/subscribers/{id}/policy` | Admin. Body any of `{block_categories:[ads,gambling,adult,social,gaming,streaming], safe_search, custom_block:[domains], custom_allow:[domains]}` → `{ok,policy:{...},...policy}`. `GET /subscribers` rows include `policy` (defaults when unset). custom_allow wins over all blocks; category/custom blocks log `BLOCKED_POLICY`; safe_search CNAMEs google.*→forcesafesearch.google.com, bing→strict.bing.com, youtube→restrict.youtube.com |
+| GET | `/api/v1/clients` | Seen/registered/named client IPs: `{items:[{ip,client_ip,name,client_name,username,subscriber_name,queries,query_count,blocked,last_seen}]}` (max 500, newest first) |
+| PUT | `/api/v1/clients/{ip}/name` | Admin/operator. Body `{name}`; empty name deletes. Enriched query/SNI rows include `client_name` |
+| GET | `/api/v1/system/resources` | `{cpu_percent,memory:{used_bytes,total_bytes,percent},disk:{...},uptime_seconds,load_average:[1m,5m,15m],version,python,db_size_bytes,query_log_rows,cache_entries}` |
+| POST | `/api/v1/system/cache/flush` | Admin/operator → `{ok,flushed}` |
+| GET | `/api/v1/system/update-check` | `{current,latest,update_available,error}` from the GitHub `VERSION` file; 6h cache; offline → `latest:null` + `error` |
+| POST | `/api/v1/settings/alert-test` | Admin. Sends `{text,event:"test",ts}` to `alert_webhook_url` (or body `{alert_webhook_url}`/`{url}` override) → `{ok,status,error}`; 422 when unconfigured/invalid. Settings GET/PUT also accept `alert_webhook_url` (http/https or empty) and `log_retention_days` (0–3650, default 30, 0 = forever; hourly prune of query/SNI/audit logs). Webhook also fires on game failover (`game_failover`) and blocklist refresh failure (`blocklist_refresh_failed`), always in the background |
+| GET | `/api/v1/analytics/history?days=7` | `{days,items:[{hour_ts,total,blocked,refused,smart,cache}]}` hourly buckets, gaps filled, days capped at 30 |
+| GET | `/api/v1/portal/api/usage` | Portal session required → `{today:{queries,blocked},last_7_days:[{date,queries,blocked}],top_domains:[{qname,count}]}` for the subscriber's registered IPs |
+
 ## DDNS
 
 | Method | Path | Description |

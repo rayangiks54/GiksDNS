@@ -135,6 +135,25 @@ fa: {
   live_pending:'{x} رویداد جدید منتظر است', live_last_updated:'آخرین به‌روزرسانی',
   live_offline:'آفلاین', live_all:'همه', live_empty:'هنوز درخواستی ثبت نشده است.',
   live_no_match:'برای این فیلتر چیزی پیدا نشد.',
+  nav_main:'اصلی', nav_users:'کاربران', nav_network:'شبکه', rewrites:'بازنویسی DNS',
+  rewrite_new:'بازنویسی جدید', rewrite_edit:'ویرایش بازنویسی', rewrite_answer:'جواب دلخواه',
+  rewrite_explain:'هر وقت کسی این دامنه را پرسید، به‌جای جواب واقعی همین جواب دلخواه شما داده می‌شود؛ مثلاً دامنه‌ای را به آی‌پی سرور خودتان وصل کنید.',
+  policy:'قوانین', policy_title:'قوانین این کاربر', policy_cats:'چه چیزهایی برای این کاربر مسدود شود؟',
+  pol_ads:'تبلیغات', pol_gambling:'قمار و شرط‌بندی', pol_adult:'محتوای بزرگسال',
+  pol_social:'شبکه‌های اجتماعی', pol_gaming:'بازی‌ها', pol_streaming:'استریم و ویدیو',
+  safe_search:'جستجوی امن', custom_block:'دامنه‌های مسدود اضافه (هر خط یکی)',
+  custom_allow:'دامنه‌های همیشه مجاز (هر خط یکی)',
+  seen_devices:'دستگاه‌های دیده‌شده', rename_hint:'اسم دلخواه برای این آی‌پی بگذارید تا در لاگ زنده با همان اسم دیده شود.',
+  device_name:'اسم دستگاه', last_seen:'آخرین دیده‌شدن',
+  alert_webhook:'آدرس هشدار (Webhook)', alert_test:'ارسال هشدار آزمایشی', alert_sent:'هشدار آزمایشی ارسال شد.',
+  log_retention_days:'نگهداری لاگ (روز)', cache_flush:'خالی کردن کش', cache_flushed:'کش خالی شد.',
+  update_available:'نسخه جدید آماده است', update_cmd:'دستور به‌روزرسانی', current_version:'نسخه فعلی',
+  latest_version:'آخرین نسخه', resources:'وضعیت سرور', cpu:'پردازنده', memory:'حافظه (RAM)',
+  disk:'دیسک', load_avg:'بار سیستم', history_7d:'روند ۷ روز گذشته',
+  palette:'جستجوی سریع', palette_hint:'صفحه یا کاری را بنویسید… (Ctrl+K)',
+  act_flush_cache:'خالی کردن کش', act_add_sub:'افزودن کاربر جدید', act_theme:'تغییر پوسته تیره/روشن',
+  act_density:'حالت فشرده جدول‌ها', accent:'رنگ پنل', collapse:'جمع کردن منو', expand:'باز کردن منو',
+  categories_mix:'دسته‌بندی نتیجه‌ها', used:'مصرف‌شده', of:'از',
 },
 en: {
   app_sub:'DNS & game-server management panel', login:'Sign in', username:'Username', password:'Password',
@@ -268,6 +287,25 @@ en: {
   live_pending:'{x} new events waiting', live_last_updated:'Last updated',
   live_offline:'Offline', live_all:'All', live_empty:'No requests yet.',
   live_no_match:'Nothing matches this filter.',
+  nav_main:'Main', nav_users:'Users', nav_network:'Network', rewrites:'DNS Rewrites',
+  rewrite_new:'New rewrite', rewrite_edit:'Edit rewrite', rewrite_answer:'Custom answer',
+  rewrite_explain:'Whenever someone asks for this domain, they get your custom answer instead of the real one — e.g. point a domain at your own server IP.',
+  policy:'Rules', policy_title:'Rules for this user', policy_cats:'What should be blocked for this user?',
+  pol_ads:'Ads', pol_gambling:'Gambling', pol_adult:'Adult content',
+  pol_social:'Social networks', pol_gaming:'Games', pol_streaming:'Streaming & video',
+  safe_search:'Safe search', custom_block:'Extra blocked domains (one per line)',
+  custom_allow:'Always-allowed domains (one per line)',
+  seen_devices:'Seen devices', rename_hint:'Give this IP a friendly name so it shows with that name in the live log.',
+  device_name:'Device name', last_seen:'Last seen',
+  alert_webhook:'Alert webhook URL', alert_test:'Send test alert', alert_sent:'Test alert sent.',
+  log_retention_days:'Keep logs (days)', cache_flush:'Flush cache', cache_flushed:'Cache flushed.',
+  update_available:'A new version is available', update_cmd:'Update command', current_version:'Current version',
+  latest_version:'Latest version', resources:'Server resources', cpu:'CPU', memory:'Memory (RAM)',
+  disk:'Disk', load_avg:'System load', history_7d:'Last 7 days',
+  palette:'Quick search', palette_hint:'Type a page or action… (Ctrl+K)',
+  act_flush_cache:'Flush cache', act_add_sub:'Add a new subscriber', act_theme:'Toggle dark/light theme',
+  act_density:'Compact tables', accent:'Panel color', collapse:'Collapse menu', expand:'Expand menu',
+  categories_mix:'Outcome categories', used:'used', of:'of',
 }};
 
 /* ============================== state ============================== */
@@ -278,6 +316,9 @@ const store = {
 const state = {
   lang: store.get('giksdns_lang', 'fa') === 'en' ? 'en' : 'fa',
   theme: store.get('giksdns_theme', 'dark') === 'light' ? 'light' : 'dark',
+  accent: ['blurple','green','pink','orange'].includes(store.get('giksdns_accent','blurple')) ? store.get('giksdns_accent','blurple') : 'blurple',
+  density: store.get('giksdns_density', 'cozy') === 'compact' ? 'compact' : 'cozy',
+  collapsed: store.get('giksdns_collapsed', '0') === '1',
   user: null, csrf: null, route: 'dashboard',
   zones: [], selectedZoneId: null, records: [],
   profiles: [], logTab: 'queries', logLimit: 100, blockFilter: 'all',
@@ -407,6 +448,22 @@ key_name:{fa:'نام کلید تا بدانید برای کدام برنامه �
 lookup_name:{fa:'دامنه‌ای که می‌خواهید امتحان کنید DNS چه جوابی برایش می‌دهد.',en:'Domain to test what answer DNS gives.'},
 source:{fa:'جواب از دامنه‌های خودتان باشد یا از سرورهای کمکی اینترنت.',en:'Answer from your own domains or from internet helpers.'},
 reset_password:{fa:'رمز جدیدی برای کاربر می‌سازید؛ رمز قبلی دیگر کار نمی‌کند.',en:'Set a new password; the old one stops working.'},
+
+rewrites:{fa:'دامنه را به جواب دلخواه خودتان وصل می‌کند؛ مثلاً example.com همیشه به آی‌پی سرور شما برود. برای همه کاربران اعمال می‌شود.',en:'Points a domain at your own answer, e.g. example.com always goes to your server IP. Applies to everyone.'},
+rewrite_answer:{fa:'جوابی که داده می‌شود: برای A آی‌پی نسخه ۴، برای AAAA آی‌پی نسخه ۶ و برای CNAME اسم یک دامنه دیگر.',en:'The answer given: IPv4 for A, IPv6 for AAAA, another domain name for CNAME.'},
+policy:{fa:'قانون مخصوص همین کاربر: چه دسته‌هایی برایش مسدود شود، جستجوی امن روشن باشد یا نه و دامنه‌های اضافه.',en:'Rules just for this user: which categories are blocked, safe search, and extra domains.'},
+safe_search:{fa:'نتایج جستجو را برای بچه‌ها امن می‌کند؛ گوگل و بینگ و یوتیوب روی حالت امن می‌روند.',en:'Makes search results kid-safe on Google, Bing and YouTube.'},
+custom_block:{fa:'دامنه‌هایی که فقط برای این کاربر مسدود شوند، هر خط یکی؛ زیردامنه‌ها هم حساب می‌شوند.',en:'Domains blocked only for this user, one per line; subdomains count too.'},
+custom_allow:{fa:'دامنه‌هایی که برای این کاربر همیشه باز باشند، حتی اگر در دسته‌های مسدود باشند.',en:'Domains always allowed for this user, even if in a blocked category.'},
+alert_webhook:{fa:'اگر سرور مشکلی پیدا کند به این آدرس پیام فرستاده می‌شود؛ مثلاً وب‌هوک دیسکورد یا تلگرام. خالی یعنی بدون هشدار.',en:'Alerts are sent to this URL when something breaks, e.g. a Discord webhook. Empty = no alerts.'},
+log_retention_days:{fa:'لاگ درخواست‌ها چند روز نگه داشته شود؛ بعدش خودکار پاک می‌شود تا دیسک پر نشود.',en:'How many days of request logs to keep before auto-cleanup.'},
+cache_flush:{fa:'حافظه آماده جواب‌ها را خالی می‌کند تا جواب‌های تازه از اینترنت گرفته شود؛ اگر جواب اشتباه می‌بینید این را بزنید.',en:'Clears ready-made answers so fresh ones are fetched; use if you see a wrong answer.'},
+resources:{fa:'مصرف پردازنده، حافظه و دیسک سرور همین حالا؛ اگر نزدیک پر شدن باشد سرور کند می‌شود.',en:'Current CPU, memory and disk usage; near-full means the server slows down.'},
+history_7d:{fa:'در هر روز از هفته گذشته چند درخواست آمده و چند تا مسدود شده است.',en:'Requests and blocked count for each of the last 7 days.'},
+seen_devices:{fa:'آی‌پی‌هایی که از DNS شما استفاده کرده‌اند؛ برای هر کدام اسم بگذارید تا در لاگ زنده راحت بشناسیدشان.',en:'IPs that used your DNS; name each one to recognize it in the live log.'},
+device_name:{fa:'اسم ساده این دستگاه، مثلاً «گوشی من» یا «خانه».',en:'A simple name for this device, e.g. “My phone” or “Home”.'},
+palette:{fa:'با Ctrl+K هر صفحه یا کاری را سریع پیدا و اجرا کنید، بدون گشتن در منو.',en:'Press Ctrl+K to quickly find any page or action without hunting in menus.'},
+accent:{fa:'رنگ اصلی پنل را عوض می‌کند؛ فقط برای همین مرورگر ذخیره می‌شود.',en:'Changes the panel accent color; saved in this browser only.'},
 queries_count:{fa:'این کاربر یا دستگاه در ۲۴ ساعت گذشته چند بار از DNS استفاده کرده است.',en:'How often this user/device used DNS in 24 hours.'},
 };
 function helpText(key) {
@@ -489,6 +546,7 @@ const INTRO = {
   security:{fa:'رمز دومرحله‌ای و کلید اتصال برنامه‌های دیگر.',en:'Two-factor codes and keys for other apps.'},
   logs:{fa:'گزارش درخواست‌های DNS و کارهای انجام‌شده در پنل.',en:'DNS request and panel activity logs.'},
   tools:{fa:'یک دامنه را تست کنید یا از تنظیمات پشتیبان بگیرید.',en:'Test a domain or back up your settings.'},
+  rewrites:{fa:'دامنه‌ها را به جواب دلخواه خودتان وصل کنید؛ مثلاً یک سایت همیشه به آی‌پی سرور شما برود.',en:'Point domains at your own answer, e.g. a site always goes to your server IP.'},
   livelog:{fa:'هر کاربر همین حالا چه درخواستی زده و نتیجه‌اش چه شده؛ زنده و بدون رفرش.',en:'What each user is requesting right now and its outcome — live, no refresh.'},
 };
 function viewIntro(route) {
@@ -571,6 +629,12 @@ const ICONS = {
   wifi:'<path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.6 16a6 6 0 0 1 6.8 0"/><circle cx="12" cy="19.4" r="1.1" fill="currentColor"/>',
   monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
   phone:'<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  shuffle:'<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  sliders:'<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M21 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="18" r="2"/>',
+  cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  bell:'<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
+  chev:'<path d="M9 5l7 7-7 7"/>',
+  layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
   lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 const icon = (name) =>
@@ -847,7 +911,15 @@ function queryCategory(q) {
   return 'normal';
 }
 function liveUserOf(row) {
-  return row.subscriber_name || row.username || row.client_ip || '—';
+  return row.client_name || row.subscriber_name || row.username || row.client_ip || '—';
+}
+const AVATAR_COLORS = ['#5865f2','#eb459e','#00a8fc','#23a55a','#f0b232','#f23f43','#9b59b6','#1abc9c'];
+function domainAvatar(domain) {
+  const d = String(domain || '?').replace(/^www\./, '');
+  let h = 0; for (let i = 0; i < d.length; i++) h = (h * 31 + d.charCodeAt(i)) >>> 0;
+  const c = AVATAR_COLORS[h % AVATAR_COLORS.length];
+  return '<span class="dom-avatar" style="background:' + c + '22;color:' + c + ';border-color:' + c + '55" aria-hidden="true">' +
+    esc((d.charAt(0) || '?').toUpperCase()) + '</span>';
 }
 function fmtTimeOnly(v) {
   if (!v) return '—';
@@ -879,7 +951,8 @@ function liveRowHtml(row, highlight) {
     '<td class="nowrap" title="' + esc(fmtDate(row.ts)) + '">' + fmtTimeOnly(row.ts) + '</td>' +
     '<td class="live-user"><b>' + esc(user) + '</b>' +
       (ip && ip !== user ? '<span class="mono ltr">' + esc(ip) + '</span>' : '') + '</td>' +
-    '<td class="mono ltr live-domain">' + esc(domain || '—') + '</td>' +
+    '<td class="live-domain"><span class="dom-cell">' + domainAvatar(domain) +
+      '<span class="mono ltr">' + esc(domain || '—') + '</span></span></td>' +
     '<td><span class="tag">' + esc(type) + '</span></td>' +
     '<td><span class="tag">' + esc(proto) + '</span></td>' +
     '<td>' + categoryBadge(cat, row.result) + '</td>' +
@@ -1259,6 +1332,11 @@ document.addEventListener('visibilitychange', () => {
 /* ============================== theme / language ============================== */
 function applyPrefs() {
   document.documentElement.dataset.theme = state.theme;
+  document.documentElement.dataset.accent = state.accent;
+  document.documentElement.dataset.density = state.density;
+  store.set('giksdns_accent', state.accent);
+  store.set('giksdns_density', state.density);
+  store.set('giksdns_collapsed', state.collapsed ? '1' : '0');
   document.documentElement.lang = state.lang;
   document.documentElement.dir = state.lang === 'fa' ? 'rtl' : 'ltr';
   store.set('giksdns_theme', state.theme);
@@ -1344,27 +1422,97 @@ function wirePrefButtons() {
 
 /* ============================== shell ============================== */
 const NAV = [
-  { group: 'nav_overview' },
+  { group: 'nav_main' },
   { route: 'dashboard', icon: 'grid', label: 'dashboard' },
   { route: 'analytics', icon: 'chart', label: 'analytics' },
   { route: 'livelog', icon: 'activity', label: 'live_log' },
-  { group: 'nav_dns' },
+  { group: 'nav_users' },
+  { route: 'subscribers', icon: 'users', label: 'subscribers' },
+  { route: 'clients', icon: 'monitor', label: 'clients' },
+  { route: 'users', icon: 'shield', label: 'users', admin: true },
+  { group: 'nav_network' },
   { route: 'zones', icon: 'globe', label: 'zones' },
   { route: 'games', icon: 'game', label: 'games' },
-  { route: 'subscribers', icon: 'users', label: 'subscribers' },
   { route: 'smart', icon: 'zap', label: 'smart' },
-  { route: 'clients', icon: 'users', label: 'clients' },
+  { route: 'rewrites', icon: 'shuffle', label: 'rewrites' },
   { route: 'upstreams', icon: 'server', label: 'upstreams_nav' },
   { route: 'blocklist', icon: 'filter', label: 'blocklist_nav' },
   { route: 'resolver', icon: 'gauge', label: 'resolver' },
   { route: 'ddns', icon: 'refresh', label: 'ddns' },
   { group: 'nav_system' },
   { route: 'settings', icon: 'gear', label: 'settings_nav' },
-  { route: 'users', icon: 'users', label: 'users', admin: true },
-  { route: 'security', icon: 'shield', label: 'security' },
+  { route: 'security', icon: 'lock', label: 'security' },
   { route: 'logs', icon: 'list', label: 'logs' },
   { route: 'tools', icon: 'wrench', label: 'tools' },
 ];
+const goRoute = (route) => { state.route = route; renderShell(); };
+async function flushCache() {
+  try { await api('/api/v1/system/cache/flush', { method: 'POST', body: {} }); toast(t('cache_flushed'), 'success'); }
+  catch (e) { toastErr(e); }
+}
+/* ---- command palette (Ctrl+K) ---- */
+let paletteOpen = false;
+function closePalette() {
+  paletteOpen = false;
+  const el = document.getElementById('palette-root');
+  if (el) el.remove();
+}
+function openPalette() {
+  if (!state.user || paletteOpen) return;
+  paletteOpen = true;
+  const actions = NAV.filter((n) => n.route && (!n.admin || isAdmin())).map((n) => ({
+    icon: n.icon, label: t(n.label), run: () => goRoute(n.route),
+  })).concat([
+    { icon: 'zap', label: t('act_flush_cache'), run: flushCache },
+    { icon: 'plus', label: t('act_add_sub'), run: () => { goRoute('subscribers');
+        setTimeout(() => { const b = document.getElementById('new-sub'); if (b) b.click(); }, 450); } },
+    { icon: 'activity', label: t('live_log'), run: () => goRoute('livelog') },
+    { icon: 'sun', label: t('act_theme'), run: toggleTheme },
+    { icon: 'layers', label: t('act_density'), run: () => {
+        state.density = state.density === 'compact' ? 'cozy' : 'compact'; applyPrefs(); } },
+  ]);
+  const root = document.createElement('div');
+  root.id = 'palette-root';
+  root.innerHTML = '<div class="palette-overlay"><div class="palette" role="dialog" aria-modal="true">' +
+    '<div class="palette-search">' + icon('search') +
+    '<input id="palette-input" type="text" placeholder="' + esc(t('palette_hint')) + '" autocomplete="off">' +
+    '<kbd>Esc</kbd></div><div class="palette-list" id="palette-list"></div></div></div>';
+  document.body.appendChild(root);
+  const input = root.querySelector('#palette-input');
+  const list = root.querySelector('#palette-list');
+  let shown = actions, sel = 0;
+  const renderList = () => {
+    list.innerHTML = shown.length ? shown.map((a, i) =>
+      '<button type="button" class="palette-item' + (i === sel ? ' sel' : '') + '" data-pal="' + i + '">' +
+      icon(a.icon) + '<span>' + esc(a.label) + '</span></button>').join('')
+      : '<div class="empty small">' + esc(t('live_no_match')) + '</div>';
+    list.querySelectorAll('[data-pal]').forEach((b) => b.addEventListener('click', () => {
+      const a = shown[Number(b.dataset.pal)]; closePalette(); if (a) a.run();
+    }));
+  };
+  renderList();
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    shown = actions.filter((a) => a.label.toLowerCase().includes(q));
+    sel = 0; renderList();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, shown.length - 1); renderList(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); renderList(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const a = shown[sel]; closePalette(); if (a) a.run(); }
+    else if (e.key === 'Escape') closePalette();
+  });
+  root.querySelector('.palette-overlay').addEventListener('mousedown', (e) => {
+    if (e.target.classList.contains('palette-overlay')) closePalette();
+  });
+  setTimeout(() => input.focus(), 30);
+}
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {
+    e.preventDefault();
+    if (paletteOpen) closePalette(); else openPalette();
+  }
+});
 const VIEWS = {}; /* filled below */
 function renderShell() {
   if (!state.user) return renderLogin();
@@ -1372,16 +1520,19 @@ function renderShell() {
   const nav = NAV.filter((n) => !n.admin || isAdmin()).map((n) => n.group
     ? '<div class="nav-group">' + esc(t(n.group)) + '</div>'
     : '<div class="nav-row"><button type="button" class="nav-item' + (state.route === n.route ? ' active' : '') +
-      '" data-route="' + n.route + '">' + icon(n.icon) + esc(t(n.label)) + '</button>' + help(n.route) + '</div>').join('');
+      '" data-route="' + n.route + '" title="' + esc(t(n.label)) + '">' + icon(n.icon) +
+      '<span class="nav-label">' + esc(t(n.label)) + '</span></button>' + help(n.route) + '</div>').join('');
   const initial = esc((state.user.username || '?').charAt(0).toUpperCase());
   document.getElementById('root').innerHTML =
-    '<div class="shell">' +
+    '<div class="shell' + (state.collapsed ? ' collapsed' : '') + '">' +
     '<div class="scrim" id="scrim"></div>' +
     '<aside class="sidebar" id="sidebar">' + logo() +
     '<nav class="nav" style="margin-top:.6rem">' + nav + '</nav>' +
     '<div class="sidebar-foot"><div class="user-chip"><span class="avatar">' + initial + '</span>' +
     '<span class="who"><b class="ltr">' + esc(state.user.username) + '</b><span>' + esc(t('role_' + state.user.role) || state.user.role) + '</span></span></div>' +
-    '<button type="button" class="nav-item" id="logout-btn">' + icon('logout') + esc(t('logout')) + '</button></div></aside>' +
+    '<button type="button" class="nav-item" id="logout-btn">' + icon('logout') + '<span class="nav-label">' + esc(t('logout')) + '</span></button>' +
+    '<button type="button" class="nav-item collapse-btn" id="collapse-btn" title="' + esc(t(state.collapsed ? 'expand' : 'collapse')) + '">' +
+    icon('chev') + '<span class="nav-label">' + esc(t(state.collapsed ? 'expand' : 'collapse')) + '</span></button></div></aside>' +
     '<div class="main"><header class="topbar">' +
     '<button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="' + esc(t('menu')) + '">' + icon('menu') + '</button>' +
     '<h1>' + esc(t((NAV.find((n) => n.route === state.route) || {}).label || 'dashboard')) + '</h1>' +
@@ -1391,11 +1542,31 @@ function renderShell() {
     '<span class="live-updated" data-live-updated></span></span>' + help('live_status') + '</span>' +
     '<span class="spacer"></span>' +
     (canWrite() ? '' : '<span class="badge warn plain">' + esc(t('role_viewer')) + '</span>') +
+    '<button type="button" class="palette-btn" id="palette-btn" title="' + esc(t('palette')) + '">' + icon('search') +
+    '<span>' + esc(t('palette')) + '</span><kbd>Ctrl K</kbd></button>' +
+    '<span class="accent-picker" role="group" aria-label="' + esc(t('accent')) + '">' + help('accent') +
+    ['blurple','green','pink','orange'].map((a) =>
+      '<button type="button" class="accent-dot a-' + a + (state.accent === a ? ' on' : '') +
+      '" data-accent="' + a + '" aria-label="' + a + '"></button>').join('') + '</span>' +
     prefButtons() + '</header>' +
-    '<main class="content">' + viewIntro(state.route) +
-    '<div id="view"><div class="spinner" role="status" aria-label="' + esc(t('loading')) + '"></div></div></main>' +
-    '</div></div>';
+    '<main class="content view-enter">' + viewIntro(state.route) +
+    '<div id="view">' + skeletonHtml() + '</div></main>' +
+    '</div>' +
+    '<nav class="bottom-nav">' +
+    [['dashboard','grid'],['livelog','activity'],['subscribers','users'],['smart','zap'],['settings','gear']]
+      .map((n) => '<button type="button" class="bn-item' + (state.route === n[0] ? ' active' : '') +
+        '" data-route="' + n[0] + '">' + icon(n[1]) + '<span>' + esc(t((NAV.find((x) => x.route === n[0]) || {}).label || n[0])) + '</span></button>').join('') +
+    '</nav></div>';
   wirePrefButtons();
+  const cb = document.getElementById('collapse-btn');
+  if (cb) cb.addEventListener('click', () => { state.collapsed = !state.collapsed; applyPrefs(); renderShell(); });
+  const pb = document.getElementById('palette-btn');
+  if (pb) pb.addEventListener('click', openPalette);
+  document.querySelectorAll('[data-accent]').forEach((b) => b.addEventListener('click', () => {
+    state.accent = b.dataset.accent; applyPrefs();
+    document.querySelectorAll('[data-accent]').forEach((x) => x.classList.toggle('on', x === b));
+    if (state.chartData && document.getElementById('qchart')) drawChart(state.chartData);
+  }));
   const sidebar = document.getElementById('sidebar');
   const scrim = document.getElementById('scrim');
   const closeMenu = () => { sidebar.classList.remove('open'); scrim.classList.remove('show'); };
@@ -1425,13 +1596,18 @@ function renderShell() {
   }).catch(toastErr);
 }
 const viewError = (el, e) => {
-  if (state.softRefreshing && el.innerHTML && !el.querySelector('.spinner')) {
+  if (state.softRefreshing && el.innerHTML && !el.querySelector('.spinner') && !el.querySelector('.skeleton-wrap')) {
     state.softRefreshFailed = true; /* keep previous data + listeners */
     return;
   }
   el.innerHTML = '<div class="card"><div class="empty">' + icon('ban') + '<div>' + esc(e.message || t('network_error')) + '</div></div></div>';
 };
-const emptyHtml = (msg) => '<div class="empty">' + icon('inbox') + '<div>' + esc(msg || t('empty')) + '</div></div>';
+const emptyHtml = (msg, actionHtml) => '<div class="empty">' + icon('inbox') + '<div>' +
+  esc(msg || t('empty')) + '</div>' + (actionHtml || '') + '</div>';
+const skeletonHtml = () =>
+  '<div class="skeleton-wrap" role="status" aria-label="' + esc(t('loading')) + '">' +
+  '<div class="stats">' + '<div class="skeleton sk-stat"></div>'.repeat(4) + '</div>' +
+  '<div class="skeleton sk-card"></div><div class="skeleton sk-card short"></div></div>';
 const writeBtn = (html) => (canWrite() ? html : '');
 function actionBtns(id, name, extra) {
   if (!canWrite()) return '';
@@ -1471,7 +1647,9 @@ function rankList(rows, keyName) {
   const max = Math.max.apply(null, rows.map((r) => Number(r.count) || 0).concat([1]));
   return '<ol class="rank-list">' + rows.slice(0, 8).map((r, i) =>
     '<li><span class="rank-num">' + num(i + 1) + '</span><span class="rank-main">' +
-    '<span class="name mono ltr" style="display:block">' + esc(r[keyName]) + '</span>' +
+    '<span class="name" style="display:flex;align-items:center;gap:.5rem">' +
+    (keyName === 'qname' ? domainAvatar(r[keyName]) : '') +
+    '<span class="mono ltr">' + esc(r[keyName]) + '</span></span>' +
     '<span class="rank-track" style="display:block"><span class="rank-bar" style="display:block;width:' + Math.max(2, (Number(r.count) || 0) / max * 100) + '%"></span></span></span>' +
     '<b>' + num(r.count) + '</b></li>').join('') + '</ol>';
 }
@@ -1623,6 +1801,60 @@ function wireCopyVals(el) {
     b.addEventListener('click', () => copyText(b.dataset.copyVal)));
 }
 
+
+/* ---- system resources / update banner (v0.4) ---- */
+function resNorm(r) {
+  if (!r) return null;
+  const numOr = (...vals) => { for (const v of vals) if (v != null && isFinite(Number(v))) return Number(v); return null; };
+  const part = (o, pctKeys) => {
+    if (o == null) return { pct: null, used: null, total: null };
+    if (typeof o === 'number') return { pct: o, used: null, total: null };
+    const used = numOr(o.used_bytes, o.used, o.used_mb != null ? o.used_mb * 1048576 : null);
+    const total = numOr(o.total_bytes, o.total, o.total_mb != null ? o.total_mb * 1048576 : null);
+    let pc = numOr(...pctKeys.map((k) => o[k]));
+    if (pc == null && used != null && total) pc = used / total * 100;
+    return { pct: pc, used, total };
+  };
+  return {
+    cpu: numOr(r.cpu_percent, r.cpu && r.cpu.percent, typeof r.cpu === 'number' ? r.cpu : null),
+    mem: part(r.memory || r.mem || r.ram, ['percent', 'pct', 'used_percent']),
+    disk: part(r.disk, ['percent', 'pct', 'used_percent']),
+    load: numOr(Array.isArray(r.load_avg) ? r.load_avg[0] : r.load_avg, r.load),
+    uptime: numOr(r.uptime_s, r.uptime_seconds, r.uptime),
+  };
+}
+function resBar(label, pc, detail) {
+  const v = pc == null ? null : Math.max(0, Math.min(100, pc));
+  const cls = v == null ? '' : v > 90 ? 'bad' : v > 75 ? 'mid' : '';
+  return '<div class="res-row"><div class="res-head"><span>' + esc(label) + '</span><b>' +
+    (v == null ? '—' : pct(v / 100)) + '</b></div>' +
+    '<div class="lat-track"><div class="lat-fill ' + cls + '" style="width:' + (v || 0) + '%"></div></div>' +
+    (detail ? '<div class="small muted">' + esc(detail) + '</div>' : '') + '</div>';
+}
+function resourcesCard(res) {
+  const r = resNorm(res);
+  if (!r) return '';
+  const detail = (x) => (x.used != null && x.total != null)
+    ? fmtBytes(x.used) + ' ' + t('of') + ' ' + fmtBytes(x.total) : '';
+  return '<div class="card"><div class="card-head"><h2>' + icon('cpu') + esc(t('resources')) + help('resources') + '</h2></div>' +
+    resBar(t('cpu'), r.cpu, r.load != null ? t('load_avg') + ': ' + num(Math.round(r.load * 100) / 100) : '') +
+    resBar(t('memory'), r.mem.pct, detail(r.mem)) +
+    resBar(t('disk'), r.disk.pct, detail(r.disk)) +
+    (r.uptime != null ? '<dl class="kv" style="margin-top:.6rem"><dt>' + esc(t('uptime')) + '</dt><dd>' +
+      esc(fmtUptime(r.uptime)) + '</dd></dl>' : '') + '</div>';
+}
+function updateBanner(upd) {
+  if (!upd || !upd.update_available) return '';
+  const cmd = upd.update_command || 'cd /opt/giksdns && sudo bash update.sh';
+  return '<div class="update-banner">' + icon('download') +
+    '<div class="ub-main"><b>' + esc(t('update_available')) + '</b>' +
+    '<span class="small">' + esc(t('current_version')) + ': <span class="mono ltr">' + esc(upd.current_version || upd.current || '—') +
+    '</span> ← ' + esc(t('latest_version')) + ': <span class="mono ltr">' + esc(upd.latest_version || upd.latest || '—') + '</span></span>' +
+    '<code class="mono ltr ub-cmd">' + esc(cmd) + '</code></div>' +
+    '<button type="button" class="btn sm" data-copy-val="' + esc(cmd) + '">' + icon('copy') + esc(t('copy')) + '</button></div>';
+}
+const fetchQuiet = (url) => api(url).catch(() => null);
+
 VIEWS.dashboard = async (el) => {
   let d;
   try { d = await api('/api/v1/dashboard'); } catch (e) { return viewError(el, e); }
@@ -1635,6 +1867,9 @@ VIEWS.dashboard = async (el) => {
   }
   let smart = null;
   try { smart = await api('/api/v1/smart'); } catch (e) { smart = null; }
+  const [resources, updateInfo] = await Promise.all([
+    fetchQuiet('/api/v1/system/resources'), fetchQuiet('/api/v1/system/update-check'),
+  ]);
   const tot = d.totals || {}, health = d.health || {};
   sys = sys || {};
   const hourly = (an && an.hourly && an.hourly.length ? an.hourly : d.queries_24h) || [];
@@ -1647,9 +1882,11 @@ VIEWS.dashboard = async (el) => {
       sparkline(hourly, 'count', '#5865f2'), deltaHtml(hourly, 'count'), 'queries'],
     ['ban', t('blocked_24'), num(aTot.blocked != null ? aTot.blocked : tot.blocked_today),
       sparkline(hourly, 'blocked', '#f08a6b'), deltaHtml(hourly, 'blocked'), 'blocked'],
-    ['zap', t('cache_hit'), pct(hitRate), '', '', 'cache'],
+    ['zap', t('cache_hit'), pct(hitRate),
+      hourly.some((r) => Number(r.cache_hits) > 0) ? sparkline(hourly, 'cache_hits', '#00a8fc') : '', '', 'cache'],
     ['gauge', t('avg_latency'),
-      (aTot.avg_latency_ms != null ? num(Math.round(aTot.avg_latency_ms)) + ' ms' : '—'), '', '', 'latency'],
+      (aTot.avg_latency_ms != null ? num(Math.round(aTot.avg_latency_ms)) + ' ms' : '—'),
+      hourly.some((r) => Number(r.avg_latency_ms) > 0) ? sparkline(hourly, 'avg_latency_ms', '#f0b232') : '', '', 'latency'],
     ['users', t('unique_clients'), num(aTot.unique_clients), '', '', 'unique'],
     ['globe', t('zones_total') + ' / ' + t('records_total'),
       num(tot.zones) + ' / ' + num(tot.records), '', '', ''],
@@ -1672,11 +1909,13 @@ VIEWS.dashboard = async (el) => {
     if (q && q.id != null) state.seenQueryIds.add(Number(q.id));
   });
   const proto = donutCard(t('protocol_mix'), an && an.by_protocol, null, 'protocol_mix');
+  const catDonut = donutCard(t('categories_mix'),
+    (an && (an.by_category || an.by_result)) || [], null, 'result_mix');
   const bl = sys.blocklist || {};
   el.innerHTML =
     '<div class="toolbar"><span class="badge ok">' + esc(t('live')) + '</span><span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="dash-refresh">' + icon('refresh') + esc(t('refresh')) + '</button></div>' +
-    heroCard(sys, health) +
+    updateBanner(updateInfo) + heroCard(sys, health) +
     '<div class="stats access-stats">' +
     '<div class="stat"><div class="label">' + icon('shield') + esc(t('access_mode')) + help('access_mode') + '</div>' +
     '<div class="value small-value">' + esc(t(sys.access_mode === 'whitelist' ? 'access_whitelist' : 'access_public')) + '</div></div>' +
@@ -1695,6 +1934,7 @@ VIEWS.dashboard = async (el) => {
     '<div class="legend"><span><i style="background:var(--accent);color:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
     '<span><i style="background:var(--danger);color:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>' +
     proto.html + '</div>' +
+    '<div class="grid cols-2">' + catDonut.html + (resourcesCard(resources) || barsCard(t('qtype_mix'), an && an.by_qtype, null, 'qtype_mix')) + '</div>' +
     '<div class="grid cols-2">' +
     barsCard(t('result_mix'), an && an.by_result,
       (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '', 'result_mix') +
@@ -1733,7 +1973,7 @@ VIEWS.dashboard = async (el) => {
     esc(sys.panel_domain || '—') + '</dd></dl></div></div>';
   document.getElementById('dash-refresh').addEventListener('click', () => renderShell());
   wireCopyVals(el);
-  proto.mount();
+  proto.mount(); catDonut.mount();
   state.chartData = hourly;
   drawChart(hourly);
 };
@@ -1773,16 +2013,27 @@ function drawChart(rows) {
     }
     const X = (i) => padL + (rows.length === 1 ? iw / 2 : iw * i / (rows.length - 1));
     const Y = (v) => padT + ih - ih * (Number(v) || 0) / max;
-    const area = (key, stroke, fillTop) => {
+    const smoothPath = (key) => {
       ctx.beginPath();
-      rows.forEach((r, i) => { if (i === 0) ctx.moveTo(X(i), Y(r[key])); else ctx.lineTo(X(i), Y(r[key])); });
+      if (rows.length < 3) {
+        rows.forEach((r, i) => { if (i === 0) ctx.moveTo(X(i), Y(r[key])); else ctx.lineTo(X(i), Y(r[key])); });
+        return;
+      }
+      ctx.moveTo(X(0), Y(rows[0][key]));
+      for (let i = 0; i < rows.length - 1; i++) {
+        const mx = (X(i) + X(i + 1)) / 2, my = (Y(rows[i][key]) + Y(rows[i + 1][key])) / 2;
+        ctx.quadraticCurveTo(X(i), Y(rows[i][key]), mx, my);
+      }
+      ctx.lineTo(X(rows.length - 1), Y(rows[rows.length - 1][key]));
+    };
+    const area = (key, stroke, fillTop) => {
+      smoothPath(key);
       const grad = ctx.createLinearGradient(0, padT, 0, padT + ih);
       grad.addColorStop(0, fillTop); grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.save();
       ctx.lineTo(X(rows.length - 1), padT + ih); ctx.lineTo(X(0), padT + ih); ctx.closePath();
       ctx.fillStyle = grad; ctx.fill(); ctx.restore();
-      ctx.beginPath();
-      rows.forEach((r, i) => { if (i === 0) ctx.moveTo(X(i), Y(r[key])); else ctx.lineTo(X(i), Y(r[key])); });
+      smoothPath(key);
       ctx.strokeStyle = stroke; ctx.lineWidth = 2.4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.shadowColor = stroke; ctx.shadowBlur = 7; ctx.stroke(); ctx.shadowBlur = 0;
       rows.forEach((r, i) => {
@@ -1790,8 +2041,8 @@ function drawChart(rows) {
         ctx.fillStyle = stroke; ctx.fill();
       });
     };
-    area('count', cAccent, 'rgba(154,205,50,.34)');
-    if (rows.some((r) => Number(r.blocked) > 0)) area('blocked', cDanger, 'rgba(240,138,107,.3)');
+    area('count', cAccent, cAccent + '55');
+    if (rows.some((r) => Number(r.blocked) > 0)) area('blocked', cDanger, cDanger + '44');
     const step = Math.max(1, Math.ceil(rows.length / 10));
     ctx.fillStyle = cText; ctx.textAlign = 'center';
     rows.forEach((r, i) => { if (i % step === 0) ctx.fillText(labelOf(r), X(i), h - 9); });
@@ -2769,6 +3020,36 @@ VIEWS.analytics = async (el) => {
     ['gauge', t('p95_latency'), lat.p95 != null ? num(Math.round(lat.p95)) + ' ms' : '—'],
   ];
   const proto = donutCard(t('protocol_mix'), an.by_protocol, null, 'protocol_mix');
+  const histData = await fetchQuiet('/api/v1/analytics/history?days=7');
+  let hist = (histData && (Array.isArray(histData.days) ? histData.days : histData.history || items(histData))) || [];
+  if (hist.length && hist[0] && hist[0].hour_ts != null) {
+    const byDay = {};
+    hist.forEach((r) => {
+      const d = new Date(Number(r.hour_ts) * 1000);
+      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      byDay[key] = byDay[key] || { date: key, queries: 0, blocked: 0 };
+      byDay[key].queries += Number(r.total) || 0;
+      byDay[key].blocked += Number(r.blocked) || 0;
+    });
+    hist = Object.keys(byDay).sort().slice(-7).map((k) => byDay[k]);
+  }
+  const histMax = Math.max.apply(null, hist.map((r) => Number(r.queries != null ? r.queries : r.count) || 0).concat([1]));
+  const histCard = hist.length
+    ? '<div class="card"><div class="card-head"><h2>' + esc(t('history_7d')) + help('history_7d') + '</h2></div>' +
+      '<div class="hist-chart">' + hist.map((r) => {
+        const q = Number(r.queries != null ? r.queries : r.count) || 0;
+        const b = Number(r.blocked) || 0;
+        const label = r.date || r.day || (r.ts ? fmtDate(r.ts).split(' ')[0] : '');
+        return '<div class="hist-col" title="' + esc(label) + ' — ' + esc(t('queries')) + ': ' + num(q) +
+          ' · ' + esc(t('blocked')) + ': ' + num(b) + '">' +
+          '<span class="hist-val">' + num(q) + '</span>' +
+          '<span class="hist-track"><span class="hist-bar" style="height:' + Math.max(2, q / histMax * 100) + '%">' +
+          (b ? '<span class="hist-blocked" style="height:' + Math.min(100, b / Math.max(q, 1) * 100) + '%"></span>' : '') +
+          '</span></span><span class="hist-label">' + esc(String(label).slice(5) || label) + '</span></div>';
+      }).join('') + '</div>' +
+      '<div class="legend"><span><i style="background:var(--accent);color:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
+      '<span><i style="background:var(--danger);color:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>'
+    : '';
   el.innerHTML =
     '<div class="toolbar"><span class="tabs">' + rangeTabs + '</span><span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="an-refresh">' + icon('refresh') + esc(t('refresh')) + '</button></div>' +
@@ -2780,7 +3061,7 @@ VIEWS.analytics = async (el) => {
     '<div class="chart-box"><canvas id="qchart" height="248"></canvas><div class="chart-tip" id="chart-tip"></div></div>' +
     '<div class="legend"><span><i style="background:var(--accent);color:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
     '<span><i style="background:var(--danger);color:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>' +
-    proto.html + '</div>' +
+    proto.html + '</div>' + histCard +
     '<div class="grid cols-2">' +
     barsCard(t('result_mix'), an.by_result,
       (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '') +
@@ -2830,13 +3111,17 @@ async function clientModal(c, profiles) {
   } catch (e) { toastErr(e); }
 }
 VIEWS.clients = async (el) => {
-  let clients, profiles, an;
+  let clients, profiles, an, seen = [];
   try {
     [clients, profiles, an] = await Promise.all([
       api('/api/v1/resolver-clients').then(items),
       api('/api/v1/profiles').then(items).catch(() => []),
       api('/api/v1/analytics?hours=24').catch(() => null),
     ]);
+  const seenRaw = await fetchQuiet('/api/v1/clients');
+  seen = seenRaw ? items(seenRaw) : ((an && an.top_clients) || []).map((r) => ({
+    ip: r.client_ip, name: r.client_name || r.name || '', queries: r.count,
+  }));
   } catch (e) { return viewError(el, e); }
   state.profiles = profiles;
   const profileName = (id) => {
@@ -2873,7 +3158,36 @@ VIEWS.clients = async (el) => {
           '<td>' + esc(c.note || '—') + '</td>' +
           '<td>' + actionBtns(c.id, c.name || c.cidr) + '</td></tr>').join('') +
         '</tbody></table></div>'
+      : emptyHtml()) + '</div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('seen_devices')) + help('seen_devices') + '</h2></div>' +
+    '<p class="small muted">' + esc(t('rename_hint')) + '</p>' +
+    (seen.length
+      ? '<div class="table-wrap"><table><thead><tr>' +
+        [t('ip'), t('device_name'), t('queries_count'), t('last_seen'), '']
+          .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+        seen.map((c) => {
+          const ip = c.ip || c.client_ip || '';
+          return '<tr><td class="mono ltr"><b>' + esc(ip) + '</b></td>' +
+            '<td><input class="input sm rename-input" data-rename-ip="' + esc(ip) + '" value="' +
+            esc(c.client_name || c.name || '') + '" placeholder="' + esc(t('device_name')) + '"' +
+            (canWrite() ? '' : ' disabled') + '></td>' +
+            '<td>' + num(c.queries != null ? c.queries : c.count) + '</td>' +
+            '<td class="nowrap">' + fmtDate(c.last_seen) + '</td>' +
+            '<td>' + (canWrite()
+              ? '<button type="button" class="btn sm" data-rename-save="' + esc(ip) + '">' + esc(t('save')) + '</button>' : '') +
+            '</td></tr>';
+        }).join('') + '</tbody></table></div>'
       : emptyHtml()) + '</div>';
+  el.querySelectorAll('[data-rename-save]').forEach((b) => b.addEventListener('click', () => {
+    const input = el.querySelector('[data-rename-ip="' + (window.CSS && CSS.escape ? CSS.escape(b.dataset.renameSave) : b.dataset.renameSave) + '"]');
+    withBusy(b, async () => {
+      try {
+        await api('/api/v1/clients/' + encodeURIComponent(b.dataset.renameSave) + '/name',
+          { method: 'PUT', body: { name: input ? input.value.trim() : '' } });
+        toast(t('saved'), 'success');
+      } catch (e) { toastErr(e); }
+    });
+  }));
   filterTable(document.getElementById('client-search'), el);
   document.getElementById('clients-refresh').addEventListener('click', () => renderShell());
   if (!canWrite()) return;
@@ -3075,6 +3389,11 @@ function settingsFieldsHtml(settings, sys) {
       value: settings.cache_min_ttl != null ? settings.cache_min_ttl : '' }) +
     fieldHtml({ name: 'cache_max_ttl', label: t('cache_max_ttl'), type: 'number', ltr: true, min: 0,
       value: settings.cache_max_ttl != null ? settings.cache_max_ttl : '' }) +
+    fieldHtml({ name: 'alert_webhook_url', label: t('alert_webhook'), ltr: true, full: true, help: 'alert_webhook',
+      value: settings.alert_webhook_url || '', placeholder: 'https://discord.com/api/webhooks/…' }) +
+    fieldHtml({ name: 'log_retention_days', label: t('log_retention_days'), type: 'number', ltr: true, min: 0,
+      help: 'log_retention_days',
+      value: settings.log_retention_days != null ? settings.log_retention_days : '' }) +
     '</div>';
 }
 function readSettingsForm(f, base) {
@@ -3094,6 +3413,8 @@ function readSettingsForm(f, base) {
     cache_max_entries: optNum(f.cache_max_entries.value),
     cache_min_ttl: optNum(f.cache_min_ttl.value),
     cache_max_ttl: optNum(f.cache_max_ttl.value),
+    alert_webhook_url: f.alert_webhook_url ? f.alert_webhook_url.value.trim() : undefined,
+    log_retention_days: f.log_retention_days ? optNum(f.log_retention_days.value) : undefined,
   });
   return body;
 }
@@ -3105,8 +3426,19 @@ VIEWS.settings = async (el) => {
       api('/api/v1/system').catch(() => null),
     ]);
   } catch (e) { return viewError(el, e); }
+  const [resources, updateInfo] = await Promise.all([
+    fetchQuiet('/api/v1/system/resources'), fetchQuiet('/api/v1/system/update-check'),
+  ]);
   el.innerHTML =
+    updateBanner(updateInfo) +
     (sys ? heroCard(sys, {}) : '') +
+    ('<div class="grid cols-2">' + (resourcesCard(resources) || '') +
+      '<div class="card"><div class="card-head"><h2>' + icon('bell') + esc(t('alert_webhook')) + help('alert_webhook') + '</h2></div>' +
+      '<p class="small muted">' + esc(helpText('alert_webhook')) + '</p>' +
+      '<div class="toolbar" style="margin:0">' +
+      '<button type="button" class="btn" id="alert-test">' + icon('bell') + esc(t('alert_test')) + '</button>' +
+      '<button type="button" class="btn" id="cache-flush">' + icon('zap') + esc(t('cache_flush')) + help('cache_flush') + '</button>' +
+      '</div></div></div>') +
     '<div class="card"><div class="card-head"><h2>' + esc(t('general_settings')) + help('general_settings') + '</h2>' +
     (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
     '<form id="settings-form">' + settingsFieldsHtml(settings, sys) +
@@ -3115,6 +3447,13 @@ VIEWS.settings = async (el) => {
       : '<button type="submit" class="btn primary" disabled title="' + esc(t('admin_only_save')) + '">' + esc(t('save')) + '</button>') +
     '</form></div>';
   wireCopyVals(el);
+  const at = document.getElementById('alert-test');
+  if (at) at.addEventListener('click', () => withBusy(at, async () => {
+    try { await api('/api/v1/settings/alert-test', { method: 'POST', body: {} }); toast(t('alert_sent'), 'success'); }
+    catch (e) { toastErr(e); }
+  }));
+  const cf = document.getElementById('cache-flush');
+  if (cf) cf.addEventListener('click', () => withBusy(cf, flushCache));
   document.getElementById('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!claimSubmit(e.target)) return;
@@ -3183,6 +3522,59 @@ async function subscriberModal(s) {
     toast(t('saved'), 'success'); renderShell();
   } catch (e) { toastErr(e); }
 }
+
+const POLICY_CATS = ['ads', 'gambling', 'adult', 'social', 'gaming', 'streaming'];
+function policyOf(s) {
+  const p = (s && s.policy) || {};
+  const cats = p.categories || p || {};
+  const blockedCats = Array.isArray(p.block_categories) ? p.block_categories : [];
+  const get = (k) => blockedCats.includes(k) || !!(cats[k] != null ? cats[k] : cats['block_' + k]);
+  const out = { categories: {}, safe_search: !!(p.safe_search != null ? p.safe_search : p.safeSearch),
+    custom_block: linesToArray(p.custom_block || p.block_domains || []),
+    custom_allow: linesToArray(p.custom_allow || p.allow_domains || []) };
+  POLICY_CATS.forEach((k) => { out.categories[k] = get(k); });
+  return out;
+}
+async function policyModal(s) {
+  const pol = policyOf(s);
+  const catRow = (k) =>
+    '<div class="master-row"><div class="master-main"><b>' + esc(t('pol_' + k)) + '</b></div>' +
+    switchHtml('data-pol-cat="' + k + '"', pol.categories[k]) + '</div>';
+  const html = modalHead(t('policy_title') + ' — ' + (s.username || '')) +
+    '<form id="policy-form"><div class="modal-body">' +
+    '<p class="small muted" style="margin-top:0">' + esc(helpText('policy')) + '</p>' +
+    '<h3 class="sub-head">' + esc(t('policy_cats')) + help('policy') + '</h3>' +
+    POLICY_CATS.map(catRow).join('') +
+    '<div class="master-row"><div class="master-main"><b>' + esc(t('safe_search')) + help('safe_search') + '</b>' +
+    '<span class="small muted">' + esc(helpText('safe_search')) + '</span></div>' +
+    switchHtml('name="safe_search"', pol.safe_search) + '</div>' +
+    '<div class="form-grid" style="margin-top:1rem">' +
+    fieldHtml({ name: 'custom_block', label: t('custom_block'), type: 'textarea', ltr: true,
+      value: pol.custom_block.join('\n'), placeholder: 'example.com' }) +
+    fieldHtml({ name: 'custom_allow', label: t('custom_allow'), type: 'textarea', ltr: true,
+      value: pol.custom_allow.join('\n'), placeholder: 'example.com' }) +
+    '</div></div>' +
+    '<div class="modal-foot"><button type="button" class="btn ghost" data-modal-cancel>' + esc(t('cancel')) + '</button>' +
+    '<button type="submit" class="btn primary">' + esc(t('save')) + '</button></div></form>';
+  const promise = openModal(html, true);
+  wireModalCancel();
+  const form = document.getElementById('policy-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!claimSubmit(form)) return;
+    const categories = {};
+    form.querySelectorAll('[data-pol-cat]').forEach((c) => { categories[c.dataset.polCat] = c.checked; });
+    const body = { block_categories: Object.keys(categories).filter((k) => categories[k]), categories,
+      safe_search: form.querySelector('[name="safe_search"]').checked,
+      custom_block: linesToArray(form.querySelector('[name="custom_block"]').value),
+      custom_allow: linesToArray(form.querySelector('[name="custom_allow"]').value) };
+    try {
+      await api('/api/v1/subscribers/' + encodeURIComponent(s.id) + '/policy', { method: 'PUT', body });
+      toast(t('saved'), 'success'); closeModal(true); renderShell();
+    } catch (err) { toastErr(err); }
+  });
+  return promise;
+}
 VIEWS.subscribers = async (el) => {
   let sys = {}, smart = null, subs;
   try { sys = await api('/api/v1/system'); } catch (e) { sys = {}; }
@@ -3242,6 +3634,7 @@ VIEWS.subscribers = async (el) => {
             '<td class="nowrap">' + fmtBytes(s.traffic_bytes_24h != null ? s.traffic_bytes_24h : s.traffic_bytes) + '</td>' +
             '<td>' + (canWrite()
               ? '<div class="row-actions">' +
+                '<button type="button" class="btn sm" data-policy="' + esc(s.id) + '">' + icon('sliders') + esc(t('policy')) + '</button>' +
                 '<button type="button" class="icon-btn" data-reset-pw="' + esc(s.id) + '" title="' + esc(t('reset_password')) + '">' + icon('key') + '</button>' +
                 '<button type="button" class="icon-btn" data-edit="' + esc(s.id) + '" title="' + esc(t('edit')) + '">' + icon('pencil') + '</button>' +
                 '<button type="button" class="icon-btn danger" data-del="' + esc(s.id) + '" title="' + esc(t('delete')) + '">' + icon('trash') + '</button></div>'
@@ -3284,6 +3677,10 @@ VIEWS.subscribers = async (el) => {
       toast(t('deleted'), 'success'); renderShell();
     } catch (e) { toastErr(e); }
   }));
+  el.querySelectorAll('[data-policy]').forEach((b) => b.addEventListener('click', () => {
+    const s = subs.find((x) => sameId(x.id, b.dataset.policy));
+    if (s) policyModal(s);
+  }));
   el.querySelectorAll('[data-reset-pw]').forEach((b) => b.addEventListener('click', async () => {
     const s = subs.find((x) => sameId(x.id, b.dataset.resetPw));
     const v = await formModal({
@@ -3304,6 +3701,84 @@ VIEWS.subscribers = async (el) => {
       if (!(await confirmDelete(s ? s.username : id))) return;
       try {
         await api('/api/v1/subscribers/' + encodeURIComponent(id), { method: 'DELETE' });
+        toast(t('deleted'), 'success'); renderShell();
+      } catch (e) { toastErr(e); }
+    });
+};
+
+
+/* ============================== DNS rewrites ============================== */
+async function rewriteModal(r) {
+  const v = await formModal({
+    title: r ? t('rewrite_edit') : t('rewrite_new'),
+    submitLabel: r ? t('save') : t('create'),
+    intro: '<p class="small muted" style="margin:0 0 1rem">' + esc(t('rewrite_explain')) + '</p>',
+    fields: [
+      { name: 'domain', label: t('domain'), required: true, ltr: true, value: r ? r.domain : '', placeholder: 'example.com' },
+      { name: 'type', label: t('type'), type: 'select', required: true, value: r ? (r.qtype || r.type || 'A') : 'A',
+        options: ['A', 'AAAA', 'CNAME'].map((x) => ({ value: x, label: x })) },
+      { name: 'answer', label: t('rewrite_answer'), required: true, ltr: true, help: 'rewrite_answer',
+        value: r ? r.answer : '', placeholder: '203.0.113.10' },
+      { name: 'note', label: t('note') + ' (' + t('optional') + ')', full: true, value: r ? (r.note || '') : '' },
+      { name: 'enabled', label: t('enabled'), type: 'checkbox', value: r ? r.enabled !== false : true, full: true },
+    ],
+  });
+  if (!v) return;
+  const body = { domain: v.domain.trim().toLowerCase(), qtype: v.type, answer: v.answer.trim(),
+    note: v.note || null, enabled: !!v.enabled };
+  try {
+    if (r) await api('/api/v1/rewrites/' + encodeURIComponent(r.id), { method: 'PUT', body });
+    else await api('/api/v1/rewrites', { method: 'POST', body });
+    toast(r ? t('updated') : t('created'), 'success'); renderShell();
+  } catch (e) { toastErr(e); }
+}
+VIEWS.rewrites = async (el) => {
+  let rows;
+  try { rows = items(await api('/api/v1/rewrites')); }
+  catch (e) { return viewError(el, e); }
+  el.innerHTML =
+    '<div class="card"><div class="card-head"><h2>' + esc(t('rewrites')) + help('rewrites') + '</h2><span class="spacer"></span>' +
+    writeBtn('<button type="button" class="btn sm primary" id="rewrite-new">' + icon('plus') + esc(t('rewrite_new')) + '</button>') +
+    '</div><p class="small muted">' + esc(t('rewrite_explain')) + '</p>' +
+    '<div class="toolbar"><input class="input" id="rewrite-search" type="search" placeholder="' + esc(t('search')) + '"></div>' +
+    (rows.length
+      ? '<div class="table-wrap"><table><thead><tr>' +
+        [t('domain'), t('type'), t('rewrite_answer'), t('enabled'), t('note'), '']
+          .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+        rows.map((r) =>
+          '<tr data-search="' + esc(((r.domain || '') + ' ' + (r.answer || '') + ' ' + (r.note || '')).toLowerCase()) + '">' +
+          '<td><span class="dom-cell">' + domainAvatar(r.domain) + '<b class="mono ltr">' + esc(r.domain) + '</b></span></td>' +
+          '<td><span class="tag">' + esc(r.qtype || r.type || 'A') + '</span></td>' +
+          '<td class="mono ltr">' + esc(r.answer) + '</td>' +
+          '<td>' + switchHtml('data-rewrite-enabled="' + esc(r.id) + '"' + (canWrite() ? '' : ' disabled'), r.enabled !== false) + '</td>' +
+          '<td>' + esc(r.note || '—') + '</td>' +
+          '<td>' + actionBtns(r.id, r.domain) + '</td></tr>').join('') +
+        '</tbody></table></div>'
+      : emptyHtml(null, writeBtn('<button type="button" class="btn primary sm" id="rewrite-new2">' +
+          icon('plus') + esc(t('rewrite_new')) + '</button>'))) + '</div>';
+  filterTable(document.getElementById('rewrite-search'), el);
+  ['rewrite-new', 'rewrite-new2'].forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener('click', () => rewriteModal(null));
+  });
+  el.querySelectorAll('[data-rewrite-enabled]').forEach((c) => c.addEventListener('change', () => {
+    const wanted = c.checked;
+    const r = rows.find((x) => sameId(x.id, c.dataset.rewriteEnabled));
+    withBusy(c, async () => {
+      try {
+        await api('/api/v1/rewrites/' + encodeURIComponent(c.dataset.rewriteEnabled),
+          { method: 'PUT', body: Object.assign({}, r, { enabled: wanted }) });
+        toast(t('saved'), 'success');
+      } catch (e) { c.checked = !wanted; toastErr(e); }
+    });
+  }));
+  wireRowActions(el,
+    (id) => rewriteModal(rows.find((x) => sameId(x.id, id))),
+    async (id) => {
+      const r = rows.find((x) => sameId(x.id, id));
+      if (!(await confirmDelete(r ? r.domain : id))) return;
+      try {
+        await api('/api/v1/rewrites/' + encodeURIComponent(id), { method: 'DELETE' });
         toast(t('deleted'), 'success'); renderShell();
       } catch (e) { toastErr(e); }
     });

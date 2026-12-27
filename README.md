@@ -93,6 +93,12 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
 - **داشبورد و گزارش:** آمار کوئری‌ها، لاگ کوئری، لاگ ممیزی (Audit)،
   ابزار Lookup در پنل.
 - **پشتیبان‌گیری:** اکسپورت/ری‌استور کامل به‌صورت JSON.
+- **بازنویسی DNS و سیاست هر مشترک (v0.4.0):** پاسخ مستقیم دلخواه برای
+  دامنه‌ها (Rewrite)، و برای هر مشترک: بلاک دسته‌ای (تبلیغات، قمار،
+  بزرگسال، اجتماعی، گیمینگ، استریم)، جستجوی امن (Safe Search)، لیست
+  بلاک/مجاز اختصاصی؛ نام دوستانه برای کلاینت‌ها، آمار منابع سیستم و
+  بررسی آپدیت، هشدار وب‌هوک (فیل‌اور و خطای بلاک‌لیست)، نگهداری لاگ
+  بر اساس روز و تاریخچهٔ ساعتی، و آمار مصرف در پورتال مشترک.
 - **API:** REST کامل زیر `/api/v1` — مرجع در [docs/API.md](docs/API.md).
 
 > اسکرین‌شات: به‌زودی اضافه می‌شود. (تصویر ساختگی در این مخزن قرار نمی‌گیرد.)
@@ -274,6 +280,12 @@ Update: `sudo bash update.sh` · Uninstall: `sudo bash uninstall.sh`
 - **Dashboard & logs:** query statistics, query log, audit log, in-panel
   lookup tool.
 - **Backup:** full JSON export/restore.
+- **DNS rewrites & per-subscriber policy (v0.4.0):** direct custom
+  answers for domains, and per subscriber: category blocking
+  (ads/gambling/adult/social/gaming/streaming), safe search, custom
+  block/allow lists; named clients, system resources + update check,
+  alert webhook (failover/blocklist failure), day-based log retention
+  with hourly history, and portal usage stats.
 - **API:** complete REST API under `/api/v1` — see [docs/API.md](docs/API.md).
 
 > Screenshots: coming soon. (No fake images are shipped in this repo.)

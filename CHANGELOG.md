@@ -4,6 +4,41 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-27
+
+### Added
+- **DNS rewrites:** admin-defined direct answers (`rewrites` table,
+  CRUD `/api/v1/rewrites`). Suffix-matched (exact or parent domain),
+  A/AAAA/CNAME (a CNAME rewrite also answers A/AAAA), longest domain
+  wins, logged as `REWRITE` (category `normal`).
+- **Per-subscriber policy:** `block_categories`
+  (ads/gambling/adult/social/gaming/streaming curated starter lists),
+  `safe_search` (google.* → forcesafesearch.google.com, bing →
+  strict.bing.com, youtube → restrict.youtube.com), `custom_block`,
+  `custom_allow` (allow wins over every block). Included in
+  `GET /subscribers`, set via `PUT /subscribers/{id}/policy`; policy
+  blocks log `BLOCKED_POLICY` (category `blocked`).
+- **Named clients:** `PUT /clients/{ip}/name` (empty clears),
+  `GET /clients` aggregates query counts/blocked/last-seen with the
+  friendly name and subscriber username; enriched query/SNI rows gain
+  `client_name`.
+- **System:** `GET /system/resources` (CPU/memory/disk/uptime/load,
+  version, Python, DB size, log rows, cache entries),
+  `POST /system/cache/flush`, `GET /system/update-check` (GitHub
+  VERSION, 6h cache, graceful offline).
+- **Alert webhook:** `alert_webhook_url` setting +
+  `POST /settings/alert-test`; fires (background thread, never blocks)
+  on game-server failover and blocklist refresh failure with
+  `{text,event,ts}` JSON.
+- **Log retention + history:** `log_retention_days` (default 30,
+  0 = forever) with hourly prune of query/SNI/audit logs;
+  `GET /analytics/history?days=7` hourly total/blocked/refused/smart/
+  cache buckets (days capped at 30, gaps filled).
+- **Portal usage:** `GET /portal/api/usage` — today, last 7 days and
+  top domains for the logged-in subscriber.
+- Backups include rewrites, subscriber policies and client names;
+  migrations are idempotent on existing databases.
+
 ## [0.3.2] - 2026-12-27
 
 ### Added

@@ -26,6 +26,9 @@ fa: {
   public_note:'حالت عمومی روشن است؛ حتی بدون ثبت آی‌پی هم DNS کار می‌کند، ولی ثبت کردن ضرری ندارد.',
   help_register:'با این دکمه آی‌پی فعلی اینترنت شما ثبت می‌شود تا سرور شما را بشناسد و جواب بدهد. اگر آی‌پی‌تان عوض شد، دوباره همین دکمه را بزنید.',
   help_dns:'این آدرس را در تنظیمات DNS دستگاهتان وارد کنید؛ آموزش هر دستگاه پایین همین صفحه هست.',
+  usage:'مصرف شما', usage_today:'درخواست‌های امروز', usage_week:'۷ روز گذشته',
+  usage_blocked:'تبلیغ مسدودشده', usage_top:'پرتکرارترین دامنه‌ها', usage_none:'هنوز مصرفی ثبت نشده است.',
+  help_usage:'چند بار از DNS استفاده کرده‌اید و چند تبلیغ برایتان مسدود شده است.',
   tabs:{windows:'ویندوز',android:'اندروید',ios:'آیفون',ps:'پلی‌استیشن',xbox:'ایکس‌باکس',router:'مودم'},
 },
 en: {
@@ -53,6 +56,9 @@ en: {
   public_note:'Public mode is on; DNS works even without registering, but registering does no harm.',
   help_register:'This registers your current internet IP so the server recognizes you. If your IP changes, tap it again.',
   help_dns:'Enter this address in your device DNS settings; guides for each device are below.',
+  usage:'Your usage', usage_today:'Requests today', usage_week:'Last 7 days',
+  usage_blocked:'Ads blocked', usage_top:'Top domains', usage_none:'No usage recorded yet.',
+  help_usage:'How often you used the DNS and how many ads were blocked for you.',
   tabs:{windows:'Windows',android:'Android',ios:'iPhone',ps:'PlayStation',xbox:'Xbox',router:'Router'},
 }};
 const GUIDES = {
@@ -77,7 +83,31 @@ try { lang = localStorage.getItem('giksdns_lang') === 'en' ? 'en' : 'fa'; } catc
 const t = (k) => I18N[lang][k] || I18N.en[k] || k;
 const esc = (v) => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;')
   .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-let me = null, guideTab = 'windows';
+let me = null, guideTab = 'windows', usage = null;
+const num = (v) => (v == null || isNaN(Number(v)) ? '—' : Number(v).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US'));
+function usageCard() {
+  if (!usage) return '';
+  const today = usage.today || {};
+  const week = usage.last_7_days || usage.week || usage.last7days || {};
+  const top = usage.top_domains || usage.top || [];
+  const stat = (label, val) => '<div class="usage-stat"><b>' + num(val) + '</b><span>' + esc(label) + '</span></div>';
+  return '<div class="card usage-card"><h2>' + esc(t('usage')) + helpBtn('help_usage') + '</h2>' +
+    '<div class="usage-grid">' +
+    stat(t('usage_today'), today.queries != null ? today.queries : today.count) +
+    stat(t('usage_week'), week.queries != null ? week.queries : week.count) +
+    stat(t('usage_blocked'), (today.blocked || 0) + (week.blocked && week !== today ? 0 : 0) || today.blocked) +
+    '</div>' +
+    (top.length
+      ? '<h3 class="usage-top-title">' + esc(t('usage_top')) + '</h3>' + top.slice(0, 5).map((r) => {
+          const name = r.qname || r.domain || r.name || r;
+          const count = r.count != null ? r.count : r.queries;
+          const max = Math.max.apply(null, top.map((x) => Number(x.count != null ? x.count : x.queries) || 0).concat([1]));
+          return '<div class="usage-row"><span class="mono">' + esc(name) + '</span>' +
+            '<span class="usage-track"><span class="usage-bar" style="width:' +
+            Math.max(3, (Number(count) || 0) / max * 100) + '%"></span></span><b>' + num(count) + '</b></div>';
+        }).join('')
+      : '<p class="muted small">' + esc(t('usage_none')) + '</p>') + '</div>';
+}
 function toast(msg, kind) {
   const el = document.createElement('div');
   el.className = 'toast' + (kind ? ' ' + kind : ''); el.textContent = msg;
@@ -152,6 +182,7 @@ document.addEventListener('click', (e) => {
   } else tipEl.classList.remove('show');
 });
 function shell(inner) {
+  try { document.documentElement.dataset.accent = localStorage.getItem('giksdns_accent') || 'blurple'; } catch (e) { /* ignore */ }
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
   document.title = 'GiksDNS — ' + t('title');
@@ -225,6 +256,7 @@ function renderMe() {
     (me.access_mode === 'public' ? '<p class="small muted">' + esc(t('public_note')) + '</p>' : '') +
     '<div style="margin-top:1.1rem;display:flex;align-items:center;gap:.4rem"><button type="button" class="btn primary big" id="register-btn" style="flex:1">' +
     esc(t('register_btn')) + '</button>' + helpBtn('help_register') + '</div></div>' +
+    usageCard() +
     '<div class="card"><h2>' + esc(t('dns_title')) + helpBtn('help_dns') + '</h2>' +
     addr(t('dns_ip'), dns.ipv4 || dns.ip) + addr(t('doh'), dns.doh_url) + addr(t('dot'), dns.dot_host) +
     (me.smartdns_enabled ? '<p class="small muted">' + esc(t('smart_note')) + '</p>' : '') + '</div>' +
@@ -289,6 +321,7 @@ function renderMe() {
 }
 async function loadMe() {
   me = await api('/api/v1/portal/me');
+  try { usage = await api('/api/v1/portal/api/usage'); } catch (e) { usage = null; }
   renderMe();
 }
 (async function init() {

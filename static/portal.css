@@ -131,3 +131,24 @@ html[data-theme="light"] .error{color:var(--danger)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+/* ===== v0.4 portal polish + usage ===== */
+html[data-accent="green"]{--accent:#23a55a;--accent2:#1a7f45;--accent3:#3dd68c}
+html[data-accent="pink"]{--accent:#eb459e;--accent2:#c2185b;--accent3:#ff7ac0}
+html[data-accent="orange"]{--accent:#e67e22;--accent2:#c25e10;--accent3:#ffb26b}
+.card{animation:portalIn .4s cubic-bezier(.22,1,.36,1) both}
+@keyframes portalIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.btn{transition:transform .16s cubic-bezier(.34,1.56,.64,1),background .18s,box-shadow .18s}
+.btn:hover{transform:translateY(-1px)} .btn:active{transform:scale(.96)}
+.usage-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.8rem;margin-bottom:1rem}
+.usage-stat{background:var(--surface2,rgba(255,255,255,.07));border:1px solid var(--border-soft,rgba(255,255,255,.1));border-radius:18px;padding:1rem .6rem;text-align:center}
+.usage-stat b{display:block;font-size:1.55rem;line-height:1.2;color:var(--accent3,#8b9bff)}
+.usage-stat span{font-size:.8rem;opacity:.75}
+.usage-top-title{margin:.4rem 0 .7rem;font-size:.95rem}
+.usage-row{display:flex;align-items:center;gap:.7rem;padding:.35rem 0}
+.usage-row .mono{flex:0 1 45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:left}
+.usage-track{flex:1;height:9px;border-radius:99px;background:rgba(128,128,128,.22);overflow:hidden}
+.usage-bar{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent,#5865f2),var(--accent3,#8b9bff));animation:usageGrow .8s cubic-bezier(.22,1,.36,1) both;transform-origin:left}
+@keyframes usageGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(max-width:560px){.usage-grid{grid-template-columns:repeat(3,1fr);gap:.5rem}.usage-stat b{font-size:1.2rem}}
+@media (prefers-reduced-motion:reduce){.card,.usage-bar{animation:none}}

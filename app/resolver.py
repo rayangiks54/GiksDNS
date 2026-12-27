@@ -6,6 +6,7 @@ per-client overrides), ANY refusal (in the engine), UDP truncation (in the
 engine), negative caching, serve-stale, and a remotely refreshed blocklist.
 """
 import ipaddress
+import json
 import queue
 import re
 import secrets
@@ -15,7 +16,7 @@ import threading
 import time
 import urllib.request
 
-from . import dns_wire
+from . import alerts, dns_wire
 from .smartdns import SmartDNS
 
 # Small built-in starter lists. Users extend them via custom allow/deny lists
@@ -30,6 +31,122 @@ MALWARE_DOMAINS = {
     "malware.testing.google.test", "testsafebrowsing.appspot.com",
     "phishing.example", "malware.example",
 }
+
+# Per-subscriber content-policy categories (v0.4.0). Curated starter
+# suffix lists, honestly not exhaustive: they cover the best-known
+# services in each category; admins extend them per subscriber with
+# custom_block/custom_allow, and the global remote blocklist still
+# applies on top for ads/malware.
+POLICY_CATEGORIES = {
+    "ads": ADS_DOMAINS | {
+        "ads.google.com", "pagead2.googlesyndication.com", "admob.com",
+        "amazon-adsystem.com", "adsystem.com", "doubleverify.com",
+        "adsafeprotected.com", "serving-sys.com", "2mdn.net",
+        "media.net", "mgid.com", "revcontent.com", "content.ad",
+        "popads.net", "propellerads.com", "adsterra.com",
+        "exoclick.com", "juicyads.com", "trafficjunky.com",
+    },
+    "gambling": {
+        "bet365.com", "betway.com", "pokerstars.com", "888casino.com", "888poker.com",
+        "williamhill.com", "ladbrokes.com", "coral.co.uk", "bwin.com",
+        "unibet.com", "betfair.com", "paddypower.com", "skybet.com",
+        "draftkings.com", "fanduel.com", "betmgm.com", "caesars.com",
+        "stake.com", "rollbit.com", "bc.game", "1xbet.com",
+        "22bet.com", "melbet.com", "mostbet.com", "pinup.com",
+        "casino.com", "slots.com", "jackpotcity.com", "spinpalace.com",
+    },
+    "adult": {
+        "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com",
+        "redtube.com", "youporn.com", "tube8.com", "spankbang.com",
+        "onlyfans.com", "fansly.com", "chaturbate.com",
+        "livejasmin.com", "stripchat.com", "bongacams.com",
+        "cam4.com", "myfreecams.com", "brazzers.com", "bangbros.com",
+        "realitykings.com", "naughtyamerica.com", "adultfriendfinder.com",
+        "ashleymadison.com", "fetlife.com", "literotica.com",
+        "nhentai.net", "hanime.tv", "rule34.xxx", "e621.net",
+    },
+    "social": {
+        "facebook.com", "fb.com", "fbcdn.net", "instagram.com",
+        "cdninstagram.com", "x.com", "twitter.com", "twimg.com",
+        "tiktok.com", "tiktokcdn.com", "snapchat.com", "sc-cdn.net",
+        "reddit.com", "redd.it", "pinterest.com", "pinimg.com",
+        "linkedin.com", "licdn.com", "threads.net", "telegram.org",
+        "t.me", "whatsapp.com", "whatsapp.net", "discord.com",
+        "discord.gg", "vk.com", "weibo.com", "tumblr.com",
+    },
+    "gaming": {
+        "steampowered.com", "steamcommunity.com", "epicgames.com",
+        "riotgames.com", "leagueoflegends.com", "playvalorant.com",
+        "ea.com", "origin.com", "ubisoft.com", "battle.net",
+        "blizzard.com", "minecraft.net", "mojang.com", "roblox.com",
+        "fortnite.com", "pubg.com", "activision.com",
+        "callofduty.com", "rockstargames.com", "gog.com",
+        "playstation.com", "xbox.com", "nintendo.com", "twitch.tv",
+        "faceit.com", "esea.net", "itch.io", "kongregate.com",
+        "miniclip.com", "poki.com", "crazygames.com",
+    },
+    "streaming": {
+        "youtube.com", "ytimg.com", "googlevideo.com", "netflix.com",
+        "nflxvideo.net", "nflximg.net", "hulu.com", "disneyplus.com",
+        "hbomax.com", "max.com", "primevideo.com", "twitch.tv",
+        "ttvnw.net", "spotify.com", "scdn.co", "soundcloud.com",
+        "deezer.com", "tidal.com", "vimeo.com", "dailymotion.com",
+        "aparat.com", "namava.ir", "filimo.com", "crunchyroll.com",
+        "peacocktv.com", "paramountplus.com", "apple.com",
+        "music.apple.com", "tv.apple.com",
+    },
+}
+POLICY_CATEGORY_KEYS = tuple(POLICY_CATEGORIES)
+
+# Safe-search rewrite targets (v0.4.0).
+SAFE_SEARCH_TARGETS = {
+    "bing": "strict.bing.com",
+    "youtube": "restrict.youtube.com",
+    "google": "forcesafesearch.google.com",
+}
+
+
+def safe_search_target(qname):
+    """CNAME target when qname is a search host safe-search covers."""
+    name = (qname or "").rstrip(".").lower()
+    if name in ("bing.com", "www.bing.com"):
+        return SAFE_SEARCH_TARGETS["bing"]
+    if name in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+        return SAFE_SEARCH_TARGETS["youtube"]
+    parts = name.split(".")
+    # google.com / www.google.co.uk / search.google.de ... but not
+    # mail.google.com, googleapis.com or the target itself.
+    if "google" in parts:
+        idx = parts.index("google")
+        host = parts[:idx]
+        tld = parts[idx + 1:]
+        if (host in ([], ["www"], ["search"])
+                and 1 <= len(tld) <= 2
+                and all(p.isalpha() and 2 <= len(p) <= 10 for p in tld)
+                and name != SAFE_SEARCH_TARGETS["google"]):
+            return SAFE_SEARCH_TARGETS["google"]
+    return None
+
+
+def default_policy():
+    return {"block_categories": [], "safe_search": False,
+            "custom_block": [], "custom_allow": []}
+
+
+def parse_policy_row(row):
+    policy = default_policy()
+    if not row:
+        return policy
+    for key in ("block_categories", "custom_block", "custom_allow"):
+        try:
+            value = json.loads(row.get(key) or "[]")
+        except (TypeError, ValueError):
+            value = []
+        if isinstance(value, list):
+            policy[key] = [str(v).lower() for v in value]
+    policy["safe_search"] = bool(row.get("safe_search"))
+    return policy
+
 
 NEGATIVE_CACHE_TTL = 60        # NXDOMAIN / NODATA caching
 STALE_MAX_AGE = 3600           # serve-stale window after expiry
@@ -155,6 +272,13 @@ class DNSCache:
                     del self._data[key]
             self._data[(qname.lower(), qtype.upper())] = (time.time() + ttl, packet)
 
+    def clear(self):
+        """Flush every entry; returns how many were dropped."""
+        with self._lock:
+            count = len(self._data)
+            self._data.clear()
+            return count
+
     def hit_rate(self):
         total = self.hits + self.misses
         return round(100.0 * self.hits / total, 1) if total else 0.0
@@ -175,6 +299,10 @@ class Resolver:
         self._remote_lock = threading.Lock()
         self._custom_cache = None        # (loaded_at, allow_set, deny_set)
         self._custom_lock = threading.Lock()
+        self._rewrite_cache = None       # (loaded_at, [rewrite rows])
+        self._rewrite_lock = threading.Lock()
+        self._policy_cache = {}          # client_ip -> (loaded_at, policy|None)
+        self._policy_lock = threading.Lock()
 
     # -- settings helpers ------------------------------------------------------
     def _setting_float(self, key, default):
@@ -324,6 +452,12 @@ class Resolver:
             except Exception as err:  # network/parse failure: keep old list
                 errors.append(f"{url}: {err}")
         if not domains:
+            if errors:
+                alerts.send_alert(
+                    self.db, "blocklist_refresh_failed",
+                    "GiksDNS: blocklist refresh failed: "
+                    + "; ".join(errors)[:500],
+                    {"errors": errors})
             return {"count": len(self.remote_domains()), "errors": errors,
                     "updated": False}
         now = time.time()
@@ -501,6 +635,92 @@ class Resolver:
         return [r or {"ip": ips[i], "ok": False, "latency_ms": None}
                 for i, r in enumerate(results)]
 
+    # -- DNS rewrites (v0.4.0) ---------------------------------------------------
+    def _rewrites(self):
+        with self._rewrite_lock:
+            cached = self._rewrite_cache
+            if cached and time.time() - cached[0] < 5:
+                return cached[1]
+            try:
+                rows = self.db.query(
+                    "SELECT * FROM rewrites WHERE enabled=1")
+            except Exception:
+                rows = []
+            self._rewrite_cache = (time.time(), rows)
+            return rows
+
+    def invalidate_rewrites(self):
+        with self._rewrite_lock:
+            self._rewrite_cache = None
+
+    def find_rewrite(self, qname, qtype):
+        """Best enabled rewrite for qname/qtype, or None.
+
+        Suffix match (exact or parent domain); a CNAME rewrite answers
+        A/AAAA/CNAME queries. Longest domain wins, exact qtype beats a
+        CNAME rewrite on the same domain.
+        """
+        name = (qname or "").rstrip(".").lower()
+        qtype = (qtype or "").upper()
+        best, best_key = None, None
+        for row in self._rewrites():
+            domain = (row.get("domain") or "").lower()
+            rtype = (row.get("qtype") or "A").upper()
+            if not (name == domain or name.endswith("." + domain)):
+                continue
+            if rtype == qtype:
+                exact = 1
+            elif rtype == "CNAME" and qtype in ("A", "AAAA", "CNAME"):
+                exact = 0
+            else:
+                continue
+            key = (len(domain), exact)
+            if best_key is None or key > best_key:
+                best, best_key = row, key
+        return best
+
+    # -- per-subscriber policy (v0.4.0) -------------------------------------------
+    def policy_for_client(self, client_ip):
+        """Policy dict for a registered subscriber IP, else None.
+
+        Cached briefly per IP; the API invalidates on policy/subscriber
+        changes so edits take effect immediately.
+        """
+        with self._policy_lock:
+            cached = self._policy_cache.get(client_ip)
+            if cached and time.time() - cached[0] < 5:
+                return cached[1]
+        policy = None
+        subscriber = self.smart.subscriber_for_ip(client_ip)
+        if subscriber is not None:
+            try:
+                row = self.db.query_one(
+                    "SELECT * FROM subscriber_policies"
+                    " WHERE subscriber_id=?", (subscriber["id"],))
+            except Exception:
+                row = None
+            policy = parse_policy_row(row)
+        with self._policy_lock:
+            if len(self._policy_cache) > 10000:
+                self._policy_cache.clear()
+            self._policy_cache[client_ip] = (time.time(), policy)
+        return policy
+
+    def invalidate_policies(self):
+        with self._policy_lock:
+            self._policy_cache.clear()
+
+    def _blocked_answer(self, query, result):
+        q = query.questions[0]
+        if (self.db.get_setting("block_response", "nxdomain") == "zero"
+                and q.qtype in ("A", "AAAA")):
+            content = "0.0.0.0" if q.qtype == "A" else "::"
+            record = {"type": q.qtype, "content": content, "ttl": 60}
+            return (dns_wire.build_response(query, 0, [(q.name, record)]),
+                    result, 1, 0)
+        return (dns_wire.build_response(query, dns_wire.RCODE_NXDOMAIN, []),
+                result, 1, 0)
+
     # -- main entry ----------------------------------------------------------------
     def resolve_wire(self, query, client_ip, protocol="udp"):
         """Return (response_bytes, result_label, blocked, cache_hit)."""
@@ -521,14 +741,45 @@ class Resolver:
             return dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []), "REFUSED", 0, 0
 
         profile = self.profile_for_client(client_ip, rule)
-        if self.is_blocked(q.name, profile):
-            if self.db.get_setting("block_response", "nxdomain") == "zero" and q.qtype in ("A", "AAAA"):
-                content = "0.0.0.0" if q.qtype == "A" else "::"
-                record = {"type": q.qtype, "content": content, "ttl": 60}
-                return (dns_wire.build_response(query, 0, [(q.name, record)]),
-                        "BLOCKED", 1, 0)
-            return (dns_wire.build_response(query, dns_wire.RCODE_NXDOMAIN, []),
-                    "BLOCKED", 1, 0)
+
+        # Per-subscriber policy (v0.4.0): custom_allow wins over every
+        # block (policy categories, custom_block and the global
+        # blocklist); safe-search rewrites search hosts; category /
+        # custom_block matches are BLOCKED_POLICY. Checked before the
+        # cache and SmartDNS so neither can leak a normal/smart answer
+        # past the policy.
+        policy = self.policy_for_client(client_ip)
+        policy_allowed = False
+        if policy is not None:
+            if _matches(q.name, set(policy["custom_allow"])):
+                policy_allowed = True
+            elif _matches(q.name, set(policy["custom_block"])):
+                return self._blocked_answer(query, "BLOCKED_POLICY")
+            elif any(key in POLICY_CATEGORIES
+                     and _matches(q.name, POLICY_CATEGORIES[key])
+                     for key in policy["block_categories"]):
+                return self._blocked_answer(query, "BLOCKED_POLICY")
+            elif policy["safe_search"] and q.qtype.upper() in (
+                    "A", "AAAA", "CNAME"):
+                target = safe_search_target(q.name)
+                if target:
+                    record = {"type": "CNAME", "content": target, "ttl": 60}
+                    return (dns_wire.build_response(
+                                query, 0, [(q.name, record)],
+                                authoritative=False),
+                            "SAFE_SEARCH", 0, 0)
+
+        # DNS rewrites (v0.4.0): admin-defined direct answers.
+        rewrite = self.find_rewrite(q.name, q.qtype)
+        if rewrite is not None:
+            record = {"type": rewrite["qtype"].upper(),
+                      "content": rewrite["answer"], "ttl": 60}
+            return (dns_wire.build_response(query, 0, [(q.name, record)],
+                                            authoritative=False),
+                    "REWRITE", 0, 0)
+
+        if not policy_allowed and self.is_blocked(q.name, profile):
+            return self._blocked_answer(query, "BLOCKED")
 
         # SmartDNS: authorized clients get this server's public IP for
         # enabled smart domains (the SNI proxy then relays 80/443 to the

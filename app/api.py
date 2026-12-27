@@ -6,16 +6,21 @@ import ipaddress
 import json
 import mimetypes
 import os
+import platform
 import re
+import shutil
 import secrets
 import socket
 import struct
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import auth, dns_wire, health
+from . import alerts, auth, dns_wire, health
+from .resolver import POLICY_CATEGORY_KEYS, default_policy, parse_policy_row
 from .smartdns import CATEGORY_KEYS
 from .validation import (
     ValidationError, validate_cidr, validate_domain, validate_hostname,
@@ -23,7 +28,7 @@ from .validation import (
     validate_username,
 )
 
-VERSION_FALLBACK = "0.3.2"
+VERSION_FALLBACK = "0.4.0"
 MAX_BODY_BYTES = 5 * 1024 * 1024
 SESSION_TTL = 7 * 24 * 3600
 PORTAL_SESSION_TTL = 30 * 24 * 3600
@@ -48,7 +53,8 @@ def load_version():
 QUERY_CATEGORIES = ("blocked", "refused", "smart", "cache", "error", "normal")
 
 _CATEGORY_SQL = (
-    "CASE WHEN q.blocked=1 OR q.result='BLOCKED' THEN 'blocked'"
+    "CASE WHEN q.blocked=1 OR q.result IN ('BLOCKED','BLOCKED_POLICY')"
+    " THEN 'blocked'"
     " WHEN q.result IN ('REFUSED','WHITELIST_REFUSED','RATE_LIMITED')"
     " THEN 'refused'"
     " WHEN q.result='SMART' THEN 'smart'"
@@ -60,22 +66,26 @@ _CATEGORY_SQL = (
 # MIN(id) subquery keeps exactly one row even if an IP was registered
 # twice); idx_subscriber_ips_ip makes it cheap. No N+1.
 _QUERY_SELECT = (
-    "SELECT q.*, s.username AS username, s.name AS subscriber_name"
+    "SELECT q.*, s.username AS username, s.name AS subscriber_name,"
+    " cn.name AS client_name"
     " FROM query_log q"
     " LEFT JOIN subscriber_ips si ON si.id = ("
     "   SELECT MIN(si2.id) FROM subscriber_ips si2 WHERE si2.ip = q.client_ip)"
-    " LEFT JOIN subscribers s ON s.id = si.subscriber_id")
+    " LEFT JOIN subscribers s ON s.id = si.subscriber_id"
+    " LEFT JOIN client_names cn ON cn.ip = q.client_ip")
 _SNI_SELECT = (
-    "SELECT n.*, s.username AS username, s.name AS subscriber_name"
+    "SELECT n.*, s.username AS username, s.name AS subscriber_name,"
+    " cn.name AS client_name"
     " FROM sni_log n"
     " LEFT JOIN subscriber_ips si ON si.id = ("
     "   SELECT MIN(si2.id) FROM subscriber_ips si2 WHERE si2.ip = n.client_ip)"
-    " LEFT JOIN subscribers s ON s.id = si.subscriber_id")
+    " LEFT JOIN subscribers s ON s.id = si.subscriber_id"
+    " LEFT JOIN client_names cn ON cn.ip = n.client_ip")
 
 
 def classify_query(row):
     result = (row.get("result") or "").upper()
-    if row.get("blocked") or result == "BLOCKED":
+    if row.get("blocked") or result in ("BLOCKED", "BLOCKED_POLICY"):
         return "blocked"
     if result in ("REFUSED", "WHITELIST_REFUSED", "RATE_LIMITED"):
         return "refused"
@@ -92,6 +102,7 @@ def enrich_query(row):
     row = dict(row)
     row.setdefault("username", None)
     row.setdefault("subscriber_name", None)
+    row.setdefault("client_name", None)
     row["category"] = classify_query(row)
     return row
 
@@ -100,6 +111,7 @@ def enrich_sni(row):
     row = dict(row)
     row.setdefault("username", None)
     row.setdefault("subscriber_name", None)
+    row.setdefault("client_name", None)
     return row
 
 
@@ -123,6 +135,9 @@ class App:
         self.portal_login_failures = {}
         # Cap concurrent SSE live-log streams; each polls the DB.
         self.sse_semaphore = threading.BoundedSemaphore(20)
+        # v0.4.0 update check: (checked_at, payload), 6h cache.
+        self.update_cache = None
+        self.update_lock = threading.Lock()
 
     # -- auth helpers ---------------------------------------------------------
     def csrf_for(self, session_token):
@@ -562,8 +577,21 @@ def make_handler(app):
                 return self._send(200, self._dashboard())
             if path == "/analytics" and method == "GET":
                 return self._send(200, self._analytics(query.get("hours", 24)))
+            if path == "/analytics/history" and method == "GET":
+                return self._send(200, self._analytics_history(
+                    query.get("days", 7)))
             if path == "/system" and method == "GET":
                 return self._send(200, self._system_info())
+            if path == "/system/resources" and method == "GET":
+                return self._send(200, self._system_resources())
+            if path == "/system/cache/flush" and method == "POST":
+                require_role(user, "admin", "operator")
+                flushed = app.engine.resolver.cache.clear()
+                db.audit(user, "system.cache_flush", f"flushed={flushed}",
+                         self.client_ip)
+                return self._send(200, {"ok": True, "flushed": flushed})
+            if path == "/system/update-check" and method == "GET":
+                return self._send(200, self._update_check())
             if path == "/upstreams/test" and method == "POST":
                 ups = self._as_list(body.get("upstreams"))
                 for up in ups:
@@ -602,11 +630,18 @@ def make_handler(app):
                 return self._subscribers(method, seg, body, user)
             if seg and seg[0] == "smart":
                 return self._smart(method, seg, body, user)
+            if seg and seg[0] == "rewrites":
+                return self._rewrites(method, seg, body, user)
+            if seg and seg[0] == "clients":
+                return self._clients(method, seg, body, user)
             if path == "/settings" and method == "GET":
                 return self._send(200, self._settings_view())
             if path == "/settings" and method == "PUT":
                 require_role(user, "admin")
                 return self._settings_update(body, user)
+            if path == "/settings/alert-test" and method == "POST":
+                require_role(user, "admin")
+                return self._alert_test(body, user)
             if path == "/tools/lookup" and method == "POST":
                 return self._lookup(body)
             if path == "/backup/export" and method == "GET":
@@ -620,6 +655,10 @@ def make_handler(app):
                     db.import_backup(body.get("backup") or body)
                 except ValueError as err:
                     raise ApiError(422, "backup", str(err))
+                app.engine.resolver.invalidate_custom()
+                app.engine.resolver.invalidate_rewrites()
+                app.engine.resolver.invalidate_policies()
+                app.engine.resolver.smart.invalidate_custom()
                 db.audit(user, "backup.restore", "", self.client_ip)
                 return self._send(200, {"ok": True})
             raise ApiError(404, "not_found", "endpoint not found")
@@ -687,7 +726,8 @@ def make_handler(app):
                 where.append(f"({_CATEGORY_SQL}) = ?")
                 params.append(category)
             if query.get("blocked") in ("1", "true", "yes"):
-                where.append("(q.blocked=1 OR q.result='BLOCKED')")
+                where.append("(q.blocked=1 OR q.result IN"
+                             " ('BLOCKED','BLOCKED_POLICY'))")
             client_ip = (query.get("client_ip") or "").strip()
             if client_ip:
                 where.append("q.client_ip = ?")
@@ -1303,6 +1343,8 @@ def make_handler(app):
                 "blocklist_enabled": s.get("blocklist_enabled") == "1",
                 "block_response": s.get("block_response", "nxdomain"),
                 "log_retention": int(num("log_retention", 20000)),
+                "log_retention_days": int(num("log_retention_days", 30)),
+                "alert_webhook_url": s.get("alert_webhook_url", ""),
                 "doh_public": s.get("doh_public", "1") == "1",
                 "dot_enabled": s.get("dot_enabled", "1") == "1",
                 "rate_limit_qps": num("rate_limit_qps", 50),
@@ -1372,6 +1414,22 @@ def make_handler(app):
             if body.get("log_retention") is not None:
                 db.set_setting("log_retention",
                                str(self._safe_int(body["log_retention"], 20000, 0, 1000000)))
+            if body.get("log_retention_days") is not None:
+                try:
+                    days = int(float(body["log_retention_days"]))
+                except (TypeError, ValueError):
+                    raise ValidationError("log_retention_days must be a number")
+                if not 0 <= days <= 3650:
+                    raise ValidationError(
+                        "log_retention_days must be between 0 and 3650")
+                db.set_setting("log_retention_days", str(days))
+            if body.get("alert_webhook_url") is not None:
+                try:
+                    url = alerts.validate_webhook_url(
+                        str(body["alert_webhook_url"]))
+                except ValueError as err:
+                    raise ValidationError(str(err))
+                db.set_setting("alert_webhook_url", url)
             numeric = {}
             for key, lo, hi in (("rate_limit_qps", 0, 100000),
                                 ("rate_limit_burst", 1, 1000000),
@@ -1733,7 +1791,11 @@ def make_handler(app):
                 " WHERE ts>? AND client_ip IN"
                 " (SELECT ip FROM subscriber_ips WHERE subscriber_id=?)",
                 (day_ago, row["id"]))["b"]
+            policy_row = db.query_one(
+                "SELECT * FROM subscriber_policies WHERE subscriber_id=?",
+                (row["id"],))
             return {
+                "policy": parse_policy_row(policy_row),
                 "id": row["id"], "username": row["username"],
                 "name": row.get("name"), "enabled": bool(row.get("enabled", 1)),
                 "expires_at": row.get("expires_at"),
@@ -1814,9 +1876,12 @@ def make_handler(app):
                         "SELECT * FROM subscribers WHERE id=?", (sub["id"],))))
                 if len(seg) == 2 and method == "DELETE":
                     db.execute("DELETE FROM subscribers WHERE id=?", (sub["id"],))
+                    app.engine.resolver.invalidate_policies()
                     db.audit(user, "subscriber.delete", sub["username"],
                              self.client_ip)
                     return self._send(200, {"ok": True})
+                if len(seg) == 3 and seg[2] == "policy" and method == "PUT":
+                    return self._subscriber_policy(sub, body, user)
                 if len(seg) == 3 and seg[2] == "reset-password" and method == "POST":
                     password = validate_password(body.get("password"))
                     db.execute(
@@ -1836,6 +1901,7 @@ def make_handler(app):
                     db.execute(
                         "DELETE FROM subscriber_ips WHERE id=? AND subscriber_id=?",
                         (int(seg[3]), sub["id"]))
+                    app.engine.resolver.invalidate_policies()
                     db.audit(user, "subscriber.ip_delete",
                              f"{sub['username']} ip_id={seg[3]}", self.client_ip)
                     return self._send(200, {"ok": True})
@@ -2001,6 +2067,9 @@ def make_handler(app):
                                         "item": db.query_one(
                                             "SELECT * FROM subscriber_ips"
                                             " WHERE id=?", (ip_id,))})
+            if len(seg) == 3 and seg[1] == "api" and seg[2] == "usage" \
+                    and method == "GET":
+                return self._portal_usage(sub)
             if len(seg) == 3 and seg[1] == "ips" and seg[2].isdigit() \
                     and method == "DELETE":
                 row = db.query_one(
@@ -2014,6 +2083,48 @@ def make_handler(app):
                          "portal.ip_delete", row["ip"], self.client_ip)
                 return self._send(200, {"ok": True})
             raise ApiError(404, "not_found", "endpoint not found")
+
+
+        def _portal_usage(self, sub):
+            """Usage stats for the logged-in subscriber (v0.4.0)."""
+            import datetime
+            db = app.db
+            ips = [r["ip"] for r in db.query(
+                "SELECT ip FROM subscriber_ips WHERE subscriber_id=?",
+                (sub["id"],))]
+            today = datetime.date.today()
+            days = [today - datetime.timedelta(days=6 - i) for i in range(7)]
+            starts = [datetime.datetime.combine(d, datetime.time.min)
+                      .timestamp() for d in days]
+            last_7_days = []
+            for day, start in zip(days, starts):
+                row = {"queries": 0, "blocked": 0}
+                if ips:
+                    marks = ",".join("?" * len(ips))
+                    row = db.query_one(
+                        "SELECT COUNT(*) queries,"
+                        " COALESCE(SUM(blocked),0) blocked FROM query_log"
+                        f" WHERE client_ip IN ({marks})"
+                        " AND ts>=? AND ts<?",
+                        (*ips, start, start + 86400)) or row
+                last_7_days.append({"date": day.isoformat(),
+                                    "queries": row["queries"] or 0,
+                                    "blocked": row["blocked"] or 0})
+            top_domains = []
+            if ips:
+                marks = ",".join("?" * len(ips))
+                top_domains = db.query(
+                    "SELECT qname, COUNT(*) count FROM query_log"
+                    f" WHERE client_ip IN ({marks}) AND ts>=?"
+                    " AND qname IS NOT NULL AND qname<>''"
+                    " GROUP BY qname ORDER BY count DESC, qname LIMIT 10",
+                    (*ips, starts[0]))
+            return self._send(200, {
+                "today": {"queries": last_7_days[-1]["queries"],
+                          "blocked": last_7_days[-1]["blocked"]},
+                "last_7_days": last_7_days,
+                "top_domains": top_domains,
+            })
 
         # -- SmartDNS categories / custom domains --------------------------------
         def _smart(self, method, seg, body, user):
@@ -2090,6 +2201,355 @@ def make_handler(app):
                              self.client_ip)
                     return self._send(200, {"ok": True})
             raise ApiError(404, "not_found", "endpoint not found")
+
+        # -- v0.4.0: rewrites / clients / policy / system / alerts --------------
+        @staticmethod
+        def _rewrite_view(row):
+            return {"id": row["id"], "domain": row["domain"],
+                    "answer": row["answer"], "qtype": row["qtype"],
+                    "enabled": bool(row.get("enabled", 1)),
+                    "note": row.get("note"),
+                    "created_at": row.get("created_at")}
+
+        def _validate_rewrite(self, body, current=None):
+            current = current or {}
+            domain = validate_domain(body.get("domain") or current.get("domain"))
+            qtype = str(body.get("qtype") or current.get("qtype")
+                        or "A").upper()
+            if qtype not in ("A", "AAAA", "CNAME"):
+                raise ValidationError("qtype must be A, AAAA or CNAME")
+            answer = str(body.get("answer")
+                         if body.get("answer") is not None
+                         else current.get("answer") or "").strip()
+            if not answer:
+                raise ValidationError("answer is required")
+            if qtype == "A":
+                try:
+                    answer = str(ipaddress.IPv4Address(answer))
+                except ValueError:
+                    raise ValidationError(
+                        "A rewrite answer must be a valid IPv4 address")
+            elif qtype == "AAAA":
+                try:
+                    answer = str(ipaddress.IPv6Address(answer))
+                except ValueError:
+                    raise ValidationError(
+                        "AAAA rewrite answer must be a valid IPv6 address")
+            else:
+                answer = validate_domain(answer)
+            enabled = current.get("enabled", 1)
+            if "enabled" in body:
+                enabled = 0 if body["enabled"] in (False, 0) else 1
+            note = body.get("note", current.get("note"))
+            return domain, answer, qtype, enabled, (note or None)
+
+        def _rewrites(self, method, seg, body, user):
+            db = app.db
+            if len(seg) == 1 and method == "GET":
+                return self._send(200, {"items": [
+                    self._rewrite_view(r) for r in db.query(
+                        "SELECT * FROM rewrites ORDER BY domain, qtype")]})
+            require_role(user, "admin", "operator")
+            if len(seg) == 1 and method == "POST":
+                domain, answer, qtype, enabled, note = \
+                    self._validate_rewrite(body)
+                rid = db.execute(
+                    "INSERT INTO rewrites(domain,answer,qtype,enabled,note,"
+                    "created_at) VALUES(?,?,?,?,?,?)",
+                    (domain, answer, qtype, enabled, note, time.time()))
+                app.engine.resolver.invalidate_rewrites()
+                db.audit(user, "rewrite.create",
+                         f"{domain} {qtype} {answer}", self.client_ip)
+                return self._send(201, self._rewrite_view(db.query_one(
+                    "SELECT * FROM rewrites WHERE id=?", (rid,))))
+            if len(seg) == 2 and seg[1].isdigit():
+                row = db.query_one("SELECT * FROM rewrites WHERE id=?",
+                                   (int(seg[1]),))
+                if not row:
+                    raise ApiError(404, "not_found", "rewrite not found")
+                if method == "GET":
+                    return self._send(200, self._rewrite_view(row))
+                if method == "PUT":
+                    domain, answer, qtype, enabled, note = \
+                        self._validate_rewrite(body, row)
+                    db.execute(
+                        "UPDATE rewrites SET domain=?,answer=?,qtype=?,"
+                        "enabled=?,note=? WHERE id=?",
+                        (domain, answer, qtype, enabled, note, row["id"]))
+                    app.engine.resolver.invalidate_rewrites()
+                    db.audit(user, "rewrite.update",
+                             f"{domain} {qtype} {answer}", self.client_ip)
+                    return self._send(200, self._rewrite_view(db.query_one(
+                        "SELECT * FROM rewrites WHERE id=?", (row["id"],))))
+                if method == "DELETE":
+                    db.execute("DELETE FROM rewrites WHERE id=?", (row["id"],))
+                    app.engine.resolver.invalidate_rewrites()
+                    db.audit(user, "rewrite.delete", row["domain"],
+                             self.client_ip)
+                    return self._send(200, {"ok": True})
+            raise ApiError(404, "not_found", "endpoint not found")
+
+        def _clients(self, method, seg, body, user):
+            db = app.db
+            if len(seg) == 1 and method == "GET":
+                rows = db.query(
+                    "SELECT client_ip AS ip, COUNT(*) queries,"
+                    " COALESCE(SUM(blocked),0) blocked, MAX(ts) last_seen"
+                    " FROM query_log WHERE client_ip IS NOT NULL"
+                    " AND client_ip<>'' GROUP BY client_ip")
+                by_ip = {r["ip"]: r for r in rows}
+                names = {r["ip"]: r["name"] for r in
+                         db.query("SELECT * FROM client_names")}
+                subs = {}
+                for r in db.query(
+                        "SELECT si.ip, s.username, s.name AS subscriber_name"
+                        " FROM subscriber_ips si JOIN subscribers s"
+                        " ON s.id=si.subscriber_id ORDER BY si.id"):
+                    subs.setdefault(r["ip"], r)
+                for ip in list(names) + list(subs):
+                    by_ip.setdefault(ip, {"ip": ip, "queries": 0,
+                                          "blocked": 0, "last_seen": None})
+                items = []
+                for ip, row in by_ip.items():
+                    sub = subs.get(ip) or {}
+                    items.append({
+                        "ip": ip, "client_ip": ip,
+                        "name": names.get(ip),
+                        "client_name": names.get(ip),
+                        "username": sub.get("username"),
+                        "subscriber_name": sub.get("subscriber_name"),
+                        "queries": row["queries"],
+                        "query_count": row["queries"],
+                        "blocked": row["blocked"],
+                        "last_seen": row["last_seen"],
+                    })
+                items.sort(key=lambda r: (r["last_seen"] or 0, r["queries"]),
+                           reverse=True)
+                return self._send(200, {"items": items[:500]})
+            if len(seg) == 3 and seg[2] == "name" and method == "PUT":
+                require_role(user, "admin", "operator")
+                from urllib.parse import unquote
+                ip = validate_ip(unquote(seg[1]))
+                name = str(body.get("name") or "").strip()[:128]
+                if name:
+                    db.execute(
+                        "INSERT INTO client_names(ip,name,updated_at)"
+                        " VALUES(?,?,?) ON CONFLICT(ip) DO UPDATE SET"
+                        " name=excluded.name, updated_at=excluded.updated_at",
+                        (ip, name, time.time()))
+                else:
+                    db.execute("DELETE FROM client_names WHERE ip=?", (ip,))
+                db.audit(user, "client.name", f"{ip} -> {name or '(cleared)'}",
+                         self.client_ip)
+                return self._send(200, {"ok": True, "ip": ip,
+                                        "name": name or None,
+                                        "client_name": name or None})
+            raise ApiError(404, "not_found", "endpoint not found")
+
+        def _subscriber_policy(self, sub, body, user):
+            db = app.db
+            current = parse_policy_row(db.query_one(
+                "SELECT * FROM subscriber_policies WHERE subscriber_id=?",
+                (sub["id"],)))
+            policy = dict(current)
+            if body.get("block_categories") is not None:
+                cats = body["block_categories"]
+                if not isinstance(cats, list):
+                    raise ValidationError("block_categories must be a list")
+                cats = [str(c).strip().lower() for c in cats]
+                unknown = [c for c in cats if c not in POLICY_CATEGORY_KEYS]
+                if unknown:
+                    raise ValidationError(
+                        "unknown policy categories: " + ", ".join(unknown)
+                        + " (valid: " + ", ".join(POLICY_CATEGORY_KEYS) + ")")
+                policy["block_categories"] = sorted(set(cats))
+            if body.get("safe_search") is not None:
+                policy["safe_search"] = bool(body["safe_search"])
+            for key in ("custom_block", "custom_allow"):
+                if body.get(key) is not None:
+                    values = body[key]
+                    if isinstance(values, str):
+                        values = self._as_list(values)
+                    if not isinstance(values, list) or len(values) > 500:
+                        raise ValidationError(
+                            f"{key} must be a list of at most 500 domains")
+                    policy[key] = sorted({validate_domain(v)
+                                           for v in values})
+            db.execute(
+                "INSERT INTO subscriber_policies(subscriber_id,"
+                "block_categories,safe_search,custom_block,custom_allow,"
+                "updated_at) VALUES(?,?,?,?,?,?)"
+                " ON CONFLICT(subscriber_id) DO UPDATE SET"
+                " block_categories=excluded.block_categories,"
+                " safe_search=excluded.safe_search,"
+                " custom_block=excluded.custom_block,"
+                " custom_allow=excluded.custom_allow,"
+                " updated_at=excluded.updated_at",
+                (sub["id"], json.dumps(policy["block_categories"]),
+                 1 if policy["safe_search"] else 0,
+                 json.dumps(policy["custom_block"]),
+                 json.dumps(policy["custom_allow"]), time.time()))
+            app.engine.resolver.invalidate_policies()
+            db.audit(user, "subscriber.policy", sub["username"],
+                     self.client_ip)
+            return self._send(200, dict(policy, ok=True, policy=policy))
+
+        def _alert_test(self, body, user):
+            raw = body.get("alert_webhook_url", body.get("url"))
+            if raw is None:
+                raw = app.db.get_setting("alert_webhook_url", "")
+            try:
+                url = alerts.validate_webhook_url(str(raw or ""))
+            except ValueError as err:
+                raise ValidationError(str(err))
+            if not url:
+                raise ApiError(422, "webhook",
+                               "alert webhook URL is not configured")
+            result = alerts.post_webhook(url, {
+                "text": "GiksDNS test alert", "event": "test",
+                "ts": time.time()}, timeout=5)
+            app.db.audit(user, "settings.alert_test",
+                         f"status={result['status']}", self.client_ip)
+            return self._send(200, result)
+
+        def _analytics_history(self, days):
+            days = self._safe_int(days, 7, 1, 30)
+            now_hour = int(time.time() // 3600) * 3600
+            first = now_hour - (days * 24 - 1) * 3600
+            rows = {int(r["bucket"]): r for r in app.db.query(
+                "SELECT CAST(ts/3600 AS INTEGER)*3600 AS bucket,"
+                " COUNT(*) total,"
+                " SUM(CASE WHEN blocked=1 OR result IN"
+                "   ('BLOCKED','BLOCKED_POLICY') THEN 1 ELSE 0 END) blocked,"
+                " SUM(CASE WHEN result IN ('REFUSED','WHITELIST_REFUSED',"
+                "   'RATE_LIMITED') THEN 1 ELSE 0 END) refused,"
+                " SUM(CASE WHEN result='SMART' THEN 1 ELSE 0 END) smart,"
+                " SUM(CASE WHEN cache_hit=1 OR result IN ('CACHE','STALE')"
+                "   THEN 1 ELSE 0 END) cache"
+                " FROM query_log WHERE ts>=? GROUP BY bucket", (first,))}
+            items = []
+            for i in range(days * 24):
+                bucket = first + i * 3600
+                row = rows.get(bucket) or {}
+                items.append({
+                    "hour_ts": bucket,
+                    "total": row.get("total") or 0,
+                    "blocked": row.get("blocked") or 0,
+                    "refused": row.get("refused") or 0,
+                    "smart": row.get("smart") or 0,
+                    "cache": row.get("cache") or 0,
+                })
+            return {"days": days, "items": items}
+
+        def _system_resources(self):
+            db = app.db
+            cpu_percent = None
+            try:
+                def cpu_times():
+                    with open("/proc/stat") as fh:
+                        parts = [int(v) for v in fh.readline().split()[1:]]
+                    return sum(parts), parts[3] + (parts[4] if len(parts) > 4
+                                                   else 0)
+                total1, idle1 = cpu_times()
+                time.sleep(0.05)
+                total2, idle2 = cpu_times()
+                if total2 > total1:
+                    cpu_percent = round(
+                        100.0 * (1 - (idle2 - idle1) / (total2 - total1)), 1)
+            except Exception:
+                cpu_percent = None
+            if cpu_percent is None:
+                try:
+                    cpu_percent = round(min(
+                        100.0, 100.0 * os.getloadavg()[0]
+                        / (os.cpu_count() or 1)), 1)
+                except Exception:
+                    cpu_percent = 0.0
+            memory = {"used_bytes": 0, "total_bytes": 0, "percent": 0.0}
+            try:
+                info = {}
+                with open("/proc/meminfo") as fh:
+                    for line in fh:
+                        key, _, rest = line.partition(":")
+                        info[key] = int(rest.split()[0]) * 1024
+                total = info.get("MemTotal", 0)
+                available = info.get("MemAvailable", info.get("MemFree", 0))
+                if total:
+                    memory = {"used_bytes": total - available,
+                              "total_bytes": total,
+                              "percent": round(
+                                  100.0 * (total - available) / total, 1)}
+            except Exception:
+                pass
+            disk = {"used_bytes": 0, "total_bytes": 0, "percent": 0.0}
+            try:
+                base = (os.path.dirname(os.path.abspath(db.path))
+                        if db.path != ":memory:" else "/")
+                usage = shutil.disk_usage(base)
+                disk = {"used_bytes": usage.used, "total_bytes": usage.total,
+                        "percent": round(
+                            100.0 * usage.used / usage.total, 1)
+                        if usage.total else 0.0}
+            except Exception:
+                pass
+            try:
+                with open("/proc/uptime") as fh:
+                    uptime = int(float(fh.read().split()[0]))
+            except Exception:
+                uptime = int(time.time() - app.started_at)
+            try:
+                load = [round(v, 2) for v in os.getloadavg()]
+            except Exception:
+                load = [0.0, 0.0, 0.0]
+            db_size = 0
+            if db.path != ":memory:":
+                for suffix in ("", "-wal", "-shm"):
+                    try:
+                        db_size += os.path.getsize(db.path + suffix)
+                    except OSError:
+                        pass
+            return {
+                "cpu_percent": cpu_percent,
+                "memory": memory,
+                "disk": disk,
+                "uptime_seconds": uptime,
+                "load_average": load,
+                "version": app.version,
+                "python": platform.python_version(),
+                "db_size_bytes": db_size,
+                "query_log_rows": db.query_one(
+                    "SELECT COUNT(*) c FROM query_log")["c"],
+                "cache_entries": app.engine.resolver.cache.size,
+            }
+
+        def _update_check(self):
+            now = time.time()
+            with app.update_lock:
+                cached = app.update_cache
+                if cached and now - cached[0] < 6 * 3600:
+                    return cached[1]
+            current = app.version
+            payload = {"current": current, "latest": None,
+                       "update_available": False, "error": None}
+            try:
+                request = urllib.request.Request(
+                    "https://raw.githubusercontent.com/rayangiks54/"
+                    "GiksDNS/main/VERSION",
+                    headers={"User-Agent": "GiksDNS update-check"})
+                with urllib.request.urlopen(request, timeout=5) as resp:
+                    latest = resp.read(1024).decode(
+                        "utf-8", "replace").strip()
+                if not re.match(r"^\d+(\.\d+){1,3}$", latest):
+                    raise ValueError(f"unexpected VERSION content: {latest!r}")
+                def parts(v):
+                    return tuple(int(x) for x in v.split("."))
+                payload["latest"] = latest
+                payload["update_available"] = parts(latest) > parts(current)
+            except Exception as err:  # offline is a normal state
+                payload["error"] = str(err)
+            with app.update_lock:
+                app.update_cache = (now, payload)
+            return payload
 
         # -- tools / DoH --------------------------------------------------------------
         def _lookup(self, body):

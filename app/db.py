@@ -146,6 +146,31 @@ CREATE TABLE IF NOT EXISTS sni_log (
     duration_ms REAL, result TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sni_ts ON sni_log(ts);
+-- v0.4.0: DNS rewrites, per-subscriber content policy, named clients.
+CREATE TABLE IF NOT EXISTS rewrites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    domain TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    qtype TEXT NOT NULL DEFAULT 'A',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    note TEXT,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rewrites_domain ON rewrites(domain);
+CREATE TABLE IF NOT EXISTS subscriber_policies (
+    subscriber_id INTEGER PRIMARY KEY
+        REFERENCES subscribers(id) ON DELETE CASCADE,
+    block_categories TEXT NOT NULL DEFAULT '[]',
+    safe_search INTEGER NOT NULL DEFAULT 0,
+    custom_block TEXT NOT NULL DEFAULT '[]',
+    custom_allow TEXT NOT NULL DEFAULT '[]',
+    updated_at REAL
+);
+CREATE TABLE IF NOT EXISTS client_names (
+    ip TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
 """
 
 OLD_PRIVATE_CIDRS = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
@@ -181,6 +206,9 @@ DEFAULT_SETTINGS = {
     "smartdns_enabled": "1",
     "sni_proxy_enabled": "1",
     "downloads_via_proxy": "0",
+    # v0.4.0: alert webhook + day-based log retention (0 = keep forever).
+    "alert_webhook_url": "",
+    "log_retention_days": "30",
 }
 
 DEFAULT_PROFILES = [
@@ -307,11 +335,36 @@ class Database:
         except Exception:
             pass  # logging must never break DNS answers
 
+    # -- log retention (v0.4.0) ---------------------------------------------
+    def prune_old_logs(self, days=None):
+        """Delete query/sni/audit rows older than log_retention_days.
+
+        0 (or negative) keeps everything forever. Returns per-table
+        deleted counts. Safe to call any time; never raises on bad input.
+        """
+        if days is None:
+            try:
+                days = int(float(self.get_setting("log_retention_days", "30")
+                                 or 30))
+            except (TypeError, ValueError):
+                days = 30
+        counts = {"query_log": 0, "sni_log": 0, "audit_log": 0}
+        if days <= 0:
+            return counts
+        cutoff = time.time() - days * 86400
+        conn = self.conn()
+        for table in counts:
+            cur = conn.execute(f"DELETE FROM {table} WHERE ts<?", (cutoff,))
+            counts[table] = cur.rowcount or 0
+        conn.commit()
+        return counts
+
     # -- backup --------------------------------------------------------------
     BACKUP_TABLES = [
         "users", "zones", "records", "settings", "game_servers", "ddns_hosts",
         "profiles", "resolver_clients", "blocklist_custom", "api_keys",
         "subscribers", "subscriber_ips", "smart_domains",
+        "rewrites", "subscriber_policies", "client_names",
     ]
 
     def export_backup(self):
@@ -323,7 +376,7 @@ class Database:
                             if r.get("key") != "server_secret"]
         return data
 
-    def import_backup(self, data):
+    def import_backup(self, data):  # noqa: C901 - linear restore steps
         if not isinstance(data, dict) or data.get("format") != "giksdns-backup":
             raise ValueError("invalid backup format")
         # Preserve this install's secret across a restore, otherwise
@@ -376,3 +429,19 @@ class Database:
                     "(token_hash,subscriber_id,expires_at) VALUES(?,?,?)",
                     (row["token_hash"], row["subscriber_id"],
                      row["expires_at"]))
+
+
+def start_log_pruner(db, interval=3600):
+    """Hourly background prune of old logs (v0.4.0). Never fatal."""
+    stop = threading.Event()
+
+    def loop():
+        while not stop.wait(interval):
+            try:
+                db.prune_old_logs()
+            except Exception:
+                pass  # retention must never take the server down
+
+    thread = threading.Thread(target=loop, daemon=True, name="log-prune")
+    thread.start()
+    return stop

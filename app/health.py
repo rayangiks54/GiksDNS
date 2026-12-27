@@ -3,6 +3,8 @@ import socket
 import threading
 import time
 
+from . import alerts
+
 FAIL_THRESHOLD = 3
 CHECK_INTERVAL = 30
 
@@ -54,6 +56,12 @@ def check_server(db, server):
         current_ip = server["backup_ip"]
         db.audit(None, "game.failover",
                  f"{server['name']}: {server['ip']} -> {server['backup_ip']}")
+        alerts.send_alert(
+            db, "game_failover",
+            f"GiksDNS: game server '{server['name']}' failed over "
+            f"{server['ip']} -> {server['backup_ip']}",
+            {"server": server["name"], "ip": server["ip"],
+             "backup_ip": server["backup_ip"]})
     # Revert when the primary recovers.
     elif (online and server.get("auto_revert")
             and server.get("backup_ip") and current_ip == server["backup_ip"]):

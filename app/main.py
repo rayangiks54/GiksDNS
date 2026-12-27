@@ -18,7 +18,7 @@ import threading
 
 from . import auth
 from .api import App, serve
-from .db import Database
+from .db import Database, start_log_pruner
 from .dns_server import DNSEngine, DNSServer, DoTServer
 from .health import HealthMonitor
 from .sni_proxy import start_from_env as start_sni_proxy
@@ -84,6 +84,9 @@ def main():
 
     # Remote blocklist auto-refresh (background, never fatal).
     app.engine.resolver.start_blocklist_refresher()
+
+    # Hourly log-retention prune (log_retention_days, 0 = forever).
+    start_log_pruner(app.db)
 
     # SNI/Host relay on 80/443 (v0.3.0): panel traffic is forwarded to
     # Caddy, authorized smart-domain traffic to the real origin. Bind
