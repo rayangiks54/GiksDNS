@@ -322,7 +322,12 @@ check_port() { # check_port <port> <proto> — fail early with a clear message
 }
 
 # Skip port handling if our stack is already running (re-run case).
-if ! docker compose ps --status running </dev/null 2>/dev/null | grep -q giksdns; then
+# Capture first: grep -q + pipefail can SIGPIPE docker compose and
+# falsely report our own containers as a foreign service on port 53.
+RUNNING_CONTAINERS="$(docker compose ps --status running </dev/null 2>/dev/null || true)"
+case "$RUNNING_CONTAINERS" in
+  *giksdns*) : ;;  # our stack: ports are ours, skip checks
+  *)
   fix_systemd_resolved_stub
   check_port 53 udp
   check_port 53 tcp
@@ -330,7 +335,8 @@ if ! docker compose ps --status running </dev/null 2>/dev/null | grep -q giksdns
   check_port 443 tcp
   check_port 853 tcp
   ok "Ports 53, 80, 443 (panel + SmartDNS SNI relay) and 853 (DoT) are free."
-fi
+  ;;
+esac
 
 # Open firewall ports if ufw is active.
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'; then
