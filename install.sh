@@ -13,6 +13,12 @@
 #   GIKSDNS_INSTALL_DIR=/path   Install location (default /opt/giksdns).
 set -euo pipefail
 
+# Wrap everything in main(): when run as `curl ... | bash`, bash reads the
+# script from stdin incrementally and child commands can consume the rest
+# of the script, causing partial/mangled execution. A function body is
+# parsed completely before it runs, so stdin consumption cannot corrupt it.
+main() {
+
 REPO_URL="https://github.com/rayangiks54/GiksDNS.git"
 INSTALL_DIR="${GIKSDNS_INSTALL_DIR:-/opt/giksdns}"
 FORCE=0
@@ -402,3 +408,5 @@ Next steps:
      categories deciding which traffic routes through this server.
   4. Update later with:  sudo bash update.sh   (in the install directory)
 EOF
+}
+main "$@"
