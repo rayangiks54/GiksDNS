@@ -25,11 +25,27 @@ for arg in "$@"; do
 done
 
 info()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+ok()    { printf '\033[1;32m  ✓\033[0m %s\n' "$*"; }
+step()  { printf '\n\033[1;36m▸ %s\033[0m\n' "$*"; }
 warn()  { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
 die()   { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+banner() {
+  printf '\033[1;36m'
+  cat <<'EOF'
+   ██████╗ ██╗██╗  ██╗███████╗██████╗ ███╗   ██╗███████╗
+  ██╔════╝ ██║██║ ██╔╝██╔════╝██╔══██╗████╗  ██║██╔════╝
+  ██║  ███╗██║█████╔╝ ███████╗██║  ██║██╔██╗ ██║███████╗
+  ██║   ██║██║██╔═██╗ ╚════██║██║  ██║██║╚██╗██║╚════██║
+  ╚██████╔╝██║██║  ██╗███████║██████╔╝██║ ╚████║███████║
+   ╚═════╝ ╚═╝╚═╝  ╚═╝╚══════╝╚═════╝ ╚═╝  ╚═══╝╚══════╝
+EOF
+  printf '\033[0m\033[2m  Comprehensive DNS panel — gaming + general use, automatic HTTPS\033[0m\n\n'
+}
+
 # ---------------------------------------------------------------- checks ---
 [ "$(id -u)" -eq 0 ] || die "Please run as root (sudo bash install.sh)."
+banner
 
 if [ -r /etc/os-release ]; then
   # shellcheck disable=SC1091
@@ -214,33 +230,68 @@ if [ -n "${PANEL_DOMAIN:-}" ]; then
 fi
 
 # Ports 53/80/443 must be free (our own containers from a previous run are OK).
-check_port() { # check_port <port> <proto>
-  local port="$1" proto="$2" out=""
+port_listeners() { # port_listeners <port> <proto>
   if command -v ss >/dev/null 2>&1; then
-    if [ "$proto" = udp ]; then out="$(ss -lunH "sport = :$port" 2>/dev/null || true)"
-    else out="$(ss -ltnH "sport = :$port" 2>/dev/null || true)"; fi
-  fi
-  if [ -n "$out" ]; then
-    if printf '%s' "$out" | grep -q '127.0.0.53'; then
-      warn "Port $port/$proto is used by systemd-resolved's stub listener (127.0.0.53)."
-      warn "Free it before starting GiksDNS, e.g.:"
-      warn "  sudo mkdir -p /etc/systemd/resolved.conf.d"
-      warn "  printf '[Resolve]\\nDNSStubListener=no\\n' | sudo tee /etc/systemd/resolved.conf.d/giksdns.conf"
-      warn "  sudo systemctl restart systemd-resolved"
-      warn "  # and point /etc/resolv.conf at a real resolver if it symlinks to the stub"
-    else
-      warn "Port $port/$proto already has a listener:"
-      printf '%s\n' "$out" >&2
-      warn "GiksDNS may fail to start until that service is stopped."
-    fi
+    if [ "$2" = udp ]; then ss -lunH "sport = :$1" 2>/dev/null || true
+    else ss -ltnH "sport = :$1" 2>/dev/null || true; fi
   fi
 }
-# Skip port warnings if our stack is already running (re-run case).
+
+# Ubuntu's systemd-resolved stub listener (127.0.0.53:53) blocks Docker from
+# binding 0.0.0.0:53 — the most common first-install failure. Fix it
+# automatically: disable only the stub listener (resolved keeps working as
+# the system resolver via /run/systemd/resolve/resolv.conf).
+# Opt out with GIKSDNS_SKIP_RESOLVED_FIX=1.
+fix_systemd_resolved_stub() {
+  [ "${GIKSDNS_SKIP_RESOLVED_FIX:-0}" = 1 ] && return 0
+  local out
+  out="$(port_listeners 53 udp)$(port_listeners 53 tcp)"
+  printf '%s' "$out" | grep -q '127.0.0.53' || return 0
+  step "Freeing port 53 (systemd-resolved stub listener detected)"
+  mkdir -p /etc/systemd/resolved.conf.d
+  printf '[Resolve]\nDNSStubListener=no\n' > /etc/systemd/resolved.conf.d/giksdns.conf
+  ok "Wrote /etc/systemd/resolved.conf.d/giksdns.conf (DNSStubListener=no)"
+  # If /etc/resolv.conf points at the stub file, point it at the real one
+  # so the server itself keeps resolving names.
+  if [ -L /etc/resolv.conf ]; then
+    case "$(readlink /etc/resolv.conf)" in
+      *stub-resolv.conf)
+        ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+        ok "Pointed /etc/resolv.conf at /run/systemd/resolve/resolv.conf"
+        ;;
+    esac
+  fi
+  systemctl restart systemd-resolved >/dev/null 2>&1 || warn "Could not restart systemd-resolved."
+  # Give the stub a moment to release the port.
+  for _ in 1 2 3 4 5; do
+    out="$(port_listeners 53 udp)$(port_listeners 53 tcp)"
+    printf '%s' "$out" | grep -q '127.0.0.53' || break
+    sleep 1
+  done
+  if printf '%s' "$out" | grep -q '127.0.0.53'; then
+    warn "systemd-resolved stub is still holding port 53; GiksDNS may fail to start."
+  else
+    ok "Port 53 is free now."
+  fi
+}
+
+check_port() { # check_port <port> <proto> — fail early with a clear message
+  local port="$1" proto="$2" out=""
+  out="$(port_listeners "$port" "$proto")"
+  if [ -n "$out" ]; then
+    printf '%s\n' "$out" >&2
+    die "Port $port/$proto is already in use by another service (see above). Stop that service, then re-run the installer."
+  fi
+}
+
+# Skip port handling if our stack is already running (re-run case).
 if ! docker compose ps --status running 2>/dev/null | grep -q giksdns; then
+  fix_systemd_resolved_stub
   check_port 53 udp
   check_port 53 tcp
   check_port 80 tcp
   check_port 443 tcp
+  ok "Ports 53, 80 and 443 are free."
 fi
 
 # Open firewall ports if ufw is active.
@@ -254,8 +305,8 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status:
 fi
 
 # ------------------------------------------------------------------ start --
-info "Building and starting GiksDNS (docker compose up -d --build) ..."
-docker compose up -d --build
+step "Building and starting GiksDNS"
+docker compose up -d --build || die "docker compose failed. See the error above, fix it, then re-run the installer (your .env is preserved)."
 
 info "Waiting for the panel to become healthy ..."
 HEALTHY=0
@@ -272,16 +323,19 @@ done
 # ----------------------------------------------------------------- report --
 SERVER_IP="${SERVER_IP:-$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')}"
 echo
-info "GiksDNS is installed in $INSTALL_DIR"
+printf '\033[1;32m╭──────────────────────────────────────────────────────────────╮\033[0m\n'
+printf '\033[1;32m│\033[0m  \033[1mGiksDNS is installed\033[0m  (%s)\n' "$INSTALL_DIR"
 if [ -n "${PANEL_DOMAIN:-}" ]; then
-  echo "  Panel:    https://$PANEL_DOMAIN   (certificate is issued automatically; first load may take ~a minute)"
+  printf '\033[1;32m│\033[0m  Panel:    \033[1;36mhttps://%s\033[0m\n' "$PANEL_DOMAIN"
+  printf '\033[1;32m│\033[0m  \033[2mCertificate is issued automatically; first load may take ~a minute.\033[0m\n'
 else
-  echo "  Panel:    http://${SERVER_IP:-<server-ip>}   (plain HTTP — add a domain for HTTPS)"
+  printf '\033[1;32m│\033[0m  Panel:    \033[1;36mhttp://%s\033[0m  (plain HTTP — add a domain for HTTPS)\n' "${SERVER_IP:-<server-ip>}"
 fi
-echo "  Username: ${ADMIN_USERNAME:-admin}"
+printf '\033[1;32m│\033[0m  Username: %s\n' "${ADMIN_USERNAME:-admin}"
 if [ -n "$GENERATED_PASSWORD" ]; then
-  echo "  Password: $GENERATED_PASSWORD   <-- generated; save it now, it is not shown again"
+  printf '\033[1;32m│\033[0m  Password: %s   \033[1;33m<-- save it now, not shown again\033[0m\n' "$GENERATED_PASSWORD"
 fi
+printf '\033[1;32m╰──────────────────────────────────────────────────────────────╯\033[0m\n'
 cat <<'EOF'
 
 Next steps:

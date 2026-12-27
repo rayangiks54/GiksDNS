@@ -46,7 +46,8 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
   - `53/udp` و `53/tcp` — DNS
   - `80/tcp` و `443/tcp` (+ `443/udp` برای HTTP/3) — پنل و صدور گواهی
 - اگر `systemd-resolved` پورت 53 را اشغال کرده باشد (Stub Listener روی
-  `127.0.0.53`)، نصاب هشدار می‌دهد و دستور آزادسازی آن را چاپ می‌کند؛
+  `127.0.0.53`)، نصاب خودش آن را آزاد می‌کند (فقط Stub Listener غیرفعال
+  می‌شود و ریزالور خود سرور سالم می‌ماند)؛
   خلاصه: `DNSStubListener=no` در
   `/etc/systemd/resolved.conf.d/giksdns.conf` و ری‌استارت سرویس.
 
@@ -196,8 +197,8 @@ Update: `sudo bash update.sh` · Uninstall: `sudo bash uninstall.sh`
 - Open ports: `53/udp` + `53/tcp` (DNS), `80/tcp` + `443/tcp`
   (+ `443/udp` for HTTP/3) for the panel and certificate issuance;
 - If `systemd-resolved` holds port 53 (stub listener on `127.0.0.53`),
-  the installer warns and prints the fix (`DNSStubListener=no` in
-  `/etc/systemd/resolved.conf.d/giksdns.conf`, then restart the service).
+  the installer frees it automatically (only the stub listener is
+  disabled; the server's own resolver keeps working).
 
 ## Features
 

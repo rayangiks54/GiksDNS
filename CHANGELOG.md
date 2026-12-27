@@ -4,6 +4,19 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-27
+
+### Fixed
+- Installer now automatically frees port 53 from Ubuntu's
+  systemd-resolved stub listener (127.0.0.53) instead of only warning,
+  which previously made the first `docker compose up` fail with
+  "address already in use". Opt out with `GIKSDNS_SKIP_RESOLVED_FIX=1`.
+- Installer fails early with a clear message if ports 53/80/443 are held
+  by another service.
+
+### Changed
+- Prettier installer output: banner, coloured steps and a summary box.
+
 ## [0.1.0] - 2026-12-27
 
 Initial release.
