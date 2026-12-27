@@ -1,5 +1,6 @@
 """SQLite storage layer. One connection per thread via thread-local."""
 import json
+import math
 import os
 import sqlite3
 import threading
@@ -13,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL DEFAULT 'viewer',
     totp_secret TEXT,
     totp_enabled INTEGER NOT NULL DEFAULT 0,
+    totp_last_counter INTEGER NOT NULL DEFAULT -1,
     created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -28,12 +30,14 @@ CREATE TABLE IF NOT EXISTS api_keys (
     key_hash TEXT NOT NULL,
     prefix TEXT NOT NULL,
     created_at REAL NOT NULL,
-    last_used_at REAL
+    last_used_at REAL,
+    expires_at REAL
 );
 CREATE TABLE IF NOT EXISTS zones (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    serial INTEGER NOT NULL DEFAULT 2026010101
 );
 CREATE TABLE IF NOT EXISTS records (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -233,6 +237,8 @@ class Database:
     def __init__(self, path):
         self.path = path
         self._local = threading.local()
+        self._log_lock = threading.Lock()
+        self._log_counter = 0
         if path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.init_schema()
@@ -240,10 +246,18 @@ class Database:
     def conn(self):
         conn = getattr(self._local, "conn", None)
         if conn is None:
-            conn = sqlite3.connect(self.path, timeout=10)
+            if self.path == ":memory:":
+                # Shared-cache memory DB so thread-local connections
+                # all see the same database.
+                conn = sqlite3.connect(
+                    "file:giksdns-mem?mode=memory&cache=shared",
+                    uri=True, timeout=10)
+            else:
+                conn = sqlite3.connect(self.path, timeout=10)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=10000")
             self._local.conn = conn
         return conn
 
@@ -261,6 +275,9 @@ class Database:
         ("subscribers", "traffic_reset_at", "REAL NOT NULL DEFAULT 0"),
         ("subscribers", "traffic_alerted_at", "REAL NOT NULL DEFAULT 0"),
         ("subscribers", "traffic_warned_at", "REAL NOT NULL DEFAULT 0"),
+        ("zones", "serial", "INTEGER NOT NULL DEFAULT 2026010101"),
+        ("users", "totp_last_counter", "INTEGER NOT NULL DEFAULT -1"),
+        ("api_keys", "expires_at", "REAL"),
     ]
 
     def init_schema(self):
@@ -278,7 +295,20 @@ class Database:
         for table, column, ddl in self._ADDED_COLUMNS:
             cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
             if column not in cols:
-                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+                try:
+                    conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+                except sqlite3.OperationalError:
+                    pass  # concurrent init added it first
+        try:
+            conn.execute(
+                "DELETE FROM subscriber_ips WHERE id NOT IN"
+                " (SELECT MIN(id) FROM subscriber_ips GROUP BY ip)")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_subscriber_ips_ip_unique"
+                " ON subscriber_ips(ip)")
+        except Exception:
+            pass
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (key, value))
@@ -313,16 +343,37 @@ class Database:
 
     def execute(self, sql, params=()):
         conn = self.conn()
-        cur = conn.execute(sql, params)
-        conn.commit()
-        return cur.lastrowid
+        try:
+            cur = conn.execute(sql, params)
+            conn.commit()
+            return cur.lastrowid
+        except Exception:
+            # A failed write must not leave this connection holding the
+            # SQLite write lock for the next pooled request.
+            conn.rollback()
+            raise
 
     def execute_count(self, sql, params=()):
         """Execute and return affected row count (conditional updates)."""
         conn = self.conn()
-        cur = conn.execute(sql, params)
-        conn.commit()
-        return cur.rowcount or 0
+        try:
+            cur = conn.execute(sql, params)
+            conn.commit()
+            return cur.rowcount or 0
+        except Exception:
+            conn.rollback()
+            raise
+
+    def bump_serial(self, zone_id):
+        """Advance a zone SOA serial (wraps inside 32 bits)."""
+        if zone_id is None:
+            return
+        try:
+            self.execute(
+                "UPDATE zones SET serial=CASE WHEN serial>=4294967295"
+                " THEN 1 ELSE serial+1 END WHERE id=?", (zone_id,))
+        except Exception:
+            pass  # serial is advisory; never fail the record write
 
     # -- settings ------------------------------------------------------------
     def get_setting(self, key, default=None):
@@ -351,9 +402,15 @@ class Database:
                 "INSERT INTO query_log(ts,client_ip,qname,qtype,result,latency_ms,blocked,cache_hit,protocol)"
                 " VALUES(?,?,?,?,?,?,?,?,?)",
                 (time.time(), client_ip, qname, qtype, result, latency_ms, blocked, cache_hit, protocol))
-            retention = int(self.get_setting("log_retention", "20000") or 20000)
-            # Cheap periodic trim.
-            if retention > 0 and int(time.time()) % 60 == 0:
+            try:
+                retention = int(float(
+                    self.get_setting("log_retention", "20000") or 20000))
+            except (TypeError, ValueError, OverflowError):
+                retention = 20000
+            with self._log_lock:
+                self._log_counter += 1
+                counter = self._log_counter
+            if retention > 0 and counter % 500 == 0:
                 self.execute(
                     "DELETE FROM query_log WHERE id NOT IN"
                     " (SELECT id FROM query_log ORDER BY id DESC LIMIT ?)", (retention,))
@@ -369,20 +426,48 @@ class Database:
         """
         if days is None:
             try:
-                days = int(float(self.get_setting("log_retention_days", "30")
-                                 or 30))
-            except (TypeError, ValueError):
+                raw_days = float(self.get_setting("log_retention_days", "30")
+                                 or 30)
+                days = int(raw_days) if math.isfinite(raw_days) else 30
+            except (TypeError, ValueError, OverflowError):
                 days = 30
-        counts = {"query_log": 0, "sni_log": 0, "audit_log": 0}
+        counts = {"query_log": 0, "sni_log": 0, "audit_log": 0,
+                  "health_history": 0}
+        conn = self.conn()
+        try:
+            conn.execute("DELETE FROM sessions WHERE expires_at<?",
+                         (time.time(),))
+            conn.execute("DELETE FROM portal_sessions WHERE expires_at<?",
+                         (time.time(),))
+            conn.commit()
+        except Exception:
+            conn.rollback()
         if days <= 0:
             return counts
         cutoff = time.time() - days * 86400
-        conn = self.conn()
-        for table in counts:
-            cur = conn.execute(f"DELETE FROM {table} WHERE ts<?", (cutoff,))
-            counts[table] = cur.rowcount or 0
-        conn.commit()
+        try:
+            for table in counts:
+                cur = conn.execute(
+                    f"DELETE FROM {table} WHERE ts<?", (cutoff,))
+                counts[table] = cur.rowcount or 0
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         return counts
+
+    @staticmethod
+    def _validate_password_hash(value):
+        parts = str(value or "").split("$")
+        if len(parts) != 4 or parts[0] != "pbkdf2_sha256":
+            raise ValueError("backup contains an invalid password hash")
+        try:
+            iterations = int(parts[1])
+        except ValueError:
+            raise ValueError("backup contains an invalid password hash")
+        if not 1000 <= iterations <= 2000000 or len(parts[2]) > 128 \
+                or len(parts[3]) > 256:
+            raise ValueError("backup contains an invalid password hash")
 
     # -- backup --------------------------------------------------------------
     BACKUP_TABLES = [
@@ -404,6 +489,45 @@ class Database:
     def import_backup(self, data):  # noqa: C901 - linear restore steps
         if not isinstance(data, dict) or data.get("format") != "giksdns-backup":
             raise ValueError("invalid backup format")
+        version = data.get("version")
+        if version is not None and version != 1:
+            raise ValueError("unsupported backup version")
+        # A partial file must not wipe the install: core tables and at
+        # least one admin-capable user row are required.
+        for required in ("users", "settings", "zones", "records"):
+            if not isinstance(data.get(required), list):
+                raise ValueError(f"backup is missing {required}")
+        if not data["users"]:
+            raise ValueError("backup contains no users")
+        if not any(isinstance(r, dict) and r.get("role") == "admin"
+                   for r in data["users"]):
+            raise ValueError("backup contains no admin user")
+        for row in data["users"]:
+            if not isinstance(row, dict) \
+                    or row.get("role") not in ("admin", "operator", "viewer"):
+                raise ValueError("backup contains an invalid user role")
+            self._validate_password_hash(row.get("password_hash"))
+        for table in self.BACKUP_TABLES:
+            rows = data.get(table)
+            if rows is None:
+                continue
+            if not isinstance(rows, list) or len(rows) > 500000:
+                raise ValueError(f"backup table {table} is invalid")
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise ValueError("invalid backup row")
+                for value in row.values():
+                    if isinstance(value, float) and not math.isfinite(value):
+                        raise ValueError("backup contains non-finite numbers")
+                    if isinstance(value, str) and len(value) > 100000:
+                        raise ValueError("backup value too large")
+        for row in data.get("subscribers") or []:
+            self._validate_password_hash(row.get("password_hash"))
+        for row in data.get("settings") or []:
+            if not isinstance(row.get("key"), str) \
+                    or not isinstance(row.get("value"), str) \
+                    or len(row["key"]) > 128:
+                raise ValueError("backup contains invalid settings")
         # Preserve this install's secret across a restore, otherwise
         # every live session's CSRF token breaks (see main.build_app).
         existing_secret = self.get_setting("server_secret")
@@ -412,6 +536,15 @@ class Database:
         # put back the ones whose account still exists after the import.
         saved_sessions = self.query("SELECT * FROM sessions")
         saved_portal_sessions = self.query("SELECT * FROM portal_sessions")
+        # Identity snapshot: a session is only restored when the same
+        # account (username + password hash) still owns that id, so a
+        # restore can never hand a session to a different person.
+        old_users = {r["id"]: (r["username"], r["password_hash"])
+                     for r in self.query(
+                         "SELECT id,username,password_hash FROM users")}
+        old_subs = {r["id"]: (r["username"], r["password_hash"])
+                    for r in self.query(
+                        "SELECT id,username,password_hash FROM subscribers")}
         conn = self.conn()
         try:
             conn.execute("BEGIN")
@@ -432,23 +565,32 @@ class Database:
                         f"INSERT INTO {table}({','.join(cols)}) VALUES({placeholders})",
                         [row[c] for c in cols])
             conn.commit()
-        except Exception:
+        except ValueError:
             conn.rollback()
             raise
+        except Exception as err:
+            conn.rollback()
+            raise ValueError(f"backup restore failed: {err}") from err
         self.init_schema()
         if existing_secret:
             self.set_setting("server_secret", existing_secret)
         for row in saved_sessions:
-            if self.query_one("SELECT id FROM users WHERE id=?",
-                              (row["user_id"],)):
+            current = self.query_one(
+                "SELECT username,password_hash FROM users WHERE id=?",
+                (row["user_id"],))
+            if current and old_users.get(row["user_id"]) == (
+                    current["username"], current["password_hash"]):
                 self.execute(
                     "INSERT OR IGNORE INTO sessions"
                     "(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)",
                     (row["token_hash"], row["user_id"], row["expires_at"],
                      row["created_at"]))
         for row in saved_portal_sessions:
-            if self.query_one("SELECT id FROM subscribers WHERE id=?",
-                              (row["subscriber_id"],)):
+            current = self.query_one(
+                "SELECT username,password_hash FROM subscribers WHERE id=?",
+                (row["subscriber_id"],))
+            if current and old_subs.get(row["subscriber_id"]) == (
+                    current["username"], current["password_hash"]):
                 self.execute(
                     "INSERT OR IGNORE INTO portal_sessions"
                     "(token_hash,subscriber_id,expires_at) VALUES(?,?,?)",
@@ -461,7 +603,9 @@ def start_log_pruner(db, interval=3600):
     stop = threading.Event()
 
     def loop():
-        while not stop.wait(interval):
+        first = True
+        while not stop.wait(60 if first else interval):
+            first = False
             try:
                 db.prune_old_logs()
             except Exception:

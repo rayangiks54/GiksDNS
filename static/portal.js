@@ -149,7 +149,7 @@ function quotaCard() {
       : '<p class="muted small">' + esc(t('quota_ok_note')) + '</p>') + '</div>';
 }
 function usageCard() {
-  if (!usage) return '';
+  if (!usage) return '<div id="quota-wrap"></div>';
   const today = usage.today || {};
   const weekRaw = usage.last_7_days || usage.week || usage.last7days || {};
   const week = Array.isArray(weekRaw)
@@ -181,7 +181,9 @@ function toast(msg, kind) {
   el.className = 'toast' + (kind ? ' ' + kind : '');
   el.innerHTML = '<span class="toast-msg"></span><span class="toast-bar"></span>';
   el.querySelector('.toast-msg').textContent = msg;
-  document.getElementById('toast-root').appendChild(el);
+  const troot = document.getElementById('toast-root');
+  while (troot.children.length >= 4) troot.firstChild.remove();
+  troot.appendChild(el);
   setTimeout(() => { el.classList.add('leaving'); setTimeout(() => el.remove(), 300); }, 4500);
 }
 const svgIc = (paths) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
@@ -243,15 +245,24 @@ document.addEventListener('click', (e) => {
   if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'help-tip'; document.body.appendChild(tipEl); }
   if (b) {
     e.preventDefault();
+    if (tipEl.classList.contains('show') && tipEl.dataset.for === b.dataset.help) {
+      tipEl.classList.remove('show'); return;
+    }
+    tipEl.dataset.for = b.dataset.help;
     tipEl.textContent = t(b.dataset.help);
     tipEl.classList.add('show');
     const r = b.getBoundingClientRect();
     const w = Math.min(280, window.innerWidth - 24);
     tipEl.style.width = w + 'px';
     tipEl.style.left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 12)) + 'px';
-    tipEl.style.top = (r.bottom + 10) + 'px';
+    const th = tipEl.offsetHeight;
+    let top = r.bottom + 10;
+    if (top + th > window.innerHeight - 10) top = r.top - th - 10;
+    tipEl.style.top = Math.max(10, top) + 'px';
   } else tipEl.classList.remove('show');
 });
+window.addEventListener('scroll', () => { if (tipEl) tipEl.classList.remove('show'); }, true);
+window.addEventListener('resize', () => { if (tipEl) tipEl.classList.remove('show'); });
 function shell(inner) {
   try { localStorage.removeItem('giksdns_accent'); delete document.documentElement.dataset.accent; } catch (e) { /* ignore */ }
   document.documentElement.lang = lang;
@@ -288,10 +299,10 @@ function renderLogin(errorMsg) {
     '<div class="error' + (errorMsg ? ' show' : '') + '">' + esc(errorMsg || '') + '</div>' +
     '<form id="login-form"><div class="field"><label>' + esc(t('username')) + '</label>' +
     '<span class="input-icon">' + svgIc('<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c1-3.6 4-5.4 7.5-5.4s6.5 1.8 7.5 5.4"/>') +
-    '<input class="input" name="username" autocomplete="username" required dir="ltr" placeholder="username"></span></div>' +
-    '<div class="field"><label>' + esc(t('password')) + '</label>' +
+    '<input class="input" id="portal-username" name="username" autocomplete="username" required dir="ltr" placeholder="username"></span></div>' +
+    '<div class="field"><label for="portal-password">' + esc(t('password')) + '</label>' +
     '<span class="input-icon">' + svgIc('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>') +
-    '<input class="input" name="password" type="password" autocomplete="current-password" required dir="ltr" placeholder="••••••••"></span></div>' +
+    '<input class="input" id="portal-password" name="password" type="password" autocomplete="current-password" required dir="ltr" placeholder="••••••••"></span></div>' +
     '<button type="submit" class="btn primary big" id="login-btn">' + esc(t('login')) + '</button></form></div>');
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -387,7 +398,7 @@ function renderMe() {
         '<h3 style="margin:1rem 0 .4rem">' + esc(t('recent')) + '</h3>' +
         (recent.length
           ? recent.slice(0, 8).map((q) =>
-              '<div class="ip-row"><span class="mono">' + esc(q.qname || q.domain || q) + '</span>' +
+              '<div class="ip-row"><span class="mono">' + esc(q.qname || q.domain || (typeof q === 'string' ? q : '—')) + '</span>' +
               '<span class="muted small">' + esc(q.qtype || '') + '</span></div>').join('')
           : '<p class="muted small">' + esc(t('no_recent')) + '</p>');
     } catch (err) { out.innerHTML = '<span class="badge bad">' + esc(plainError(err)) + '</span>'; }

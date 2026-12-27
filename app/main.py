@@ -14,6 +14,7 @@ Environment:
 """
 import os
 import secrets
+import signal
 import threading
 
 from . import auth
@@ -46,8 +47,16 @@ def build_app(db_path=None, static_dir=None):
     return App(db, engine, secret, static_dir)
 
 
+def _env_port(name, default):
+    try:
+        port = int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return port if 0 <= port <= 65535 else default
+
+
 def ensure_admin(db):
-    if db.query_one("SELECT id FROM users LIMIT 1"):
+    if db.query_one("SELECT id FROM users WHERE role='admin' LIMIT 1"):
         return
     username = os.environ.get("GIKSDNS_ADMIN_USERNAME", "admin")
     password = os.environ.get("GIKSDNS_ADMIN_PASSWORD")
@@ -55,10 +64,25 @@ def ensure_admin(db):
         password = secrets.token_urlsafe(12)
         print(f"[GiksDNS] No admin password set. Generated admin password: {password}")
         print("[GiksDNS] Log in and change it, or set GIKSDNS_ADMIN_PASSWORD.")
+    import re
     import time
-    db.execute(
-        "INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)",
-        (username, auth.hash_password(password), "admin", time.time()))
+    username = username.strip()
+    if not re.match(r"^[A-Za-z0-9_.-]{3,32}$", username):
+        username = "admin"
+    existing = db.query_one("SELECT id FROM users WHERE username=?",
+                            (username,))
+    if existing:
+        # No admin exists but the configured username is taken by a
+        # non-admin: promote/reset it instead of crashing on UNIQUE.
+        db.execute(
+            "UPDATE users SET role='admin', password_hash=? WHERE id=?",
+            (auth.hash_password(password), existing["id"]))
+        db.execute("DELETE FROM sessions WHERE user_id=?", (existing["id"],))
+        db.execute("DELETE FROM api_keys WHERE user_id=?", (existing["id"],))
+    else:
+        db.execute(
+            "INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)",
+            (username, auth.hash_password(password), "admin", time.time()))
     print(f"[GiksDNS] Created admin user '{username}'")
 
 
@@ -67,26 +91,26 @@ def main():
     ensure_admin(app.db)
 
     dns_host = os.environ.get("GIKSDNS_DNS_HOST", "0.0.0.0")
-    dns_port = int(os.environ.get("GIKSDNS_DNS_PORT", "53"))
+    dns_port = _env_port("GIKSDNS_DNS_PORT", 53)
     http_host = os.environ.get("GIKSDNS_HTTP_HOST", "0.0.0.0")
-    http_port = int(os.environ.get("GIKSDNS_HTTP_PORT", "8080"))
+    http_port = _env_port("GIKSDNS_HTTP_PORT", 8080)
 
     dns_server = DNSServer(app.engine, dns_host, dns_port).start()
     print(f"[GiksDNS] DNS listening on {dns_host}:{dns_server.port} (udp+tcp)")
 
     # DNS-over-TLS on 853, using the panel domain's Caddy certificate.
     # Starts in the background and retries until the cert exists.
-    dot_port = int(os.environ.get("GIKSDNS_DOT_PORT", "853"))
+    dot_port = _env_port("GIKSDNS_DOT_PORT", 853)
     dot_server = DoTServer(
         app.engine, dns_host, dot_port,
         panel_domain=os.environ.get("GIKSDNS_PANEL_DOMAIN")
         or os.environ.get("PANEL_DOMAIN")).start()
 
     # Remote blocklist auto-refresh (background, never fatal).
-    app.engine.resolver.start_blocklist_refresher()
+    blocklist_stop = app.engine.resolver.start_blocklist_refresher()
 
     # Hourly log-retention prune (log_retention_days, 0 = forever).
-    start_log_pruner(app.db)
+    pruner_stop = start_log_pruner(app.db)
 
     # SNI/Host relay on 80/443 (v0.3.0): panel traffic is forwarded to
     # Caddy, authorized smart-domain traffic to the real origin. Bind
@@ -99,17 +123,29 @@ def main():
 
     http_server = serve(app, http_host, http_port)
     print(f"[GiksDNS] Panel listening on http://{http_host}:{http_port}")
+
+    def _shutdown(signum, _frame):
+        # shutdown() must run off the serve_forever thread.
+        threading.Thread(target=http_server.shutdown, daemon=True).start()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _shutdown)
+        except (ValueError, OSError):
+            pass
     try:
         http_server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         monitor.stop()
+        blocklist_stop.set()
+        pruner_stop.set()
         if sni_proxy is not None:
             sni_proxy.stop()
         dot_server.stop()
         dns_server.stop()
-        http_server.shutdown()
+        http_server.server_close()
 
 
 if __name__ == "__main__":

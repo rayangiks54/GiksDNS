@@ -5,6 +5,7 @@ import hmac
 import secrets
 import struct
 import time
+import urllib.parse
 
 PBKDF2_ITERATIONS = 260_000
 
@@ -20,8 +21,12 @@ def verify_password(password, stored):
         algo, iterations, salt_hex, digest_hex = stored.split("$")
         if algo != "pbkdf2_sha256":
             return False
+        iterations = int(iterations)
+        if not 1000 <= iterations <= 2_000_000 \
+                or len(salt_hex) > 128 or len(digest_hex) > 256:
+            return False
         digest = hashlib.pbkdf2_hmac(
-            "sha256", password.encode(), bytes.fromhex(salt_hex), int(iterations))
+            "sha256", password.encode(), bytes.fromhex(salt_hex), iterations)
         return hmac.compare_digest(digest.hex(), digest_hex)
     except Exception:
         return False
@@ -51,18 +56,30 @@ def _totp_at(secret, counter):
 
 
 def verify_totp(secret, code, window=1):
+    return verify_totp_counter(secret, code, window) is not None
+
+
+def verify_totp_counter(secret, code, window=1):
+    """Return the matched time counter (for replay protection) or None.
+    Never raises on malformed stored secrets."""
     if not secret or not code:
-        return False
+        return None
     code = str(code).strip()
+    if not code.isdigit() or len(code) != 6:
+        return None
     counter = int(time.time()) // 30
-    for delta in range(-window, window + 1):
-        if hmac.compare_digest(_totp_at(secret, counter + delta), code):
-            return True
-    return False
+    try:
+        for delta in range(-window, window + 1):
+            if hmac.compare_digest(
+                    _totp_at(secret, counter + delta), code):
+                return counter + delta
+    except Exception:
+        return None
+    return None
 
 
 def totp_uri(secret, username, issuer="GiksDNS"):
-    return (
-        f"otpauth://totp/{issuer}:{username}"
-        f"?secret={secret}&issuer={issuer}&digits=6&period=30"
-    )
+    label = urllib.parse.quote(f"{issuer}:{username}", safe="")
+    query = urllib.parse.urlencode(
+        {"secret": secret, "issuer": issuer, "digits": 6, "period": 30})
+    return f"otpauth://totp/{label}?{query}"

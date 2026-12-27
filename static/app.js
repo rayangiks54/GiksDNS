@@ -508,7 +508,7 @@ function helpText(key) {
 function help(key) {
   if (!HELP[key]) return '';
   return '<button type="button" class="help-btn" data-help="' + esc(key) + '" aria-label="?" ' +
-    'aria-haspopup="true">?</button>';
+    'aria-haspopup="true" aria-label="' + esc(helpText(key)) + '">?</button>';
 }
 let helpTipEl = null, helpTipFor = null, helpVia = null;
 function hideHelp() {
@@ -536,7 +536,7 @@ function showHelp(btn) {
   const th = helpTipEl.offsetHeight;
   let top = r.top - th - 10;
   if (top < 10) top = r.bottom + 10;
-  helpTipEl.style.top = Math.min(top, window.innerHeight - th - 10) + 'px';
+  helpTipEl.style.top = Math.max(10, Math.min(top, window.innerHeight - th - 10)) + 'px';
 }
 document.addEventListener('mouseover', (e) => {
   const b = e.target.closest && e.target.closest('.help-btn');
@@ -754,7 +754,9 @@ function toast(msg, kind) {
   el.innerHTML = '<span class="toast-ic">' + icon(kind === 'error' ? 'ban' : 'check') + '</span>' +
     '<span class="toast-msg"></span><span class="toast-bar"></span>';
   el.querySelector('.toast-msg').textContent = msg;
-  document.getElementById('toast-root').appendChild(el);
+  const troot = document.getElementById('toast-root');
+  while (troot.children.length >= 4) troot.firstChild.remove();
+  troot.appendChild(el);
   setTimeout(() => { el.classList.add('leaving'); setTimeout(() => el.remove(), 300); }, 4200);
 }
 const toastErr = (e) => toast((e && e.message) || t('network_error'), 'error');
@@ -768,6 +770,7 @@ function closeModal(value) {
 function modalKeys(e) { if (e.key === 'Escape') closeModal(null); }
 function openModal(html, wide) {
   return new Promise((resolve) => {
+    if (modalResolve) { const prev = modalResolve; modalResolve = null; prev(null); }
     modalResolve = resolve;
     const root = document.getElementById('modal-root');
     root.innerHTML = '<div class="modal-overlay"><div class="modal' + (wide ? ' wide' : '') +
@@ -785,25 +788,26 @@ const modalHead = (title) =>
   '<button type="button" class="icon-btn" data-modal-cancel aria-label="' + esc(t('close')) + '">' + icon('x') + '</button></div>';
 
 function fieldHtml(f) {
+  const fid = 'f-' + String(f.name || '').replace(/[^a-zA-Z0-9_-]/g, '') + '-' + Math.random().toString(36).slice(2, 7);
   const req = f.required ? ' required' : '';
   const val = f.value == null ? '' : f.value;
   let control;
   if (f.type === 'select') {
-    control = '<select class="input" name="' + esc(f.name) + '"' + req + '>' +
+    control = '<select class="input" id="' + fid + '" name="' + esc(f.name) + '"' + req + '>' +
       (f.options || []).map((o) =>
         '<option value="' + esc(o.value) + '"' + (String(o.value) === String(val) ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') +
       '</select>';
   } else if (f.type === 'textarea') {
-    control = '<textarea class="input" name="' + esc(f.name) + '" dir="' + (f.ltr ? 'ltr' : 'auto') + '"' + req +
+    control = '<textarea class="input" id="' + fid + '" name="' + esc(f.name) + '" dir="' + (f.ltr ? 'ltr' : 'auto') + '"' + req +
       ' placeholder="' + esc(f.placeholder || '') + '">' + esc(val) + '</textarea>';
   } else if (f.type === 'checkbox') {
     return '<div class="field' + (f.full ? ' full' : '') + '"><label class="check">' +
       '<input type="checkbox" name="' + esc(f.name) + '"' + (val ? ' checked' : '') + '> ' + esc(f.label) + '</label>' + help(f.help || f.name) +
       (f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '') + '</div>';
   } else if (f.type === 'file') {
-    control = '<input class="input" type="file" name="' + esc(f.name) + '" accept="' + esc(f.accept || '') + '"' + req + '>';
+    control = '<input class="input" type="file" id="' + fid + '" name="' + esc(f.name) + '" accept="' + esc(f.accept || '') + '"' + req + '>';
   } else {
-    control = '<input class="input" type="' + esc(f.type || 'text') + '" name="' + esc(f.name) + '"' +
+    control = '<input class="input" id="' + fid + '" type="' + esc(f.type || 'text') + '" name="' + esc(f.name) + '"' +
       ' value="' + esc(val) + '" dir="' + (f.ltr ? 'ltr' : 'auto') + '"' + req +
       (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') +
       (f.min != null ? ' min="' + esc(f.min) + '"' : '') +
@@ -811,7 +815,7 @@ function fieldHtml(f) {
       (f.inputmode ? ' inputmode="' + esc(f.inputmode) + '"' : '') +
       (f.autocomplete ? ' autocomplete="' + esc(f.autocomplete) + '"' : '') + '>';
   }
-  return '<div class="field' + (f.full ? ' full' : '') + '"><label>' + esc(f.label) +
+  return '<div class="field' + (f.full ? ' full' : '') + '"><label for="' + fid + '">' + esc(f.label) +
     (f.required ? ' *' : '') + help(f.help || f.name) + '</label>' + control +
     (f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '') + '</div>';
 }
@@ -875,7 +879,7 @@ async function copyText(text) {
 async function secretModal(title, warn, rows) {
   const html = modalHead(title) + '<div class="modal-body">' +
     '<div class="warn-box">' + esc(warn) + '</div>' +
-    rows.filter((r) => r.value).map((r, i) =>
+    rows.map((r, i) => ({ r, i })).filter((x) => x.r.value).map(({ r, i }) =>
       '<label class="small muted" style="font-weight:700">' + esc(r.label) + '</label>' +
       '<div class="secret-box"><code>' + esc(r.value) + '</code>' +
       '<button type="button" class="btn" data-copy-idx="' + i + '">' + icon('copy') + esc(t('copy')) + '</button></div>').join('') +
@@ -1127,6 +1131,7 @@ function startLiveEvents() {
   const url = '/api/v1/events' + (params.toString() ? '?' + params.toString() : '');
   let source;
   try { source = new EventSource(url); } catch (e) { scheduleEventsReconnect(); return; }
+  if (!source || typeof source.addEventListener !== 'function') { scheduleEventsReconnect(); return; }
   state.events = source;
   const parse = (e) => { try { return JSON.parse(e.data); } catch (err) { return null; } };
   source.onopen = () => {
@@ -1613,8 +1618,8 @@ function openPalette() {
     sel = 0; renderList();
   });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, shown.length - 1); renderList(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); renderList(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, shown.length - 1); renderList(); const s1 = list.querySelector('.sel'); if (s1) s1.scrollIntoView({ block: 'nearest' }); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); renderList(); const s2 = list.querySelector('.sel'); if (s2) s2.scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter') { e.preventDefault(); const a = shown[sel]; closePalette(); if (a) a.run(); }
     else if (e.key === 'Escape') closePalette();
   });
@@ -1730,7 +1735,7 @@ function actionBtns(id, name, extra) {
 }
 function wireRowActions(el, onEdit, onDelete) {
   el.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => onEdit(b.dataset.edit)));
-  el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => onDelete(b.dataset.del)));
+  el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => withBusy(b, () => onDelete(b.dataset.del))));
 }
 function filterTable(input, tbody) {
   if (!input || !tbody) return;
@@ -1861,13 +1866,14 @@ function barsCard(title, rows, kindOf, helpKey) {
       : emptyHtml(t('no_data'))) + '</div>';
 }
 function gaugeHtml(value01, label) {
+  const gid = 'gaugeGrad' + Math.random().toString(36).slice(2, 8);
   const v = Math.max(0, Math.min(1, Number(value01) || 0));
   const r = 54, c = 2 * Math.PI * r;
   return '<div class="gauge-ring"><svg viewBox="0 0 128 128">' +
     '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="' + cssVar('--surface4', '#2b2d31') + '" stroke-width="11"/>' +
-    '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="url(#gaugeGrad)" stroke-width="11" stroke-linecap="round" ' +
+    '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="url(#' + gid + ')" stroke-width="11" stroke-linecap="round" ' +
     'stroke-dasharray="' + (c * v).toFixed(1) + ' ' + c.toFixed(1) + '"/>' +
-    '<defs><linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1">' +
+    '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1">' +
     '<stop offset="0" stop-color="#4752c4"/><stop offset="1" stop-color="#8b9bff"/></linearGradient></defs></svg>' +
     '<div class="gauge-center"><b>' + pct(v) + '</b><span>' + esc(label) + '</span></div></div>';
 }
@@ -2161,7 +2167,7 @@ function drawChart(rows) {
     ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
     const padL = 46, padR = 12, padT = 16, padB = 30;
     const iw = w - padL - padR, ih = h - padT - padB;
-    const max = Math.max.apply(null, rows.map((r) => Number(r.count) || 0).concat([1]));
+    const max = Math.max.apply(null, rows.map((r) => Math.max(0, Number(r.count) || 0)).concat([1]));
     ctx.font = '11px system-ui'; ctx.fillStyle = cText;
     for (let i = 0; i <= 4; i++) {
       const y = padT + ih - (ih * i / 4);
@@ -2173,7 +2179,7 @@ function drawChart(rows) {
       return;
     }
     const X = (i) => padL + (rows.length === 1 ? iw / 2 : iw * i / (rows.length - 1));
-    const Y = (v) => padT + ih - ih * (Number(v) || 0) / max;
+    const Y = (v) => padT + ih - ih * Math.max(0, Number(v) || 0) / max;
     const smoothPath = (key) => {
       ctx.beginPath();
       if (rows.length < 3) {
@@ -2235,7 +2241,7 @@ function drawChart(rows) {
     if (i !== hoverIdx) { hoverIdx = i; render(); }
     tip.textContent = labelOf(r) + ' — ' + t('queries') + ': ' + num(r.count) +
       ' · ' + t('blocked') + ': ' + num(r.blocked);
-    tip.style.left = canvas._geom.X(i) + 'px';
+    tip.style.left = Math.max(70, Math.min(canvas._geom.X(i), canvas.clientWidth - 70)) + 'px';
     tip.style.top = Math.max(30, canvas._geom.Y(r.count) - 8) + 'px';
     tip.style.display = 'block';
   };
@@ -3912,12 +3918,14 @@ VIEWS.subscribers = async (el) => {
   }));
   el.querySelectorAll('[data-del-ip]').forEach((b) => b.addEventListener('click', async () => {
     const parts = b.dataset.delIp.split('|');
+    if (b.disabled) return;
     if (!(await confirmDelete(parts[1]))) return;
+    b.disabled = true;
     try {
       await api('/api/v1/subscribers/' + encodeURIComponent(parts[0]) + '/ips/' + encodeURIComponent(parts[1]),
         { method: 'DELETE' });
       toast(t('deleted'), 'success'); renderShell();
-    } catch (e) { toastErr(e); }
+    } catch (e) { b.disabled = false; toastErr(e); }
   }));
   el.querySelectorAll('[data-policy]').forEach((b) => b.addEventListener('click', () => {
     const s = subs.find((x) => sameId(x.id, b.dataset.policy));

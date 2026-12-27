@@ -8,6 +8,7 @@
 set -euo pipefail
 
 INSTALL_DIR="${GIKSDNS_INSTALL_DIR:-/opt/giksdns}"
+case "$INSTALL_DIR" in /*) ;; *) INSTALL_DIR="$(pwd)/$INSTALL_DIR" ;; esac
 # Prefer the current directory if it is a checkout.
 if [ -f "./docker-compose.yml" ] && [ -d "./app" ]; then
   INSTALL_DIR="$(pwd)"
@@ -16,17 +17,35 @@ fi
   echo "ERROR: no GiksDNS install found in $INSTALL_DIR" >&2; exit 1; }
 cd "$INSTALL_DIR"
 
+PREV_HEAD=""; NEW_HEAD=""
 if [ -d .git ]; then
+  if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    echo "ERROR: the install checkout has local changes; refusing to update over them." >&2
+    echo "Commit/stash them, or update manually in $INSTALL_DIR." >&2
+    exit 1
+  fi
+  PREV_HEAD="$(git rev-parse HEAD 2>/dev/null || true)"
   echo "==> Pulling latest code ..."
-  git pull --ff-only
+  if ! git pull --ff-only </dev/null; then
+    echo "ERROR: git pull failed; services were not touched." >&2
+    exit 1
+  fi
+  NEW_HEAD="$(git rev-parse HEAD 2>/dev/null || true)"
 else
   echo "==> Not a git checkout; rebuilding from current files."
 fi
 
-# v0.2.0+: make sure the public DNS IP is recorded for panel/summary.
+# Make sure the public DNS IP is recorded for panel/summary.
+valid_ipv4() {
+  printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || return 1
+  local IFS=. a
+  set -- $1
+  for a in "$@"; do [ "$a" -le 255 ] 2>/dev/null || return 1; done
+}
 if [ -f .env ] && ! grep -q '^GIKSDNS_PUBLIC_IP=.' .env; then
-  PUBLIC_IP="$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')"
-  if [ -n "$PUBLIC_IP" ]; then
+  PUBLIC_IP="$(curl -fsS --max-time 5 https://api.ipify.org </dev/null 2>/dev/null || true)"
+  valid_ipv4 "$PUBLIC_IP" || PUBLIC_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  if valid_ipv4 "$PUBLIC_IP"; then
     if grep -q '^GIKSDNS_PUBLIC_IP=' .env; then
       sed -i "s|^GIKSDNS_PUBLIC_IP=.*|GIKSDNS_PUBLIC_IP=$PUBLIC_IP|" .env
     else
@@ -35,11 +54,8 @@ if [ -f .env ] && ! grep -q '^GIKSDNS_PUBLIC_IP=.' .env; then
     echo "==> Recorded GIKSDNS_PUBLIC_IP=$PUBLIC_IP in .env"
   fi
 fi
-echo "==> Note: v0.2.0 also publishes DNS-over-TLS on 853/tcp — open it in"
-echo "    your provider firewall if you want DoT clients to reach it."
-echo "==> Note: v0.3.0 moves host 80/443 to the app (SmartDNS SNI relay);"
-echo "    Caddy becomes internal-only. Panel HTTPS/ACME keep working via"
-echo "    the relay. Keep 80/tcp and 443/tcp open in your provider firewall."
+echo "==> Reminder: keep 53/udp+tcp, 80/tcp, 443/tcp and 853/tcp open in"
+echo "    your provider firewall (DNS, panel/SmartDNS relay, DoT)."
 
 if [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = "dumb" ] || [ ! -t 1 ]; then
   ok()   { printf '  [ok] %s\n' "$*"; }
@@ -69,9 +85,9 @@ install_cli_and_motd() {
 # GiksDNS login banner — reads only .env/VERSION, no docker calls.
 DIR=$quoted_dir
 DOMAIN=""
-[ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -d '\r')
+[ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -cd 'A-Za-z0-9.-')
 VER=""
-[ -f "\$DIR/VERSION" ] && VER=\$(tr -d ' \t\r\n' < "\$DIR/VERSION")
+[ -f "\$DIR/VERSION" ] && VER=\$(tr -cd 'A-Za-z0-9.+-' < "\$DIR/VERSION")
 if [ -n "\${NO_COLOR:-}" ]; then
   printf '  GiksDNS %s\n' "\$VER"
   [ -n "\$DOMAIN" ] && printf '  Panel: https://%s\n' "\$DOMAIN"
@@ -85,23 +101,38 @@ MOTD
     chmod 0755 /etc/update-motd.d/99-giksdns 2>/dev/null || true
   fi
 }
-install_cli_and_motd || warn "refreshing the giksdns command failed."
+wait_health() {
+  local i
+  for i in $(seq 1 30); do
+    if docker compose exec -T app python -c \
+        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=3)" \
+        </dev/null >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
 
 echo "==> Rebuilding and restarting ..."
-docker compose up -d --build
+if docker compose up -d --build </dev/null && wait_health; then
+  install_cli_and_motd || warn "refreshing the giksdns command failed."
+  echo "==> GiksDNS is healthy. Version: $(cat VERSION 2>/dev/null || echo unknown)"
+  echo "==> Manage the server any time with the \`giksdns\` command."
+  # Clean up dangling images from previous builds (best effort).
+  docker image prune -f </dev/null >/dev/null 2>&1 || true
+  exit 0
+fi
 
-echo "==> Waiting for health ..."
-for _ in $(seq 1 30); do
-  if docker compose exec -T app python -c \
-      "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=3)" \
-      >/dev/null 2>&1; then
-    echo "==> GiksDNS is healthy. Version: $(cat VERSION 2>/dev/null || echo unknown)"
-    echo "==> Manage the server any time with the `giksdns` command."
-    # Clean up dangling images from previous builds (best effort).
-    docker image prune -f >/dev/null 2>&1 || true
-    exit 0
+echo "ERROR: update did not come up healthy." >&2
+if [ -n "$PREV_HEAD" ] && [ "$PREV_HEAD" != "$NEW_HEAD" ]; then
+  echo "==> Rolling back to the previous version ..." >&2
+  if git reset --hard "$PREV_HEAD" </dev/null >/dev/null 2>&1 \
+     && docker compose up -d --build </dev/null >/dev/null 2>&1 && wait_health; then
+    install_cli_and_motd || true
+    echo "ERROR: update failed and was rolled back. Check: docker compose logs -f" >&2
+    exit 1
   fi
-  sleep 2
-done
-echo "WARNING: panel did not report healthy yet. Check: docker compose logs -f" >&2
+  echo "ERROR: rollback also failed; check the server now: docker compose logs -f" >&2
+fi
 exit 1

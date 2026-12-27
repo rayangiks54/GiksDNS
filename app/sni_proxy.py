@@ -14,9 +14,10 @@ The app owns host ports 443 and 80:
 Relayed TLS is opaque bytes end to end; we only read the plaintext SNI /
 Host routing hints. Game traffic on UDP is NOT proxied (it goes direct).
 """
+import ipaddress
 import os
 import secrets
-import select
+import selectors
 import socket
 import struct
 import threading
@@ -43,18 +44,36 @@ def parse_client_hello_sni(data):
         return "incomplete", None
     if data[0] != 0x16:  # TLS handshake record
         return "invalid", None
-    record_len = struct.unpack(">H", data[3:5])[0]
-    if len(data) < 5 + record_len:
-        # A single record can be fragmented across TCP segments; also a
-        # ClientHello may span records, but in practice one record holds
-        # it. Wait for the full first record before deciding.
-        if len(data) >= MAX_PEEK:
+    # Reassemble the handshake message across TLS records (a
+    # ClientHello may be fragmented over several records).
+    body = b""
+    offset = 0
+    hs_len = None
+    while True:
+        if len(data) < offset + 5:
+            return ("invalid", None) if len(data) >= MAX_PEEK \
+                else ("incomplete", None)
+        if data[offset] != 0x16:
             return "invalid", None
-        return "incomplete", None
-    body = data[5:5 + record_len]
-    if len(body) < 4 or body[0] != 0x01:  # ClientHello
-        return "invalid", None
-    hs_len = int.from_bytes(body[1:4], "big")
+        record_len = struct.unpack(">H", data[offset + 3:offset + 5])[0]
+        if record_len > 18432:
+            return "invalid", None
+        if len(data) < offset + 5 + record_len:
+            return ("invalid", None) if len(data) >= MAX_PEEK \
+                else ("incomplete", None)
+        body += data[offset + 5:offset + 5 + record_len]
+        offset += 5 + record_len
+        if hs_len is None:
+            if len(body) < 4 or body[0] != 0x01:  # ClientHello
+                return "invalid", None
+            hs_len = int.from_bytes(body[1:4], "big")
+            if hs_len > MAX_PEEK:
+                return "invalid", None
+        if len(body) >= 4 + hs_len:
+            break
+        if offset >= len(data):
+            return ("invalid", None) if len(data) >= MAX_PEEK \
+                else ("incomplete", None)
     body = body[4:4 + hs_len]
     try:
         pos = 2 + 32  # client_version + random
@@ -71,14 +90,20 @@ def parse_client_hello_sni(data):
             return "no_sni", None  # no extensions
         ext_total = struct.unpack(">H", body[pos:pos + 2])[0]
         pos += 2
-        end = min(len(body), pos + ext_total)
+        end = pos + ext_total
+        if end > len(body):
+            return "invalid", None
         while pos + 4 <= end:
             ext_type, ext_len = struct.unpack(">HH", body[pos:pos + 4])
             pos += 4
+            if pos + ext_len > end:
+                return "invalid", None
             ext = body[pos:pos + ext_len]
             if ext_type == 0x0000:  # server_name
                 return _parse_server_name(ext)
             pos += ext_len
+        if pos != end:
+            return "invalid", None
         return "no_sni", None
     except (IndexError, struct.error):
         return "invalid", None
@@ -95,10 +120,9 @@ def _parse_server_name(ext):
             pos += 3
             name = ext[pos:pos + name_len]
             if name_type == 0 and name:
-                try:
-                    decoded = name.decode("idna")
-                except UnicodeError:
-                    decoded = name.decode("ascii", "replace")
+                # Keep the wire (punycode) form so SNI and HTTP Host
+                # compare identically against the panel domain.
+                decoded = name.decode("ascii", "replace")
                 return "ok", decoded.rstrip(".").lower()
             pos += name_len
         return "no_sni", None
@@ -121,21 +145,49 @@ def parse_http_host(data):
     lines = head.split("\r\n")
     if not lines or " HTTP/" not in lines[0]:
         return "invalid", None
+    hosts = []
     for line in lines[1:]:
         if line.lower().startswith("host:"):
-            host = line[5:].strip().lower()
-            if host.startswith("["):  # [::1]:8080
-                host = host[1:].split("]", 1)[0]
-            else:
-                host = host.split(":", 1)[0]
-            return ("ok", host.rstrip(".")) if host else ("no_host", None)
-    return "no_host", None
+            hosts.append(line[5:].strip().lower())
+    if len(hosts) > 1:
+        return "invalid", None  # duplicate Host: routing confusion
+    if not hosts:
+        return "no_host", None
+    host = hosts[0]
+    if host.startswith("["):  # [::1]:8080
+        end = host.find("]")
+        if end < 0:
+            return "invalid", None
+        rest = host[end + 1:]
+        if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            return "invalid", None
+        host = host[1:end]
+    elif ":" in host:
+        name_part, _, port_part = host.rpartition(":")
+        if not port_part.isdigit() or ":" in name_part:
+            return "invalid", None
+        host = name_part
+    if not host or any(c in host for c in " /\\@#?"):
+        return "invalid", None
+    # Absolute-form target must agree with Host.
+    target = lines[0].split(" ")[1] if len(lines[0].split(" ")) > 1 else ""
+    if target.lower().startswith(("http://", "https://")):
+        authority = target.split("://", 1)[1].split("/", 1)[0].lower()
+        authority = authority.rpartition("@")[2]
+        if authority.split(":", 1)[0].rstrip(".") != host.rstrip("."):
+            return "invalid", None
+    return ("ok", host.rstrip(".")) if host else ("no_host", None)
 
 
 def proxy_protocol_line(client_addr, local_addr):
     """PROXY protocol v1 line so Caddy learns the real client IP."""
     src_ip, src_port = client_addr[0], client_addr[1]
     dst_ip, dst_port = local_addr[0], local_addr[1]
+    for mapped in ("::ffff:",):
+        if src_ip.lower().startswith(mapped):
+            src_ip = src_ip[len(mapped):]
+        if dst_ip.lower().startswith(mapped):
+            dst_ip = dst_ip[len(mapped):]
     family = "TCP6" if ":" in src_ip else "TCP4"
     return f"PROXY {family} {src_ip} {dst_ip} {src_port} {dst_port}\r\n".encode()
 
@@ -144,109 +196,170 @@ def proxy_protocol_line(client_addr, local_addr):
 # Relay
 # --------------------------------------------------------------------------
 def relay(client, origin, initial=b"", idle_timeout=RELAY_IDLE_TIMEOUT,
-          quota_check=None, info=None, quota_remaining=None):
+          quota_check=None, info=None, quota_remaining=None,
+          on_bytes=None):
     """Bidirectional byte relay. Returns (bytes_up, bytes_down).
 
-    bytes_up counts client->origin (including `initial`, already read
-    from the client), bytes_down origin->client.
-
-    quota_check(bytes_up, bytes_down) -> bool may veto continuing
-    (v0.6.0 traffic quota): checked before the first byte, with the
-    projected totals before forwarding each chunk, and at least twice
-    a second while idle, so a relay that crosses the limit
-    mid-download is cut. quota_remaining(bytes_up, bytes_down) -> int
-    optionally caps forwarding at exactly the remaining allowance
-    (the final chunk is truncated, then the relay is cut). When cut,
-    info["quota_cut"] is set (if info dict given).
+    Fully non-blocking with per-direction buffers (selectors/epoll):
+    a stalled receiver can never pin the thread, defeat the idle
+    timeout, or block quota checks. Quota truncation applies to the
+    initial chunk too. on_bytes(n) is called for every forwarded byte
+    chunk (in-flight quota accounting); caller releases at the end.
     """
     bytes_up = 0
     bytes_down = 0
-    if quota_check is not None and not quota_check(len(initial), 0):
+
+    def quota_cut():
         if info is not None:
             info["quota_cut"] = True
+
+    # Initial chunk counts against quota like any other.
+    if initial and quota_remaining is not None:
+        remaining = quota_remaining(0, 0)
+        if remaining is not None:
+            if remaining <= 0:
+                quota_cut()
+                return 0, 0
+            if len(initial) > remaining:
+                initial = initial[:remaining]
+                # Forward the allowed part, then cut.
+                try:
+                    origin.settimeout(10)
+                    origin.sendall(initial)
+                except OSError:
+                    return 0, 0
+                if on_bytes:
+                    on_bytes(len(initial))
+                quota_cut()
+                return len(initial), 0
+    if quota_check is not None and not quota_check(len(initial), 0):
+        quota_cut()
         return 0, 0
+
     if initial:
-        origin.sendall(initial)
-        bytes_up += len(initial)
+        bytes_up = len(initial)
+        if on_bytes:
+            on_bytes(len(initial))
+    buffers = {client: bytearray(), origin: bytearray()}  # dst -> pending
+    peer = {client: origin, origin: client}
+    reading = {client: True, origin: True}
+    if initial:
+        buffers[origin] += initial
     client.setblocking(False)
     origin.setblocking(False)
-    open_sides = {client: origin, origin: client}
+    selector = selectors.DefaultSelector()
     last_activity = time.monotonic()
     last_quota_check = time.monotonic()
-    while open_sides:
-        timeout = idle_timeout - (time.monotonic() - last_activity)
-        if timeout <= 0:
-            break
-        if quota_check is not None:
-            timeout = min(timeout, 0.5)
+
+    def register(sock):
+        events = 0
+        if reading[sock] and len(buffers[peer[sock]]) < 262144:
+            events |= selectors.EVENT_READ
+        if buffers[sock]:
+            events |= selectors.EVENT_WRITE
         try:
-            readable, _, _ = select.select(list(open_sides), [], [], timeout)
-        except (OSError, ValueError):
-            break
-        if quota_check is not None and \
-                time.monotonic() - last_quota_check >= 0.5:
-            last_quota_check = time.monotonic()
-            if not quota_check(bytes_up, bytes_down):
-                if info is not None:
-                    info["quota_cut"] = True
+            selector.unregister(sock)
+        except Exception:
+            pass
+        if events:
+            try:
+                selector.register(sock, events)
+            except (OSError, ValueError):
+                pass
+
+    register(client)
+    register(origin)
+    try:
+        while True:
+            now = time.monotonic()
+            if now - last_activity >= idle_timeout:
                 break
-        if not readable:
-            # With a quota check we wake every 0.5s; idle timeout is
-            # enforced by the timeout<=0 check above.
-            if quota_check is not None and \
-                    time.monotonic() - last_activity < idle_timeout:
-                continue
-            break
-        for src in readable:
-            dst = open_sides.get(src)
-            if dst is None:
-                continue
+            if quota_check is not None and now - last_quota_check >= 0.5:
+                last_quota_check = now
+                if not quota_check(bytes_up, bytes_down):
+                    quota_cut()
+                    break
+            if not any(buffers.values()) and not any(reading.values()):
+                break
+            timeout = min(0.5, idle_timeout - (now - last_activity))
             try:
-                chunk = src.recv(65536)
-            except (BlockingIOError, InterruptedError):
-                continue
-            except OSError:
-                chunk = b""
-            if not chunk:
-                # Half-close: tell the peer no more data is coming, keep
-                # draining the other direction until it closes too.
-                try:
-                    dst.shutdown(socket.SHUT_WR)
-                except OSError:
-                    pass
-                del open_sides[src]
-                continue
-            last_activity = time.monotonic()
-            truncated = False
-            if quota_remaining is not None:
-                remaining = quota_remaining(bytes_up, bytes_down)
-                if remaining is not None:
-                    if remaining <= 0:
-                        if info is not None:
-                            info["quota_cut"] = True
+                events = selector.select(max(0.01, timeout))
+            except (OSError, ValueError):
+                break
+            for key, mask in events:
+                src = key.fileobj
+                dst = peer[src]
+                if mask & selectors.EVENT_READ and reading[src]:
+                    try:
+                        chunk = src.recv(65536)
+                    except (BlockingIOError, InterruptedError):
+                        chunk = None
+                    except OSError:
+                        chunk = b""
+                    if chunk == b"":
+                        reading[src] = False
+                        if not buffers[dst]:
+                            try:
+                                dst.shutdown(socket.SHUT_WR)
+                            except OSError:
+                                pass
+                    elif chunk:
+                        last_activity = time.monotonic()
+                        truncated = False
+                        if quota_remaining is not None:
+                            remaining = quota_remaining(bytes_up, bytes_down)
+                            if remaining is not None:
+                                if remaining <= 0:
+                                    quota_cut()
+                                    return bytes_up, bytes_down
+                                if len(chunk) > remaining:
+                                    chunk = chunk[:remaining]
+                                    truncated = True
+                        projected_up = bytes_up + \
+                            (len(chunk) if src is client else 0)
+                        projected_down = bytes_down + \
+                            (len(chunk) if src is not client else 0)
+                        if quota_check is not None and not truncated and \
+                                not quota_check(projected_up, projected_down):
+                            quota_cut()
+                            return bytes_up, bytes_down
+                        buffers[dst] += chunk
+                        bytes_up, bytes_down = projected_up, projected_down
+                        if on_bytes:
+                            on_bytes(len(chunk))
+                        if truncated:
+                            # Flush what we accepted, then cut.
+                            deadline = time.monotonic() + 5
+                            while buffers[dst] and \
+                                    time.monotonic() < deadline:
+                                try:
+                                    sent = dst.send(buffers[dst])
+                                    del buffers[dst][:sent]
+                                except (BlockingIOError, InterruptedError):
+                                    time.sleep(0.01)
+                                except OSError:
+                                    break
+                            quota_cut()
+                            return bytes_up, bytes_down
+                if mask & selectors.EVENT_WRITE and buffers[src]:
+                    try:
+                        sent = src.send(buffers[src])
+                        del buffers[src][:sent]
+                        if sent:
+                            last_activity = time.monotonic()
+                    except (BlockingIOError, InterruptedError):
+                        pass
+                    except OSError:
                         return bytes_up, bytes_down
-                    if len(chunk) > remaining:
-                        chunk = chunk[:remaining]
-                        truncated = True
-            projected_up = bytes_up + (len(chunk) if src is client else 0)
-            projected_down = bytes_down + \
-                (len(chunk) if src is not client else 0)
-            if quota_check is not None and not truncated and \
-                    not quota_check(projected_up, projected_down):
-                if info is not None:
-                    info["quota_cut"] = True
-                return bytes_up, bytes_down
-            try:
-                dst.setblocking(True)
-                dst.sendall(chunk)
-                dst.setblocking(False)
-            except OSError:
-                return bytes_up, bytes_down
-            bytes_up, bytes_down = projected_up, projected_down
-            if truncated:
-                if info is not None:
-                    info["quota_cut"] = True
-                return bytes_up, bytes_down
+                    if not buffers[src] and not reading[peer[src]]:
+                        try:
+                            src.shutdown(socket.SHUT_WR)
+                        except OSError:
+                            pass
+                register(client)
+                register(origin)
+    finally:
+        selector.close()
     return bytes_up, bytes_down
 
 
@@ -261,10 +374,15 @@ class SNIProxy:
         self.db = db
         self.resolver = resolver
         self.smart = resolver.smart if resolver is not None else SmartDNS(db)
-        self.panel_domain = (panel_domain
-                             or os.environ.get("GIKSDNS_PANEL_DOMAIN")
-                             or os.environ.get("PANEL_DOMAIN")
-                             or "").strip().lower()
+        raw_domain = (panel_domain
+                      or os.environ.get("GIKSDNS_PANEL_DOMAIN")
+                      or os.environ.get("PANEL_DOMAIN")
+                      or "").strip().lower().rstrip(".")
+        try:
+            self.panel_domain = raw_domain.encode("idna").decode("ascii") \
+                if raw_domain else ""
+        except (UnicodeError, ValueError):
+            self.panel_domain = raw_domain
         self.caddy_host = caddy_host or os.environ.get("GIKSDNS_CADDY_HOST", "caddy")
         self.caddy_https_port = caddy_https_port
         self.caddy_http_port = caddy_http_port
@@ -279,10 +397,13 @@ class SNIProxy:
         self._sockets = []
         self._origin_cache = {}  # domain -> (expiry, ip)
         self._origin_lock = threading.Lock()
+        self._active = set()
+        self._active_lock = threading.Lock()
         self.running = {"https": False, "http": False}
 
     # -- lifecycle -------------------------------------------------------------
     def start(self):
+        self._stop.clear()
         for kind, port, handler in (
                 ("https", self.https_port, self._handle_https),
                 ("http", self.http_port, self._handle_http)):
@@ -311,6 +432,17 @@ class SNIProxy:
 
     def stop(self):
         self._stop.set()
+        with self._active_lock:
+            active = list(self._active)
+        for conn in active:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                conn.close()
+            except OSError:
+                pass
         for sock in self._sockets:
             try:
                 sock.close()
@@ -330,15 +462,24 @@ class SNIProxy:
             if not self._semaphore.acquire(blocking=False):
                 conn.close()
                 continue
-            threading.Thread(target=self._guarded, args=(handler, conn, addr),
-                             daemon=True).start()
+            try:
+                threading.Thread(target=self._guarded,
+                                 args=(handler, conn, addr),
+                                 daemon=True).start()
+            except RuntimeError:
+                self._semaphore.release()
+                conn.close()
 
     def _guarded(self, handler, conn, addr):
+        with self._active_lock:
+            self._active.add(conn)
         try:
             handler(conn, addr)
         except Exception:
             pass  # a bad connection must never take the proxy down
         finally:
+            with self._active_lock:
+                self._active.discard(conn)
             self._semaphore.release()
             try:
                 conn.close()
@@ -360,7 +501,9 @@ class SNIProxy:
                 domain, "A", txid=secrets.randbelow(65536))
             upstreams = (self.db.get_setting("upstreams", "1.1.1.1")
                          or "1.1.1.1").split(",")
-            response = self.resolver.forward(packet, upstreams)
+            from .dns_wire import parse_query
+            response = self.resolver.forward(
+                packet, upstreams, query=parse_query(packet))
             if response:
                 try:
                     _rcode, _an, _ttl, answers = dns_wire.parse_response_meta(response)
@@ -370,10 +513,21 @@ class SNIProxy:
                             break
                 except dns_wire.DNSFormatError:
                     ip = None
-        if ip and ip == self.smart.public_ip():
-            ip = None  # would loop back into ourselves
+        if ip:
+            try:
+                addr = ipaddress.ip_address(ip)
+            except ValueError:
+                addr = None
+            # Never relay into loopback/private/link-local space or
+            # back into ourselves (SSRF / loop guard).
+            if addr is None or not addr.is_global \
+                    or ip == self.smart.public_ip():
+                ip = None
         with self._origin_lock:
-            self._origin_cache[domain] = (time.time() + 60, ip)
+            if len(self._origin_cache) > 5000:
+                self._origin_cache.clear()
+            self._origin_cache[domain] = (
+                time.time() + (60 if ip else 5), ip)
         return ip
 
     # -- logging -------------------------------------------------------------------
@@ -390,13 +544,17 @@ class SNIProxy:
     # -- connection handling ---------------------------------------------------------
     def _peek(self, conn, parser):
         """Read until parser decides or limits hit. Returns (status, name, buf)."""
-        conn.settimeout(10)
+        deadline = time.monotonic() + 10
         buf = b""
         while len(buf) < MAX_PEEK:
             status, name = parser(buf) if buf else ("incomplete", None)
             if status != "incomplete":
                 return status, name, buf
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "invalid", None, buf
             try:
+                conn.settimeout(remaining)
                 chunk = conn.recv(16384)
             except OSError:
                 return "invalid", None, buf
@@ -431,19 +589,31 @@ class SNIProxy:
             self._log(addr[0], domain, 0, 0, started, "connect_failed")
             return
         info = {}
+        quota = self.smart.quota_for_client(addr[0])
+        subscriber_id = quota.get("subscriber_id") if quota else None
+        inflight = [0]
+
+        def on_bytes(n):
+            inflight[0] += n
+            self.smart.quota_add_inflight(subscriber_id, n)
+
+        bytes_up = bytes_down = 0
         try:
             bytes_up, bytes_down = relay(
                 conn, upstream, buf,
                 quota_check=lambda up, down: not
-                self.smart.quota_exceeded_for_client(addr[0], up + down),
+                self.smart.quota_exceeded_for_client(addr[0]),
                 quota_remaining=lambda up, down:
-                self.smart.quota_remaining_for_client(addr[0], up + down),
-                info=info)
+                self.smart.quota_remaining_for_client(addr[0]),
+                info=info, on_bytes=on_bytes)
             result = "quota_exceeded" if info.get("quota_cut") else "relayed"
             self._log(addr[0], domain, bytes_up, bytes_down, started, result)
         except OSError:
-            self._log(addr[0], domain, 0, 0, started, "relay_error")
+            self._log(addr[0], domain, bytes_up, bytes_down, started,
+                      "relay_error")
         finally:
+            if inflight[0]:
+                self.smart.quota_add_inflight(subscriber_id, -inflight[0])
             upstream.close()
             # Usage just changed: drop the cached quota and re-evaluate
             # so 80%/100% alerts fire right after the crossing relay.

@@ -164,7 +164,7 @@ class TestResolverUpgrades(unittest.TestCase):
     def test_negative_caching(self):
         calls = []
 
-        def fake_forward(packet, upstreams, timeout=2.5):
+        def fake_forward(packet, upstreams, timeout=2.5, query=None):
             calls.append(1)
             return nxdomain_packet(packet)
 
@@ -176,14 +176,14 @@ class TestResolverUpgrades(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_serve_stale(self):
-        self.resolver.forward = lambda p, u, timeout=2.5: a_packet(p, ttl=30)
+        self.resolver.forward = lambda p, u, timeout=2.5, query=None: a_packet(p, ttl=30)
         _r, label, _b, _h = self._resolve()
         self.assertEqual(label, "NOERROR")
         # expire the entry, then make upstreams fail
-        key = ("example.org", "A")
-        expiry, packet = self.resolver.cache._data[key]
-        self.resolver.cache._data[key] = (time.time() - 10, packet)
-        self.resolver.forward = lambda p, u, timeout=2.5: None
+        key = next(iter(self.resolver.cache._data))
+        expiry, packet, stored = self.resolver.cache._data[key]
+        self.resolver.cache._data[key] = (time.time() - 10, packet, stored)
+        self.resolver.forward = lambda p, u, timeout=2.5, query=None: None
         response, label, _b, hit = self._resolve()
         self.assertEqual((label, hit), ("STALE", 1))
         self.assertEqual(dns_wire.parse_response_meta(response)[3][0]["content"],

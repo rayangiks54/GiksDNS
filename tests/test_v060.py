@@ -69,7 +69,7 @@ class QuotaBase(unittest.TestCase):
         os.environ["GIKSDNS_PUBLIC_IP"] = PUBLIC_IP
         self.db = make_db()
         self.engine = DNSEngine(self.db)
-        self.engine.resolver.forward = lambda packet, ups, timeout=2.5: \
+        self.engine.resolver.forward = lambda packet, ups, timeout=2.5, query=None: \
             a_packet(packet, "192.0.2.1")
         self.smart = self.engine.resolver.smart
 
@@ -319,7 +319,14 @@ class TestMigrationAndBackup(unittest.TestCase):
         # Idempotent second init.
         db.init_schema()
         db.execute("UPDATE subscribers SET traffic_limit_gb=12.5,"
-                   " traffic_period_days=7 WHERE username='old'")
+                   " traffic_period_days=7, password_hash=? "
+                   "WHERE username='old'",
+                   (auth.hash_password("sub-password"),))
+        db.execute(
+            "INSERT INTO users(username,password_hash,role,created_at)"
+            " VALUES(?,?,?,?)",
+            ("admin", auth.hash_password("admin-password"), "admin",
+             time.time()))
         backup = db.export_backup()
         self.assertEqual(backup["subscribers"][0]["traffic_limit_gb"], 12.5)
         db2 = make_db()
@@ -343,7 +350,7 @@ class TestApiQuota(unittest.TestCase):
              time.time()))
         static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
         cls.app = App(cls.db, DNSEngine(cls.db), "test-secret", static_dir)
-        cls.app.engine.resolver.forward = lambda packet, ups, timeout=2.5: \
+        cls.app.engine.resolver.forward = lambda packet, ups, timeout=2.5, query=None: \
             a_packet(packet)
         cls.server = serve(cls.app, "127.0.0.1", 0)
         cls.port = cls.server.server_address[1]

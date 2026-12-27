@@ -26,8 +26,9 @@ USER giksdns
 
 VOLUME ["/data"]
 
-# 53/udp + 53/tcp: DNS. 8080: panel/API (put Caddy in front for HTTPS).
-EXPOSE 53/udp 53/tcp 8080
+# 53/udp + 53/tcp: DNS, 853: DoT, 80/443: SNI relay, 8080: panel/API
+# (internal only in compose; put Caddy in front for HTTPS).
+EXPOSE 53/udp 53/tcp 853/tcp 80/tcp 443/tcp 8080/tcp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=4).status == 200 else 1)"

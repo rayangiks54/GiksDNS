@@ -10,7 +10,10 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+
+_alert_slots = threading.BoundedSemaphore(8)
 
 
 def validate_webhook_url(url):
@@ -21,10 +24,24 @@ def validate_webhook_url(url):
         return ""
     if not url.startswith(("http://", "https://")) or len(url) > 2048:
         raise ValueError("alert_webhook_url must be an http(s) URL")
-    host = url.split("://", 1)[1].split("/", 1)[0]
-    if not host or " " in url:
+    if any(ord(c) < 32 or ord(c) == 127 or c == " " for c in url):
+        raise ValueError("alert_webhook_url must be an http(s) URL")
+    try:
+        parsed = urllib.parse.urlparse(url)
+        _port = parsed.port  # raises on a malformed port
+    except ValueError:
+        raise ValueError("alert_webhook_url must be an http(s) URL")
+    if not parsed.hostname:
         raise ValueError("alert_webhook_url must be an http(s) URL")
     return url
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow webhook redirects (a 302 to an internal address
+    would turn the alert sender into an SSRF client)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def post_webhook(url, payload, timeout=5):
@@ -35,7 +52,8 @@ def post_webhook(url, payload, timeout=5):
             headers={"Content-Type": "application/json",
                      "User-Agent": "GiksDNS/0.6 alerts"},
             method="POST")
-        with urllib.request.urlopen(request, timeout=timeout) as resp:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(request, timeout=timeout) as resp:
             status = resp.status
         return {"ok": 200 <= status < 300, "status": status, "error": None}
     except urllib.error.HTTPError as err:
@@ -62,6 +80,19 @@ def send_alert(db, event, text, extra=None, url=None):
     payload = {"text": text, "event": event, "ts": time.time()}
     if extra:
         payload.update(extra)
-    threading.Thread(target=post_webhook, args=(target, payload),
-                     daemon=True, name="alert-webhook").start()
+    if not _alert_slots.acquire(blocking=False):
+        return False
+
+    def deliver():
+        try:
+            post_webhook(target, payload)
+        finally:
+            _alert_slots.release()
+
+    try:
+        threading.Thread(target=deliver, daemon=True,
+                         name="alert-webhook").start()
+    except RuntimeError:
+        _alert_slots.release()
+        return False
     return True

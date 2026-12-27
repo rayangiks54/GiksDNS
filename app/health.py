@@ -13,9 +13,12 @@ def tcp_check(ip, port, timeout=3.0):
     """Return (online, latency_ms)."""
     started = time.time()
     try:
-        with socket.create_connection((ip, int(port)), timeout=timeout):
+        port = int(port)
+        if not 1 <= port <= 65535:
+            return False, None
+        with socket.create_connection((ip, port), timeout=timeout):
             return True, round((time.time() - started) * 1000, 1)
-    except OSError:
+    except (OSError, ValueError, TypeError, OverflowError):
         return False, None
 
 
@@ -25,17 +28,25 @@ def udp_check(ip, port, payload=b"\xfe\x01", timeout=2.0):
     treated as 'unknown', not proof of being offline — callers combine it
     with TCP where possible."""
     started = time.time()
-    family = socket.AF_INET6 if ":" in ip else socket.AF_INET
-    sock = socket.socket(family, socket.SOCK_DGRAM)
-    sock.settimeout(timeout)
+    sock = None
     try:
-        sock.sendto(payload, (ip, int(port)))
-        sock.recvfrom(2048)
+        if not isinstance(ip, str):
+            return False, None
+        family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        sock.settimeout(timeout)
+        port = int(port)
+        if not 1 <= port <= 65535:
+            return False, None
+        sock.connect((ip, port))
+        sock.send(payload)
+        sock.recv(2048)
         return True, round((time.time() - started) * 1000, 1)
-    except OSError:
+    except (OSError, ValueError, TypeError, OverflowError):
         return False, None
     finally:
-        sock.close()
+        if sock is not None:
+            sock.close()
 
 
 def check_server(db, server):
@@ -46,13 +57,23 @@ def check_server(db, server):
         online, latency = udp_check(server["ip"], server["port"])
 
     status = "online" if online else "offline"
-    fail_count = 0 if online else (server.get("fail_count") or 0) + 1
+    fresh = db.query_one(
+        "SELECT fail_count, current_ip FROM game_servers WHERE id=?",
+        (server["id"],))
+    if fresh is None:
+        return None  # deleted while the probe was running
+    try:
+        fail_count = 0 if online else int(fresh.get("fail_count") or 0) + 1
+    except (TypeError, ValueError):
+        fail_count = 0 if online else 1
+    if fresh.get("current_ip"):
+        server = dict(server, current_ip=fresh["current_ip"])
     current_ip = server.get("current_ip") or server["ip"]
 
     # Failover: primary down repeatedly and a backup exists.
     if (not online and fail_count >= FAIL_THRESHOLD
-            and server.get("backup_ip") and current_ip != server["backup_ip"]):
-        _point_dns(db, server, server["backup_ip"])
+            and server.get("backup_ip") and current_ip != server["backup_ip"]
+            and _point_dns(db, server, server["backup_ip"])):
         current_ip = server["backup_ip"]
         db.audit(None, "game.failover",
                  f"{server['name']}: {server['ip']} -> {server['backup_ip']}")
@@ -80,11 +101,25 @@ def check_server(db, server):
 
 
 def _point_dns(db, server, ip):
+    # Monitoring-only servers (no zone/hostname) still fail over in
+    # state + alert; there is simply no DNS record to move.
     if not server.get("zone_id") or not server.get("hostname"):
-        return
-    db.execute(
-        "UPDATE records SET content=? WHERE zone_id=? AND name=? AND type='A'",
-        (ip, server["zone_id"], server["hostname"]))
+        return True
+    try:
+        changed = db.execute_count(
+            "UPDATE records SET content=? WHERE zone_id=? AND name=?"
+            " AND type='A'", (ip, server["zone_id"], server["hostname"]))
+        if not changed:
+            # The A record was deleted after setup: recreate it instead
+            # of reporting a failover that changed nothing.
+            db.execute(
+                "INSERT INTO records(zone_id,name,type,content,ttl,created_at)"
+                " VALUES(?,?,'A',?,300,?)",
+                (server["zone_id"], server["hostname"], ip, time.time()))
+        db.bump_serial(server["zone_id"])
+        return True
+    except Exception:
+        return False
 
 
 def sync_game_dns(db, server):
@@ -119,6 +154,7 @@ def sync_game_dns(db, server):
                 "INSERT INTO records(zone_id,name,type,content,ttl,priority,weight,port,created_at)"
                 " VALUES(?,?,'SRV',?,300,0,5,?,?)",
                 (zone_id, srv_name, target, server["port"], time.time()))
+    db.bump_serial(zone_id)
 
 
 class HealthMonitor(threading.Thread):
@@ -134,7 +170,13 @@ class HealthMonitor(threading.Thread):
     def run(self):
         while not self._stop_event.wait(self.interval):
             try:
-                for server in self.db.query("SELECT * FROM game_servers"):
-                    check_server(self.db, server)
+                servers = self.db.query("SELECT * FROM game_servers")
             except Exception:
-                pass  # monitor must survive transient DB/network errors
+                continue
+            for server in servers:
+                if self._stop_event.is_set():
+                    return
+                try:
+                    check_server(self.db, server)
+                except Exception:
+                    pass  # one poison server must not skip the rest

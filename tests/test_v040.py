@@ -462,7 +462,7 @@ class TestRetentionHistory(V040Base):
             (now - 40 * 86400, "old"))
         counts = self.db.prune_old_logs()  # default 30 days
         self.assertEqual(counts, {"query_log": 1, "sni_log": 1,
-                                  "audit_log": 1})
+                                  "audit_log": 1, "health_history": 0})
         # 0 = forever.
         self.log_at(now - 400 * 86400)
         self.assertEqual(self.db.prune_old_logs(0)["query_log"], 0)
@@ -541,9 +541,15 @@ class TestMigrationBackup(unittest.TestCase):
                          "client_names"} <= tables)
         self.assertEqual(db.get_setting("log_retention_days"), "30")
         self.assertEqual(db.get_setting("alert_webhook_url"), "")
+        db.execute(
+            "INSERT INTO users(username,password_hash,role,created_at)"
+            " VALUES(?,?,?,?)",
+            ("admin", auth.hash_password("admin-password"), "admin",
+             time.time()))
         sub_id = db.execute(
             "INSERT INTO subscribers(username,password_hash,created_at)"
-            " VALUES(?,?,?)", ("u1", "x", time.time()))
+            " VALUES(?,?,?)",
+            ("u1", auth.hash_password("sub-password"), time.time()))
         db.execute(
             "INSERT INTO subscriber_policies(subscriber_id,"
             "block_categories,safe_search) VALUES(?,?,?)",

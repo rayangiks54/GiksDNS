@@ -21,11 +21,21 @@ main() {
 
 REPO_URL="https://github.com/rayangiks54/GiksDNS.git"
 INSTALL_DIR="${GIKSDNS_INSTALL_DIR:-/opt/giksdns}"
+case "$INSTALL_DIR" in /*) ;; *) INSTALL_DIR="$(pwd)/$INSTALL_DIR" ;; esac
 FORCE=0
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
-    -h|--help) sed -n '2,15p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help)
+      cat <<'USAGE'
+GiksDNS installer - Ubuntu/Debian, one command:
+  curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh | sudo bash
+Options:
+  --force   Regenerate .env even if one already exists.
+  GIKSDNS_INSTALL_DIR=/path   Install location (default /opt/giksdns).
+Non-interactive: PANEL_DOMAIN, ACME_EMAIL, ADMIN_USERNAME, ADMIN_PASSWORD.
+USAGE
+      exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -74,7 +84,7 @@ banner
 
 # Ensure the hostname resolves locally (avoids sudo warnings on some VPS images).
 HOSTNAME_SHORT="$(hostname -s 2>/dev/null || true)"
-if [ -n "$HOSTNAME_SHORT" ] && ! grep -qw "$HOSTNAME_SHORT" /etc/hosts 2>/dev/null; then
+if [ -n "$HOSTNAME_SHORT" ] && ! grep -qwF "$HOSTNAME_SHORT" /etc/hosts 2>/dev/null; then
   printf '127.0.1.1 %s\n' "$HOSTNAME_SHORT" >> /etc/hosts || true
 fi
 
@@ -92,7 +102,9 @@ fi
 # Interactive prompts need a TTY; when piped from curl, stdin is the script,
 # so read answers from /dev/tty if available.
 TTY=/dev/null
-if [ -r /dev/tty ] && [ -w /dev/tty ]; then TTY=/dev/tty; fi
+# /dev/tty can pass -r/-w yet fail to open (no controlling terminal:
+# cron, CI, ssh without -t). Actually try opening it.
+if (exec 3<>/dev/tty) 2>/dev/null; then TTY=/dev/tty; fi
 INTERACTIVE=0
 [ "$TTY" != /dev/null ] && INTERACTIVE=1
 
@@ -136,26 +148,57 @@ gen_password() {
   fi
 }
 
+# -------------------------------------------------------------- validation --
+valid_username() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$'; }
+valid_domain() {
+  [ -z "$1" ] && return 0
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$'
+}
+valid_email() {
+  [ -z "$1" ] && return 0
+  printf '%s' "$1" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+}
+trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+# Quote a value for .env only when it needs it (spaces, #, $, quotes...),
+# so docker compose reads passwords with special characters literally.
+env_quote() {
+  case "$1" in
+    ''|*[[:space:]#$\'\"\\]*)
+      local esc="$1"
+      esc="${esc//\\/\\\\}"
+      esc="${esc//\"/\\\"}"
+      esc="${esc//\$/\\$}"
+      printf '"%s"' "$esc" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+valid_ipv4() {
+  printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || return 1
+  local IFS=. a
+  set -- $1
+  for a in "$@"; do [ "$a" -le 255 ] 2>/dev/null || return 1; done
+}
+
 # ---------------------------------------------------------------- docker ---
 if ! command -v docker >/dev/null 2>&1; then
   info "Docker not found — installing via get.docker.com ..."
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL https://get.docker.com | sh
+    curl -fsSL https://get.docker.com </dev/null | sh
   elif command -v wget >/dev/null 2>&1; then
-    wget -qO- https://get.docker.com | sh
+    wget -qO- https://get.docker.com </dev/null | sh
   else
     die "Neither curl nor wget found. Install Docker manually: https://docs.docker.com/engine/install/"
   fi
 fi
 command -v docker >/dev/null 2>&1 || die "Docker installation failed."
-if ! docker compose version >/dev/null 2>&1; then
+if ! docker compose version </dev/null >/dev/null 2>&1; then
   die "Docker Compose plugin not found. Install it: https://docs.docker.com/compose/install/linux/"
 fi
 # Make sure the daemon is up (best effort on systemd hosts).
 if command -v systemctl >/dev/null 2>&1; then
-  systemctl enable --now docker >/dev/null 2>&1 || true
+  systemctl enable --now docker </dev/null >/dev/null 2>&1 || true
 fi
-docker info >/dev/null 2>&1 || die "Docker daemon is not running/reachable."
+docker info </dev/null >/dev/null 2>&1 || die "Docker daemon is not running/reachable."
 
 # ------------------------------------------------------------- get source --
 # If we are already inside a checkout, use it; otherwise clone/update.
@@ -181,8 +224,13 @@ cd "$INSTALL_DIR"
 # Public IP: this server becomes the DNS server others connect to, so the
 # address is stored in .env (GIKSDNS_PUBLIC_IP) and shown in the summary.
 detect_public_ip() {
-  curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null \
-    || hostname -I 2>/dev/null | awk '{print $1}'
+  local ip
+  ip="$(curl -fsS --max-time 5 https://api.ipify.org </dev/null 2>/dev/null || true)"
+  ip="$(trim "$ip")"
+  if valid_ipv4 "$ip"; then printf '%s' "$ip"; return 0; fi
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  if valid_ipv4 "$ip"; then printf '%s' "$ip"; return 0; fi
+  return 1
 }
 SERVER_IP="$(detect_public_ip || true)"
 
@@ -191,7 +239,7 @@ GENERATED_PASSWORD=""
 if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
   info "Existing .env found — preserving secrets (use --force to regenerate)."
   # Parse (don't source) .env so special chars in passwords stay literal.
-  env_get() { sed -n "s/^$1=//p" .env | head -n1; }
+  env_get() { sed -n "s/^$1=//p" .env | tail -n 1 | tr -d '\r' | sed 's/^"//; s/"$//'; }
   PANEL_DOMAIN="$(env_get PANEL_DOMAIN)"
   ACME_EMAIL="$(env_get ACME_EMAIL)"
   ADMIN_USERNAME="$(env_get GIKSDNS_ADMIN_USERNAME)"
@@ -202,9 +250,22 @@ if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
   elif [ -n "$PANEL_DOMAIN" ]; then DESIRED_CADDYFILE="./Caddyfile"
   else DESIRED_CADDYFILE="./Caddyfile.http"; fi
   if [ "$(env_get CADDYFILE)" != "$DESIRED_CADDYFILE" ]; then
-    sed -i "s|^CADDYFILE=.*|CADDYFILE=$DESIRED_CADDYFILE|" .env
+    if grep -q '^CADDYFILE=' .env; then
+      sed -i "s|^CADDYFILE=.*|CADDYFILE=$DESIRED_CADDYFILE|" .env
+    else
+      printf 'CADDYFILE=%s\n' "$DESIRED_CADDYFILE" >> .env
+    fi
     info "Updated CADDYFILE in .env to $DESIRED_CADDYFILE"
   fi
+  # Keep the two domain keys in step; the app and Caddy read different ones.
+  if [ "$(env_get GIKSDNS_PANEL_DOMAIN)" != "$PANEL_DOMAIN" ]; then
+    if grep -q '^GIKSDNS_PANEL_DOMAIN=' .env; then
+      sed -i "s|^GIKSDNS_PANEL_DOMAIN=.*|GIKSDNS_PANEL_DOMAIN=$PANEL_DOMAIN|" .env
+    else
+      printf 'GIKSDNS_PANEL_DOMAIN=%s\n' "$PANEL_DOMAIN" >> .env
+    fi
+  fi
+  chmod 600 .env 2>/dev/null || true
   if [ -n "$SERVER_IP" ]; then
     if grep -q '^GIKSDNS_PUBLIC_IP=' .env; then
       sed -i "s|^GIKSDNS_PUBLIC_IP=.*|GIKSDNS_PUBLIC_IP=$SERVER_IP|" .env
@@ -243,6 +304,17 @@ else
     done
   fi
 
+  PANEL_DOMAIN="$(trim "$PANEL_DOMAIN" | tr '[:upper:]' '[:lower:]' | sed 's|^https\?://||; s|/.*$||; s|\.$||')"
+  ACME_EMAIL="$(trim "$ACME_EMAIL")"
+  ADMIN_USERNAME="$(trim "$ADMIN_USERNAME")"
+  valid_domain "$PANEL_DOMAIN" || die "Invalid panel domain: $PANEL_DOMAIN"
+  valid_email "$ACME_EMAIL" || die "Invalid ACME email: $ACME_EMAIL"
+  valid_username "$ADMIN_USERNAME" || die "Invalid admin username (3-32 chars: letters, digits, _ . -)."
+  case "$ADMIN_PASSWORD" in
+    *$'\n'*|*$'\r'*) die "Admin password must not contain newlines." ;;
+  esac
+  [ "${#ADMIN_PASSWORD}" -ge 8 ] || die "Admin password must be at least 8 characters."
+
   if [ -n "$PANEL_DOMAIN" ] && [ -n "$ACME_EMAIL" ]; then
     CADDYFILE="./Caddyfile.email"
   elif [ -n "$PANEL_DOMAIN" ]; then
@@ -261,7 +333,7 @@ ACME_EMAIL=$ACME_EMAIL
 CADDYFILE=$CADDYFILE
 GIKSDNS_PANEL_DOMAIN=$PANEL_DOMAIN
 GIKSDNS_ADMIN_USERNAME=$ADMIN_USERNAME
-GIKSDNS_ADMIN_PASSWORD=$ADMIN_PASSWORD
+GIKSDNS_ADMIN_PASSWORD=$(env_quote "$ADMIN_PASSWORD")
 GIKSDNS_SECRET=$(gen_secret)
 GIKSDNS_PUBLIC_IP=$SERVER_IP
 EOF
@@ -294,8 +366,8 @@ fi
 # Ports 53/80/443 must be free (our own containers from a previous run are OK).
 port_listeners() { # port_listeners <port> <proto>
   if command -v ss >/dev/null 2>&1; then
-    if [ "$2" = udp ]; then ss -lunH "sport = :$1" 2>/dev/null || true
-    else ss -ltnH "sport = :$1" 2>/dev/null || true; fi
+    if [ "$2" = udp ]; then ss -lunHp "sport = :$1" 2>/dev/null || ss -lunH "sport = :$1" 2>/dev/null || true
+    else ss -ltnHp "sport = :$1" 2>/dev/null || ss -ltnH "sport = :$1" 2>/dev/null || true; fi
   fi
 }
 
@@ -351,8 +423,9 @@ check_port() { # check_port <port> <proto> — fail early with a clear message
 # falsely report our own containers as a foreign service on port 53.
 RUNNING_CONTAINERS="$(docker compose ps --status running </dev/null 2>/dev/null || true)"
 case "$RUNNING_CONTAINERS" in
-  *giksdns*) : ;;  # our stack: ports are ours, skip checks
+  *giksdns-app*) : ;;  # app is up: host ports are ours, skip checks
   *)
+  command -v ss >/dev/null 2>&1 || warn "ss not found; cannot check for port conflicts before starting."
   fix_systemd_resolved_stub
   check_port 53 udp
   check_port 53 tcp
@@ -364,14 +437,16 @@ case "$RUNNING_CONTAINERS" in
 esac
 
 # Open firewall ports if ufw is active.
-if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'; then
+UFW_STATUS=""
+command -v ufw >/dev/null 2>&1 && UFW_STATUS="$(ufw status </dev/null 2>/dev/null || true)"
+if printf '%s' "$UFW_STATUS" | grep -qi '^Status: active'; then
   info "ufw is active — opening 53/udp, 53/tcp, 80/tcp, 443/tcp, 443/udp, 853/tcp ..."
-  ufw allow 53/udp >/dev/null || true
-  ufw allow 53/tcp >/dev/null || true
-  ufw allow 80/tcp >/dev/null || true
-  ufw allow 443/tcp >/dev/null || true
-  ufw allow 443/udp >/dev/null || true
-  ufw allow 853/tcp >/dev/null || true
+  ufw allow </dev/null 53/udp >/dev/null || true
+  ufw allow </dev/null 53/tcp >/dev/null || true
+  ufw allow </dev/null 80/tcp >/dev/null || true
+  ufw allow </dev/null 443/tcp >/dev/null || true
+  ufw allow </dev/null 443/udp >/dev/null || true
+  ufw allow </dev/null 853/tcp >/dev/null || true
 fi
 
 # ------------------------------------------------------------------ start --
@@ -410,9 +485,9 @@ install_cli_and_motd() {
 # GiksDNS login banner — reads only .env/VERSION, no docker calls.
 DIR=$quoted_dir
 DOMAIN=""
-[ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -d '\r')
+[ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -cd 'A-Za-z0-9.-')
 VER=""
-[ -f "\$DIR/VERSION" ] && VER=\$(tr -d ' \t\r\n' < "\$DIR/VERSION")
+[ -f "\$DIR/VERSION" ] && VER=\$(tr -cd 'A-Za-z0-9.+-' < "\$DIR/VERSION")
 if [ -n "\${NO_COLOR:-}" ]; then
   printf '  GiksDNS %s\n' "\$VER"
   [ -n "\$DOMAIN" ] && printf '  Panel: https://%s\n' "\$DOMAIN"
@@ -426,10 +501,26 @@ MOTD
     chmod 0755 /etc/update-motd.d/99-giksdns 2>/dev/null || true
   fi
 }
-install_cli_and_motd
+install_cli_and_motd || warn "Could not install the giksdns command / login banner."
 
 # ----------------------------------------------------------------- report --
 SERVER_IP="${SERVER_IP:-$(detect_public_ip || true)}"
+if [ -n "${NO_COLOR:-}" ] || [ "${TERM:-}" = "dumb" ] || [ ! -t 1 ]; then
+  echo
+  echo "GiksDNS is installed ($INSTALL_DIR)"
+  if [ -n "${PANEL_DOMAIN:-}" ]; then
+    echo "  Panel: https://$PANEL_DOMAIN"
+    echo "  DNS-over-HTTPS: https://$PANEL_DOMAIN/dns-query"
+    echo "  DNS-over-TLS: $PANEL_DOMAIN (port 853)"
+    echo "  Subscriber portal: https://$PANEL_DOMAIN/portal"
+  else
+    echo "  Panel: http://${SERVER_IP:-<server-ip>} (plain HTTP - add a domain for HTTPS)"
+  fi
+  echo "  Username: ${ADMIN_USERNAME:-admin}"
+  echo "  DNS server for others: ${SERVER_IP:-<server-ip>} (port 53 udp+tcp)"
+  [ -n "$GENERATED_PASSWORD" ] && echo "  Password: $GENERATED_PASSWORD  <-- save it now, not shown again"
+  echo "  Manage from the terminal: run giksdns (server settings menu)"
+else
 echo
 printf '\033[1;32m╭──────────────────────────────────────────────────────────────╮\033[0m\n'
 printf '\033[1;32m│\033[0m  \033[1mGiksDNS is installed\033[0m  (%s)\n' "$INSTALL_DIR"
@@ -451,6 +542,7 @@ if [ -n "$GENERATED_PASSWORD" ]; then
 fi
 printf '\033[1;32m│\033[0m  Manage from the terminal: run \033[1;36mgiksdns\033[0m (server settings menu)\n'
 printf '\033[1;32m╰──────────────────────────────────────────────────────────────╯\033[0m\n'
+fi
 cat <<'EOF'
 
 Next steps:

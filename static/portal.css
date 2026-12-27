@@ -292,3 +292,7 @@ html[data-theme="light"] .quota-alert b{color:#b3125f}
   .quota-ring-center b{font-size:1.3rem}.quota-facts{min-width:150px}
 }
 @media (prefers-reduced-motion:reduce){.quota-fill,.quota-ring-fg{transition:none}}
+
+/* v0.6.2 audit */
+.addr .v,.ip-row .mono,.usage-row .mono{overflow-wrap:anywhere;word-break:break-word;min-width:0}
+.kv dd{overflow-wrap:anywhere}

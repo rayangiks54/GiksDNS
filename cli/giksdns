@@ -6,12 +6,14 @@
 #   giksdns info         connection info (DNS, DoH, DoT, panel, portal)
 #   giksdns users        subscribers with traffic usage vs quota
 #   giksdns quota [user] change a user's traffic limit / reset usage
-#   giksdns start|stop|restart|logs|update|backup|version|help
+#   giksdns start|stop|restart|logs|update|backup|restore|version|help
 #
 # Install dir: $GIKSDNS_INSTALL_DIR, else /opt/giksdns, else the parent
 # folder of this script when it lives in a checkout (cli/giksdns).
 # Everything on the server side is English on purpose: Persian text
 # renders reversed in most SSH terminals.
+
+set -o pipefail
 
 CLI_VERSION="0.6.1"
 SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
@@ -37,7 +39,9 @@ dim()  { printf '%s%s%s\n' "$C_DIM" "$*" "$C_RESET"; }
 
 # Terminal width, clamped so boxes/menu never explode on tiny SSH windows.
 term_width() {
-  local w="${COLUMNS:-}"
+  local w=""
+  if [ -t 1 ]; then w="$(tput cols 2>/dev/null || true)"; fi
+  case "$w" in ''|*[!0-9]*) w="${COLUMNS:-}" ;; esac
   case "$w" in ''|*[!0-9]*) w="$(tput cols 2>/dev/null || printf 80)" ;; esac
   case "$w" in ''|*[!0-9]*) w=80 ;; esac
   [ "$w" -lt 40 ] && w=40
@@ -45,6 +49,13 @@ term_width() {
   printf '%s' "$w"
 }
 box_width() { local w; w="$(term_width)"; [ "$w" -gt 66 ] && w=66; printf '%s' "$w"; }
+term_height() {
+  local h=""
+  if [ -t 1 ]; then h="$(tput lines 2>/dev/null || true)"; fi
+  case "$h" in ''|*[!0-9]*) h="${LINES:-24}" ;; esac
+  case "$h" in ''|*[!0-9]*) h=24 ;; esac
+  printf '%s' "$h"
+}
 repeat_char() { # repeat_char <char> <count>
   local i out=""
   for (( i=0; i<$2; i++ )); do out="${out}$1"; done
@@ -106,21 +117,25 @@ env_get() { # env_get <key>
 }
 
 env_set() { # env_set <key> <value> - preserves the rest of the file + mode
-  local key="$1" value="$2" tmp
+  local key="$1" value="$2" tmp target mode
+  case "$value" in *$'\n'*|*$'\r'*) err "Refusing to write a value with a newline to .env."; return 1 ;; esac
   [ -f "$ENV_FILE" ] || : > "$ENV_FILE"
-  tmp="$(mktemp "$INSTALL_DIR/.env.tmp.XXXXXX")" || return 1
+  target="$ENV_FILE"
+  [ -L "$ENV_FILE" ] && target="$(readlink -f "$ENV_FILE" 2>/dev/null || printf '%s' "$ENV_FILE")"
+  mode="$(stat -c '%a' "$target" 2>/dev/null || printf 600)"
+  tmp="$(mktemp "$(dirname "$target")/.env.tmp.XXXXXX")" || return 1
   if grep -q "^${key}=" "$ENV_FILE"; then
     CLI_ENV_KEY="$key" CLI_ENV_VAL="$value" awk '
       BEGIN { k = ENVIRON["CLI_ENV_KEY"]; v = ENVIRON["CLI_ENV_VAL"] }
       index($0, k "=") == 1 { if (!done) { print k "=" v; done = 1 } next }
       { print }
-    ' "$ENV_FILE" > "$tmp"
+    ' "$target" > "$tmp" || { rm -f "$tmp"; return 1; }
   else
-    cat "$ENV_FILE" > "$tmp"
+    cat "$target" > "$tmp" || { rm -f "$tmp"; return 1; }
     printf '%s=%s\n' "$key" "$value" >> "$tmp"
   fi
-  chmod 600 "$tmp" 2>/dev/null || true
-  mv "$tmp" "$ENV_FILE"
+  chmod "$mode" "$tmp" 2>/dev/null || chmod 600 "$tmp" 2>/dev/null || true
+  mv "$tmp" "$target"
 }
 
 version() {
@@ -297,7 +312,10 @@ prompt() { # prompt <var> <text> [default]
   else
     printf '  %s: ' "$text"
   fi
-  IFS= read -r answer < "$TTY_IN" || answer=""
+  if ! IFS= read -r answer < "$TTY_IN"; then
+    printf -v "$var" '%s' "$default"
+    return 1
+  fi
   [ -z "$answer" ] && answer="$default"
   printf -v "$var" '%s' "$answer"
 }
@@ -321,7 +339,8 @@ confirm() { # confirm <text> [default-yes]
   else
     printf '  %s [y/N]: ' "$1"
   fi
-  IFS= read -r answer < "$TTY_IN" || answer=""
+  # EOF is not a yes, even when the default is yes.
+  IFS= read -r answer < "$TTY_IN" || return 1
   case "$answer" in
     y|Y|yes|YES) return 0 ;;
     n|N|no|NO) return 1 ;;
@@ -344,7 +363,7 @@ gen_password() {
   fi
 }
 
-valid_username() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_.-]{3,32}$'; }
+valid_username() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$'; }
 valid_domain() {
   [ -z "$1" ] && return 0
   printf '%s' "$1" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$'
@@ -356,9 +375,11 @@ valid_email() {
 valid_nonneg_number() { # integer or decimal, e.g. 0, 10, 2.5
   printf '%s' "$1" | grep -Eq '^[0-9]+(\.[0-9]+)?$'
 }
-valid_pos_int() {
+valid_pos_int() { # valid_pos_int <value> [max]
   case "$1" in ''|*[!0-9]*) return 1 ;; esac
-  [ "$1" -ge 1 ] 2>/dev/null
+  [ "${#1}" -le 9 ] || return 1
+  [ "$1" -ge 1 ] 2>/dev/null || return 1
+  [ -z "${2:-}" ] || [ "$1" -le "$2" ] 2>/dev/null
 }
 
 # ------------------------------------------------------------------ banner --
@@ -585,9 +606,9 @@ sys.path.insert(0, "/app")
 from app import auth
 old, new, pw = os.environ["CLI_OLD_USER"], os.environ["CLI_NEW_USER"], os.environ["CLI_NEW_PASS"]
 c = sqlite3.connect("/data/giksdns.db")
-row = c.execute("SELECT id FROM users WHERE username=?", (old,)).fetchone()
+row = c.execute("SELECT id FROM users WHERE username=? AND role='admin'", (old,)).fetchone()
 if not row:
-    print(f"No panel user named '{old}'.", file=sys.stderr); sys.exit(2)
+    print(f"No admin user named '{old}'.", file=sys.stderr); sys.exit(2)
 clash = c.execute("SELECT id FROM users WHERE username=? AND id<>?", (new, row[0])).fetchone()
 if clash:
     print(f"Username '{new}' is already taken.", file=sys.stderr); sys.exit(3)
@@ -624,9 +645,9 @@ cmd_reset_2fa() {
 import os, sqlite3, sys
 user = os.environ["CLI_USER"]
 c = sqlite3.connect("/data/giksdns.db")
-row = c.execute("SELECT id FROM users WHERE username=?", (user,)).fetchone()
+row = c.execute("SELECT id FROM users WHERE username=? AND role='admin'", (user,)).fetchone()
 if not row:
-    print(f"No panel user named '{user}'.", file=sys.stderr); sys.exit(2)
+    print(f"No admin user named '{user}'.", file=sys.stderr); sys.exit(2)
 c.execute("UPDATE users SET totp_secret=NULL, totp_enabled=0 WHERE id=?", (row[0],))
 c.execute("DELETE FROM sessions WHERE user_id=?", (row[0],))
 c.commit()
@@ -649,12 +670,13 @@ cmd_domain() {
   say "  ${C_BOLD}Panel domain and HTTPS email${C_RESET}"
   dim "  Empty domain = plain HTTP panel on the server IP (no certificate)."
   prompt domain "Panel domain (e.g. panel.example.com)" "$domain"
-  domain="$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]' | sed 's|^https\?://||; s|/.*$||')"
+  domain="$(printf '%s' "$domain" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]' | sed 's|^https\?://||; s|/.*$||; s|\.$||')"
   if ! valid_domain "$domain"; then
     err "Invalid domain."
     return 1
   fi
   prompt email "Let's Encrypt email (optional)" "$email"
+  email="$(printf '%s' "$email" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
   if ! valid_email "$email"; then
     err "Invalid email."
     return 1
@@ -667,12 +689,23 @@ cmd_domain() {
   if [ -n "$domain" ] && [ -n "$email" ]; then caddyfile="./Caddyfile.email"
   elif [ -n "$domain" ]; then caddyfile="./Caddyfile"
   else caddyfile="./Caddyfile.http"; fi
+  local old_domain old_email old_caddyfile
+  old_domain="$(panel_domain)"; old_email="$(env_get ACME_EMAIL)"; old_caddyfile="$(env_get CADDYFILE)"
   env_set PANEL_DOMAIN "$domain" || return 1
   env_set GIKSDNS_PANEL_DOMAIN "$domain" || return 1
   env_set ACME_EMAIL "$email" || return 1
   env_set CADDYFILE "$caddyfile" || return 1
   ok "Settings saved; recreating services..."
-  compose up -d --force-recreate || { err "Restart failed; logs: giksdns logs"; return 1; }
+  if ! compose up -d --force-recreate; then
+    err "Restart failed; rolling .env back to the previous domain settings."
+    env_set PANEL_DOMAIN "$old_domain" || true
+    env_set GIKSDNS_PANEL_DOMAIN "$old_domain" || true
+    env_set ACME_EMAIL "$old_email" || true
+    [ -n "$old_caddyfile" ] && env_set CADDYFILE "$old_caddyfile" || true
+    compose up -d --force-recreate >/dev/null 2>&1 || true
+    err "Rolled back. Logs: giksdns logs"
+    return 1
+  fi
   wait_health 30 || true
   if [ -n "$domain" ]; then
     ok "Panel: https://${domain}  (certificate issuing can take up to a minute)"
@@ -749,18 +782,18 @@ cmd_add_user() {
     fi
   fi
   prompt max_ips "Max registered IPs" "3"
-  if ! valid_pos_int "$max_ips"; then
-    err "Max IPs must be a positive number."
+  if ! valid_pos_int "$max_ips" 100; then
+    err "Max IPs must be a number between 1 and 100."
     return 1
   fi
   prompt limit_gb "Traffic limit in GB (0 = unlimited)" "0"
-  if ! valid_nonneg_number "$limit_gb"; then
-    err "Traffic limit must be a number like 0, 10 or 2.5."
+  if ! valid_nonneg_number "$limit_gb" || ! awk -v v="$limit_gb" 'BEGIN{exit !(v<=100000)}'; then
+    err "Traffic limit must be a number like 0, 10 or 2.5 (max 100000)."
     return 1
   fi
   prompt period_days "Traffic period in days" "30"
-  if ! valid_pos_int "$period_days"; then
-    err "Traffic period must be a positive number of days."
+  if ! valid_pos_int "$period_days" 365; then
+    err "Traffic period must be between 1 and 365 days."
     return 1
   fi
   export CLI_USER="$user" CLI_NAME="$name" CLI_PASS="$pass" CLI_MAX_IPS="$max_ips"
@@ -875,8 +908,8 @@ PY
   case "$choice" in
     1|3)
       prompt limit_gb "Traffic limit in GB (0 = unlimited)" "0"
-      if ! valid_nonneg_number "$limit_gb"; then
-        err "Traffic limit must be a number like 0, 10 or 2.5."
+      if ! valid_nonneg_number "$limit_gb" || ! awk -v v="$limit_gb" 'BEGIN{exit !(v<=100000)}'; then
+        err "Traffic limit must be a number like 0, 10 or 2.5 (max 100000)."
         unset CLI_USER CLI_PRELUDE
         return 1
       fi
@@ -1003,9 +1036,9 @@ write_motd() { # write_motd <install-dir>
 # GiksDNS login banner - reads only .env/VERSION, no docker calls.
 DIR=$(printf '%s' "$dir" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/")
 DOMAIN=""
-[ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -d '\r')
+[ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -cd 'A-Za-z0-9.-')
 VER=""
-[ -f "\$DIR/VERSION" ] && VER=\$(tr -d ' \t\r\n' < "\$DIR/VERSION")
+[ -f "\$DIR/VERSION" ] && VER=\$(tr -cd 'A-Za-z0-9.+-' < "\$DIR/VERSION")
 if [ -n "\${NO_COLOR:-}" ]; then
   printf '  GiksDNS %s\n' "\$VER"
   [ -n "\$DOMAIN" ] && printf '  Panel: https://%s\n' "\$DOMAIN"
@@ -1025,20 +1058,43 @@ cmd_update() {
   if [ "${1:-}" != "--yes" ] && [ "${1:-}" != "-y" ]; then
     confirm "Update GiksDNS to the latest version?" yes || { say "  Cancelled."; return 0; }
   fi
+  local prev_head="" new_head=""
   if [ -d "$INSTALL_DIR/.git" ]; then
+    if [ -n "$(git -C "$INSTALL_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+      err "The install checkout has local changes; refusing to update over them."
+      say "  Commit/stash them, or update manually in $INSTALL_DIR."
+      return 1
+    fi
+    prev_head="$(git -C "$INSTALL_DIR" rev-parse HEAD 2>/dev/null || true)"
     say "  Pulling the latest code..."
-    git -C "$INSTALL_DIR" pull --ff-only </dev/null \
-      || warn "git pull failed; continuing with the current files."
+    if ! git -C "$INSTALL_DIR" pull --ff-only </dev/null; then
+      err "git pull failed; services were not touched."
+      return 1
+    fi
+    new_head="$(git -C "$INSTALL_DIR" rev-parse HEAD 2>/dev/null || true)"
   else
     warn "This install is not a git checkout; rebuilding from current files only."
   fi
   say "  Building and restarting..."
-  compose up -d --build || { err "Update failed; logs: giksdns logs"; return 1; }
+  if ! compose up -d --build || ! wait_health 30; then
+    err "Update did not come up healthy."
+    if [ -n "$prev_head" ] && [ "$prev_head" != "$new_head" ]; then
+      warn "Rolling back to the previous version (${prev_head%????????????????????????????????????})..."
+      if git -C "$INSTALL_DIR" reset --hard "$prev_head" </dev/null >/dev/null 2>&1 \
+         && compose up -d --build >/dev/null 2>&1 && wait_health 30; then
+        refresh_cli_and_motd
+        STATUS_CACHE=""
+        err "Update failed and was rolled back. Logs: giksdns logs"
+        return 1
+      fi
+      err "Rollback also failed; check the server now: giksdns logs"
+    fi
+    return 1
+  fi
   refresh_cli_and_motd
   STATUS_CACHE=""
-  wait_health 30 || true
   ok "Current version: $(version)"
-  docker image prune -f >/dev/null 2>&1 || true
+  docker image prune -f </dev/null >/dev/null 2>&1 || true
 }
 
 # ------------------------------------------------------------------ backup --
@@ -1053,21 +1109,21 @@ cmd_backup() {
   local dir stamp staging archive
   dir="$(backup_dir)"
   mkdir -p "$dir" || { err "Could not create backup folder: $dir"; return 1; }
-  stamp="$(date +%Y%m%d-%H%M%S)"
+  stamp="$(date +%Y%m%d-%H%M%S)-$$"
   staging="$(mktemp -d)" || return 1
   # Consistent online copy of the SQLite DB, then pull it out of the volume.
   if ! docker exec giksdns-app python3 -c \
-      "import sqlite3; s=sqlite3.connect('/data/giksdns.db'); d=sqlite3.connect('/data/.cli-backup.db'); s.backup(d); d.close(); s.close()" \
+      "import sqlite3; s=sqlite3.connect('/data/giksdns.db'); d=sqlite3.connect('/data/.cli-backup-$$.db'); s.backup(d); d.close(); s.close()" \
       </dev/null >/dev/null 2>&1; then
     err "Database backup failed."
     rm -rf "$staging"; return 1
   fi
-  if ! docker cp giksdns-app:/data/.cli-backup.db "$staging/giksdns.db" </dev/null >/dev/null 2>&1; then
+  if ! docker cp giksdns-app:/data/.cli-backup-$$.db "$staging/giksdns.db" </dev/null >/dev/null 2>&1; then
     err "Could not copy the backup out of the container."
-    docker exec giksdns-app rm -f /data/.cli-backup.db </dev/null >/dev/null 2>&1 || true
+    docker exec giksdns-app rm -f /data/.cli-backup-$$.db </dev/null >/dev/null 2>&1 || true
     rm -rf "$staging"; return 1
   fi
-  docker exec giksdns-app rm -f /data/.cli-backup.db </dev/null >/dev/null 2>&1 || true
+  docker exec giksdns-app rm -f /data/.cli-backup-$$.db </dev/null >/dev/null 2>&1 || true
   [ -f "$ENV_FILE" ] && cp "$ENV_FILE" "$staging/.env"
   [ -f "$INSTALL_DIR/VERSION" ] && cp "$INSTALL_DIR/VERSION" "$staging/VERSION"
   [ -f "$INSTALL_DIR/docker-compose.yml" ] && cp "$INSTALL_DIR/docker-compose.yml" "$staging/docker-compose.yml"
@@ -1085,6 +1141,69 @@ cmd_backup() {
   say "  ${C_BOLD}Existing backups${C_RESET}  ${C_DIM}(${dir})${C_RESET}"
   ls -1t "$dir"/giksdns-*.tar.gz 2>/dev/null | head -n 10 | sed 's/^/    /' \
     || dim "    (no backups yet)"
+}
+
+cmd_restore() { # cmd_restore [archive]
+  require_install || return 1
+  have_docker || { err "Docker not found."; return 1; }
+  local archive="${1:-}" dir staging entries entry stamp safety
+  dir="$(backup_dir)"
+  if [ -z "$archive" ]; then
+    say "  ${C_BOLD}Restore from a backup${C_RESET}"
+    ls -1t "$dir"/giksdns-*.tar.gz 2>/dev/null | head -n 10 | sed 's/^/    /' \
+      || dim "    (no backups in $dir)"
+    prompt archive "Backup archive path" ""
+  fi
+  [ -n "$archive" ] && [ -f "$archive" ] || { err "Backup file not found: ${archive:-<empty>}"; return 1; }
+  entries="$(tar -tzf "$archive" 2>/dev/null)" || { err "Not a readable .tar.gz archive."; return 1; }
+  while IFS= read -r entry; do
+    case "$entry" in
+      ./|./.env|./giksdns.db|./VERSION|./docker-compose.yml) ;;
+      *) err "Refusing archive with unexpected entry: $entry"; return 1 ;;
+    esac
+  done <<< "$entries"
+  staging="$(mktemp -d)" || return 1
+  if ! tar -xzf "$archive" -C "$staging" --no-same-owner --no-same-permissions 2>/dev/null; then
+    err "Could not extract the archive."; rm -rf "$staging"; return 1
+  fi
+  if [ ! -f "$staging/giksdns.db" ] \
+     || [ "$(head -c 15 "$staging/giksdns.db" 2>/dev/null)" != "SQLite format 3" ]; then
+    err "Archive does not contain a valid giksdns.db."
+    rm -rf "$staging"; return 1
+  fi
+  warn "Restore replaces the current database (and .env, if the archive has one)."
+  confirm "Restore from ${archive}?" || { say "  Cancelled."; rm -rf "$staging"; return 0; }
+  stamp="$(date +%Y%m%d-%H%M%S)-$$"
+  safety="$dir/pre-restore-${stamp}"
+  mkdir -p "$dir" "$safety" || { rm -rf "$staging"; return 1; }
+  [ -f "$ENV_FILE" ] && cp "$ENV_FILE" "$safety/.env" 2>/dev/null || true
+  chmod 700 "$safety" 2>/dev/null || true
+  say "  Stopping the app..."
+  compose stop app >/dev/null 2>&1 || true
+  docker cp giksdns-app:/data/giksdns.db "$safety/giksdns.db" </dev/null >/dev/null 2>&1 || true
+  if ! docker cp "$staging/giksdns.db" giksdns-app:/data/giksdns.db </dev/null >/dev/null 2>&1; then
+    err "Could not copy the database into the volume; starting the app again."
+    compose up -d >/dev/null 2>&1 || true
+    rm -rf "$staging"; return 1
+  fi
+  # Drop stale WAL/SHM so the restored DB is the one that gets read.
+  compose run --rm --no-deps -T app python3 -c \
+    "import os; [os.path.exists(p) and os.remove(p) for p in ('/data/giksdns.db-wal','/data/giksdns.db-shm')]" \
+    >/dev/null 2>&1 || true
+  if [ -f "$staging/.env" ]; then
+    cp "$staging/.env" "$ENV_FILE" && chmod 600 "$ENV_FILE" 2>/dev/null || true
+  fi
+  rm -rf "$staging"
+  say "  Starting services..."
+  if compose up -d && wait_health 30; then
+    STATUS_CACHE=""
+    ok "Restore complete. Pre-restore copy kept in: $safety"
+    return 0
+  fi
+  err "Services did not come up healthy after restore."
+  err "Pre-restore database/.env are in: $safety"
+  err "Logs: giksdns logs"
+  return 1
 }
 
 cmd_cache_flush() {
@@ -1116,6 +1235,7 @@ cmd_help() {
     giksdns logs           live service logs (Ctrl+C to exit)
     giksdns update [--yes] update to the latest version
     giksdns backup         back up the database and settings
+    giksdns restore [file] restore a backup archive (asks first)
     giksdns version        print the version
     giksdns help           this help
 
@@ -1141,9 +1261,10 @@ MENU_ITEMS=(
   "Update GiksDNS"
   "Create a backup"
   "Flush the DNS cache"
+  "Restore from a backup"
 )
 
-run_action() { # run_action <1-14>
+run_action() { # run_action <1-15>
   case "$1" in
     1)  cmd_status ;;
     2)  cmd_info ;;
@@ -1159,6 +1280,7 @@ run_action() { # run_action <1-14>
     12) cmd_update ;;
     13) cmd_backup ;;
     14) cmd_cache_flush ;;
+    15) cmd_restore ;;
   esac
 }
 
@@ -1181,11 +1303,18 @@ draw_menu() { # draw_menu <selected-index, -1 = none> [buffer]
   local sel="$1" buffer="${2:-}" i w line
   w="$(term_width)"
   [ -t 1 ] && { clear 2>/dev/null || printf '\033[H\033[2J'; }
-  banner
-  box_top
   ensure_status_cache
-  while IFS= read -r line; do box_line "${line#  }"; done <<< "$STATUS_CACHE"
-  box_bottom
+  if [ "$(term_height)" -lt 36 ]; then
+    # Short terminal: the full banner+box would scroll off and break the
+    # in-place repaint math, so use a one-line header instead.
+    printf '%s%s  GiksDNS%s %s  %s\n' "$C_BOLD" "$C_BLURPLE" "$C_RESET" \
+      "$(version)" "$(printf '%s' "$STATUS_CACHE" | head -n 1 | sed 's/^  //')"
+  else
+    banner
+    box_top
+    while IFS= read -r line; do box_line "${line#  }"; done <<< "$STATUS_CACHE"
+    box_bottom
+  fi
   echo
   for i in "${!MENU_ITEMS[@]}"; do
     menu_item_line "$i" "$sel" "$w"; printf '\n'
@@ -1226,16 +1355,16 @@ menu_loop() {
     warn "Continuing without root; some actions may fail."
   fi
 
-  # Non-interactive stdin: plain numbered menu, one line per choice.
-  if [ ! -t 0 ]; then
+  # Non-interactive stdin (or a terminal too short for in-place repaint):
+  # plain numbered menu, one line per choice.
+  if [ ! -t 0 ] || [ "$(term_height)" -lt 24 ]; then
     local choice
     while true; do
-      draw_menu -1; printf '\n'
-      printf '  Choose: '
+      draw_menu -1
       IFS= read -r choice || return 0
       case "$choice" in
         0|q|Q|"") return 0 ;;
-        [1-9]|1[0-4]) run_action "$choice"; invalidate_status ;;
+        [1-9]|1[0-5]) run_action "$choice"; invalidate_status ;;
         *) warn "Invalid choice." ;;
       esac
     done
@@ -1335,19 +1464,27 @@ main() {
   local cmd="${1:-menu}"
   case "$cmd" in
     menu|"")        menu_loop ;;
-    status)         cmd_status ;;
-    info)           cmd_info ;;
-    users)          cmd_users ;;
-    quota)          require_root "$@" && cmd_quota "${2:-}" ;;
+    status)         [ $# -le 1 ] || { err "status takes no arguments."; return 2; }; cmd_status ;;
+    info)           [ $# -le 1 ] || { err "info takes no arguments."; return 2; }; cmd_info ;;
+    users)          [ $# -le 1 ] || { err "users takes no arguments."; return 2; }; cmd_users ;;
+    quota)          [ $# -le 2 ] || { err "Usage: giksdns quota [username]"; return 2; }
+                    require_root "$@" && cmd_quota "${2:-}" ;;
     version|--version|-v)
       say "GiksDNS $(version) (giksdns CLI ${CLI_VERSION})" ;;
     help|--help|-h) cmd_help ;;
-    start)          require_root "$@" && cmd_start ;;
-    stop)           require_root "$@" && cmd_stop "${2:-}" ;;
-    restart)        require_root "$@" && cmd_restart ;;
-    logs)           cmd_logs ;;
-    update)         require_root "$@" && cmd_update "${2:-}" ;;
-    backup)         require_root "$@" && cmd_backup ;;
+    start)          [ $# -le 1 ] || { err "start takes no arguments."; return 2; }
+                    require_root "$@" && cmd_start ;;
+    stop)           case "${2:-}" in ""|--yes|-y) ;; *) err "Usage: giksdns stop [--yes]"; return 2 ;; esac
+                    require_root "$@" && cmd_stop "${2:-}" ;;
+    restart)        [ $# -le 1 ] || { err "restart takes no arguments."; return 2; }
+                    require_root "$@" && cmd_restart ;;
+    logs)           [ $# -le 1 ] || { err "logs takes no arguments."; return 2; }; cmd_logs ;;
+    update)         case "${2:-}" in ""|--yes|-y) ;; *) err "Usage: giksdns update [--yes]"; return 2 ;; esac
+                    require_root "$@" && cmd_update "${2:-}" ;;
+    backup)         [ $# -le 1 ] || { err "backup takes no arguments."; return 2; }
+                    require_root "$@" && cmd_backup ;;
+    restore)        [ $# -le 2 ] || { err "Usage: giksdns restore [archive]"; return 2; }
+                    require_root "$@" && cmd_restore "${2:-}" ;;
     *)
       err "Unknown command: $cmd"
       cmd_help >&2

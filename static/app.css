@@ -1190,3 +1190,13 @@ html[data-theme="light"] .quota-chip{color:#b3125f}
   .live-toolbar .input{max-width:none}
 }
 @media (prefers-reduced-motion:reduce){.quota-fill{transition:none}.live-row.cat-quota.new-row{animation:none}}
+
+/* v0.6.2 audit: long-string overflow guards */
+td{overflow-wrap:anywhere}
+td .mono,.kv dd,.modal-head h2{overflow-wrap:anywhere;word-break:break-word}
+.bar-row{grid-template-columns:minmax(74px,180px) 1fr auto}
+.bar-row .bar-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rank-main .name .mono{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.legend span{min-width:0;overflow-wrap:anywhere}
+.stat .stat-val{overflow-wrap:anywhere}
+@media(max-width:560px){.bar-row{grid-template-columns:minmax(60px,110px) 1fr auto}.modal-head,.modal-body{padding-inline:1rem}.modal-foot{padding-inline:1rem}}

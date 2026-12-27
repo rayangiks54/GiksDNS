@@ -29,11 +29,12 @@ from .validation import (
     validate_username,
 )
 
-VERSION_FALLBACK = "0.6.0"
+VERSION_FALLBACK = "0.6.2"
 MAX_BODY_BYTES = 5 * 1024 * 1024
 SESSION_TTL = 7 * 24 * 3600
 PORTAL_SESSION_TTL = 30 * 24 * 3600
 ROLES = ("admin", "operator", "viewer")
+_DUMMY_HASH = ("pbkdf2_sha256$260000$" + "00" * 16 + "$" + "00" * 32)
 
 
 def load_version():
@@ -136,6 +137,9 @@ class App:
         self.portal_login_failures = {}
         # Cap concurrent SSE live-log streams; each polls the DB.
         self.sse_semaphore = threading.BoundedSemaphore(20)
+        self.sse_users = {}
+        self.sse_lock = threading.Lock()
+        self.ddns_failures = {}
         # v0.4.0 update check: (checked_at, payload), 6h cache.
         self.update_cache = None
         self.update_lock = threading.Lock()
@@ -165,11 +169,21 @@ class App:
         if not key:
             return None
         row = self.db.query_one(
-            "SELECT u.*, k.id AS key_id FROM api_keys k JOIN users u ON u.id=k.user_id"
-            " WHERE k.key_hash=?", (auth.hash_token(key),))
-        if row:
-            self.db.execute("UPDATE api_keys SET last_used_at=? WHERE id=?",
-                            (time.time(), row["key_id"]))
+            "SELECT u.*, k.id AS key_id, k.expires_at AS key_expires_at,"
+            " k.last_used_at AS key_last_used FROM api_keys k"
+            " JOIN users u ON u.id=k.user_id WHERE k.key_hash=?",
+            (auth.hash_token(key),))
+        if row and row.get("key_expires_at") \
+                and row["key_expires_at"] <= time.time():
+            return None
+        if row and (not row.get("key_last_used")
+                    or time.time() - row["key_last_used"] > 60):
+            try:
+                self.db.execute(
+                    "UPDATE api_keys SET last_used_at=? WHERE id=?",
+                    (time.time(), row["key_id"]))
+            except Exception:
+                pass
         return row
 
     @staticmethod
@@ -265,11 +279,24 @@ def make_handler(app):
 
         @property
         def client_ip(self):
-            # Behind Caddy the real IP arrives in X-Forwarded-For.
+            # Behind Caddy (private/loopback peer) the real IP arrives
+            # in X-Forwarded-For. A public direct peer must not be able
+            # to spoof its identity with that header.
+            peer = self.client_address[0]
             forwarded = self.headers.get("X-Forwarded-For", "")
             if forwarded:
-                return forwarded.split(",")[0].strip()
-            return self.client_address[0]
+                try:
+                    peer_ip = ipaddress.ip_address(peer)
+                    trusted = peer_ip.is_loopback or peer_ip.is_private
+                except ValueError:
+                    trusted = False
+                if trusted:
+                    candidate = forwarded.split(",")[0].strip()
+                    try:
+                        return str(ipaddress.ip_address(candidate))
+                    except ValueError:
+                        pass
+            return peer
 
         def _send(self, status, body, content_type="application/json", headers=None):
             if isinstance(body, (dict, list)):
@@ -369,12 +396,18 @@ def make_handler(app):
                 except ValueError:
                     self.close_connection = True
                     raise ApiError(400, "bad_request", "invalid chunk size")
+                if size < 0:
+                    self.close_connection = True
+                    raise ApiError(400, "bad_request", "invalid chunk size")
                 if size == 0:
-                    # Trailer headers end with a blank line.
-                    while True:
+                    # Trailer headers end with a blank line (capped).
+                    for _ in range(64):
                         trailer = self.rfile.readline(65536)
                         if trailer in (b"\r\n", b"\n", b""):
                             break
+                    else:
+                        self.close_connection = True
+                        raise ApiError(400, "bad_request", "too many trailers")
                     return b"".join(chunks)
                 total += size
                 if total > MAX_BODY_BYTES:
@@ -401,15 +434,65 @@ def make_handler(app):
 
         @staticmethod
         def _safe_int(value, default, lo=None, hi=None):
+            if isinstance(value, bool):
+                return default
             try:
-                number = int(float(value))
-            except (TypeError, ValueError):
+                number = float(value)
+                if not math.isfinite(number):
+                    return default
+                number = int(number)
+            except (TypeError, ValueError, OverflowError):
                 return default
             if lo is not None:
                 number = max(lo, number)
             if hi is not None:
                 number = min(hi, number)
             return number
+
+        @staticmethod
+        def _bool_value(value, field="value"):
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, int) and value in (0, 1):
+                return bool(value)
+            if isinstance(value, str):
+                lowered = value.strip().lower()
+                if lowered in ("true", "1", "yes", "on"):
+                    return True
+                if lowered in ("false", "0", "no", "off", ""):
+                    return False
+            raise ValidationError(f"{field} must be true or false")
+
+        @staticmethod
+        def _text_value(value, field, max_len=256, required=False):
+            if value is None:
+                if required:
+                    raise ValidationError(f"{field} is required")
+                return None
+            if not isinstance(value, str):
+                raise ValidationError(f"{field} must be text")
+            value = value.strip()
+            if required and not value:
+                raise ValidationError(f"{field} is required")
+            if len(value) > max_len:
+                raise ValidationError(f"{field} is too long")
+            return value or None
+
+        @staticmethod
+        def _strict_id(value, field="id"):
+            if isinstance(value, bool):
+                raise ValidationError(f"{field} must be a whole number")
+            if isinstance(value, float):
+                if not math.isfinite(value) or not value.is_integer():
+                    raise ValidationError(f"{field} must be a whole number")
+                value = int(value)
+            elif isinstance(value, str) and value.strip().isdigit():
+                value = int(value.strip())
+            elif not isinstance(value, int):
+                raise ValidationError(f"{field} must be a whole number")
+            if not 1 <= value <= 2**63 - 1:
+                raise ValidationError(f"{field} is out of range")
+            return value
 
         def _cookie(self, name):
             for part in self.headers.get("Cookie", "").split(";"):
@@ -458,6 +541,27 @@ def make_handler(app):
                     raise ApiError(403, "csrf", "missing or invalid CSRF token")
             return user
 
+        def _check_origin(self):
+            """CSRF guard for cookie-only endpoints (portal, logout):
+            when Origin/Referer is present it must match Host. Browsers
+            always send Origin on cross-site POSTs, so this blocks
+            forged requests without needing a token the portal JS
+            does not have."""
+            origin = self.headers.get("Origin") or ""
+            if not origin:
+                referer = self.headers.get("Referer") or ""
+                if referer:
+                    origin = referer
+            if not origin:
+                return
+            host = (self.headers.get("Host") or "").lower()
+            try:
+                origin_host = urlparse(origin).netloc.lower()
+            except ValueError:
+                origin_host = ""
+            if origin_host and host and origin_host != host:
+                raise ApiError(403, "csrf", "cross-origin request refused")
+
         # -- routing ----------------------------------------------------------
         def _dispatch(self, method):
             parsed = urlparse(self.path)
@@ -482,7 +586,7 @@ def make_handler(app):
                                        "method not allowed")
                     return self._static(path)
                 if path == "/ddns/update":
-                    return self._ddns_update(query)
+                    return self._ddns_update(query, method)
                 if path == "/dns-query":
                     return self._doh(method, query)
                 if path == "/metrics" and method == "GET":
@@ -503,8 +607,8 @@ def make_handler(app):
                 # ids/limits) is a 422, never a bare 500.
                 self._error(ApiError(422, "validation",
                                      f"invalid input: {err}"))
-            except Exception as err:  # never leak stack traces to clients
-                self._error(ApiError(500, "internal", f"internal error: {err}"))
+            except Exception:  # never leak internals to clients
+                self._error(ApiError(500, "internal", "internal error"))
 
         def _static(self, path):
             name = ("index.html" if path == "/" else
@@ -512,7 +616,10 @@ def make_handler(app):
                     path.lstrip("/").removeprefix("static/"))
             if ".." in name or name.startswith("/"):
                 raise ApiError(404, "not_found", "not found")
-            full = os.path.join(app.static_dir, name)
+            base = os.path.realpath(app.static_dir)
+            full = os.path.realpath(os.path.join(base, name))
+            if full != base and not full.startswith(base + os.sep):
+                raise ApiError(404, "not_found", "not found")
             if not os.path.isfile(full):
                 raise ApiError(404, "not_found", "not found")
             with open(full, "rb") as fh:
@@ -530,6 +637,7 @@ def make_handler(app):
             if path == "/auth/login" and method == "POST":
                 return self._login()
             if path == "/auth/logout" and method == "POST":
+                self._check_origin()
                 token = self._session_token()
                 if token:
                     db.execute("DELETE FROM sessions WHERE token_hash=?",
@@ -547,30 +655,64 @@ def make_handler(app):
 
             if path == "/auth/me" and method == "GET":
                 token = self._session_token()
-                headers = ({"Set-Cookie": self._csrf_cookie_header(token)}
-                           if token else None)
+                session_user = app.user_from_session(token) if token else None
+                valid_token = token if session_user and \
+                    session_user["id"] == user["id"] else None
+                headers = ({"Set-Cookie": self._csrf_cookie_header(valid_token)}
+                           if valid_token else None)
                 return self._send(200, {
                     "user": app.public_user(user),
-                    "csrf_token": app.csrf_for(token) if token else None},
+                    "csrf_token": app.csrf_for(valid_token)
+                    if valid_token else None},
                     headers=headers)
             if path == "/auth/totp/setup" and method == "POST":
+                row = db.query_one(
+                    "SELECT password_hash, totp_enabled, totp_secret"
+                    " FROM users WHERE id=?", (user["id"],))
+                if row and row["totp_enabled"]:
+                    # Re-enrolling replaces the second factor: require
+                    # password + a current code, like disable does.
+                    if not auth.verify_password(
+                            body.get("password") or "", row["password_hash"]):
+                        raise ApiError(422, "password",
+                                       "wrong password / رمز عبور نادرست است")
+                    if not auth.verify_totp(row["totp_secret"],
+                                            body.get("code")):
+                        raise ApiError(422, "totp",
+                                       "invalid TOTP code / کد دومرحله‌ای نادرست است")
                 secret = auth.generate_totp_secret()
                 db.execute("UPDATE users SET totp_secret=? WHERE id=?", (secret, user["id"]))
                 return self._send(200, {"secret": secret,
                                         "otpauth_url": auth.totp_uri(secret, user["username"])})
             if path == "/auth/totp/enable" and method == "POST":
                 row = db.query_one("SELECT totp_secret FROM users WHERE id=?", (user["id"],))
-                if not row or not auth.verify_totp(row["totp_secret"], body.get("code")):
+                counter = auth.verify_totp_counter(
+                    row["totp_secret"] if row else None, body.get("code"))
+                if counter is None:
                     raise ApiError(422, "totp", "کد دومرحله‌ای نادرست است / invalid TOTP code")
-                db.execute("UPDATE users SET totp_enabled=1 WHERE id=?", (user["id"],))
+                db.execute(
+                    "UPDATE users SET totp_enabled=1, totp_last_counter=?"
+                    " WHERE id=?", (counter, user["id"]))
+                token = self._session_token()
+                if token:
+                    db.execute(
+                        "DELETE FROM sessions WHERE user_id=?"
+                        " AND token_hash<>?",
+                        (user["id"], auth.hash_token(token)))
                 db.audit(user, "auth.totp_enable", "", self.client_ip)
                 return self._send(200, {"ok": True})
             if path == "/auth/totp/disable" and method == "POST":
                 row = db.query_one("SELECT password_hash FROM users WHERE id=?", (user["id"],))
                 if not auth.verify_password(body.get("password") or "", row["password_hash"]):
                     raise ApiError(422, "password", "رمز عبور نادرست است / wrong password")
-                db.execute("UPDATE users SET totp_enabled=0, totp_secret=NULL WHERE id=?",
-                           (user["id"],))
+                db.execute("UPDATE users SET totp_enabled=0, totp_secret=NULL,"
+                           " totp_last_counter=-1 WHERE id=?", (user["id"],))
+                token = self._session_token()
+                if token:
+                    db.execute(
+                        "DELETE FROM sessions WHERE user_id=?"
+                        " AND token_hash<>?",
+                        (user["id"], auth.hash_token(token)))
                 db.audit(user, "auth.totp_disable", "", self.client_ip)
                 return self._send(200, {"ok": True})
 
@@ -594,13 +736,14 @@ def make_handler(app):
             if path == "/system/update-check" and method == "GET":
                 return self._send(200, self._update_check())
             if path == "/upstreams/test" and method == "POST":
-                ups = self._as_list(body.get("upstreams"))
+                require_role(user, "admin", "operator")
+                ups = self._as_list(body.get("upstreams"))[:32]
                 for up in ups:
                     validate_ip(up)
                 return self._send(200, {
                     "results": app.engine.resolver.test_upstreams(ups)})
             if path == "/events" and method == "GET":
-                return self._events(query)
+                return self._events(query, user)
             if path == "/queries" and method == "GET":
                 return self._queries(query)
             if path == "/audit" and method == "GET":
@@ -612,7 +755,9 @@ def make_handler(app):
             if seg and seg[0] == "zones":
                 return self._zones(method, seg, body, query, user)
             if seg and seg[0] == "records" and len(seg) == 2:
-                return self._record_item(method, self._safe_int(seg[1], -1), body, user)
+                if not seg[1].isdigit():
+                    raise ApiError(404, "not_found", "record not found")
+                return self._record_item(method, int(seg[1]), body, user)
             if seg and seg[0] == "game-servers":
                 return self._game_servers(method, seg, body, user)
             if seg and seg[0] == "ddns-hosts":
@@ -636,7 +781,12 @@ def make_handler(app):
             if seg and seg[0] == "clients":
                 return self._clients(method, seg, body, user)
             if path == "/settings" and method == "GET":
-                return self._send(200, self._settings_view())
+                view = self._settings_view()
+                if user["role"] not in ("admin", "operator"):
+                    # Webhook URL often embeds a secret token.
+                    if view.get("alert_webhook_url"):
+                        view["alert_webhook_url"] = "***"
+                return self._send(200, view)
             if path == "/settings" and method == "PUT":
                 require_role(user, "admin")
                 return self._settings_update(body, user)
@@ -644,10 +794,12 @@ def make_handler(app):
                 require_role(user, "admin")
                 return self._alert_test(body, user)
             if path == "/tools/lookup" and method == "POST":
+                require_role(user, "admin", "operator")
                 return self._lookup(body)
             if path == "/backup/export" and method == "GET":
                 require_role(user, "admin")
-                db.audit(user, "backup.export", "", self.client_ip)
+                if self.command != "HEAD":
+                    db.audit(user, "backup.export", "", self.client_ip)
                 return self._send(200, db.export_backup(), headers={
                     "Content-Disposition": 'attachment; filename="giksdns-backup.json"'})
             if path == "/backup/restore" and method == "POST":
@@ -668,27 +820,59 @@ def make_handler(app):
         # -- auth -------------------------------------------------------------
         def _login(self):
             body = self._body_json()
-            username = (body.get("username") or "").strip()
-            password = body.get("password") or ""
-            key = (self.client_ip, username)
+            if not isinstance(body.get("username"), str) \
+                    or not isinstance(body.get("password"), str):
+                raise ApiError(401, "unauthorized", "نام کاربری یا رمز عبور نادرست است")
+            username = body["username"].strip()[:128]
+            password = body["password"][:1024]
+            username_key = username.lower()
+            key = (self.client_ip, username_key)
             now = time.time()
-            failures = [t for t in app.login_failures.get(key, []) if now - t < 300]
-            if len(failures) >= 10:
+            # Prune + cap limiter state (unauthenticated memory growth).
+            if len(app.login_failures) > 5000:
+                app.login_failures = {
+                    k: [t for t in v if now - t < 300]
+                    for k, v in app.login_failures.items()}
+                app.login_failures = {
+                    k: v for k, v in app.login_failures.items() if v}
+            failures = [t for t in app.login_failures.get(key, [])
+                        if now - t < 300]
+            account_failures = [
+                t for (ip, name), stamps in app.login_failures.items()
+                if name == username_key for t in stamps if now - t < 300]
+            if len(failures) >= 10 or len(account_failures) >= 30:
                 raise ApiError(429, "rate_limited",
                                "تلاش‌های ناموفق زیاد است؛ چند دقیقه صبر کنید / too many attempts")
             user = app.db.query_one("SELECT * FROM users WHERE username=?", (username,))
-            ok = user and auth.verify_password(password, user["password_hash"])
+            if user:
+                ok = auth.verify_password(password, user["password_hash"])
+            else:
+                # Dummy verify so unknown users cost the same time.
+                auth.verify_password(password, _DUMMY_HASH)
+                ok = False
+            totp_counter = None
             if ok and user["totp_enabled"]:
                 if not body.get("totp"):
                     raise ApiError(401, "totp_required", "کد دومرحله‌ای لازم است")
-                ok = auth.verify_totp(user["totp_secret"], body["totp"])
-                if not ok:
+                totp_counter = auth.verify_totp_counter(
+                    user["totp_secret"], body["totp"])
+                if totp_counter is None or totp_counter <= \
+                        (user.get("totp_last_counter") or -1):
+                    ok = False
+                    failures.append(now)
+                    app.login_failures[key] = failures
+                    app.db.audit(user, "auth.login_failed", username,
+                                 self.client_ip)
                     raise ApiError(401, "totp", "کد دومرحله‌ای نادرست است")
             if not ok:
                 failures.append(now)
                 app.login_failures[key] = failures
                 app.db.audit(user, "auth.login_failed", username, self.client_ip)
                 raise ApiError(401, "unauthorized", "نام کاربری یا رمز عبور نادرست است")
+            if totp_counter is not None:
+                app.db.execute(
+                    "UPDATE users SET totp_last_counter=? WHERE id=?",
+                    (totp_counter, user["id"]))
             app.login_failures.pop(key, None)
             # Rotate: a fresh login invalidates the session it replaced,
             # so an old CSRF token can never outlive its session.
@@ -756,7 +940,7 @@ def make_handler(app):
             last_id = items[-1]["id"] if items else (after_id or 0)
             return self._send(200, {"items": items, "last_id": last_id})
 
-        def _events(self, query):
+        def _events(self, query, user):
             """Server-Sent Events live log: new query + SNI rows.
 
             Auth is the normal session/API-key check done in _api (GET,
@@ -770,6 +954,12 @@ def make_handler(app):
             if not app.sse_semaphore.acquire(blocking=False):
                 raise ApiError(503, "busy",
                                "too many live-log streams; retry shortly")
+            with app.sse_lock:
+                if app.sse_users.get(user["id"], 0) >= 5:
+                    app.sse_semaphore.release()
+                    raise ApiError(503, "busy",
+                                   "too many live-log streams for this user")
+                app.sse_users[user["id"]] = app.sse_users.get(user["id"], 0) + 1
             try:
                 last_query = db.query_one(
                     "SELECT COALESCE(MAX(id),0) m FROM query_log")["m"]
@@ -789,6 +979,10 @@ def make_handler(app):
                     cursor_s = self._safe_int(last_event[2:], cursor_s, 0)
                 elif last_event.isdigit() and query.get("after_id") is None:
                     cursor_q = int(last_event)
+                # Cap replay: a stale/zero cursor must not dump the
+                # whole retained log into one stream.
+                cursor_q = max(cursor_q, last_query - 1000)
+                cursor_s = max(cursor_s, last_sni - 1000)
 
                 self.close_connection = True  # body ends when stream ends
                 self.send_response(200)
@@ -806,6 +1000,10 @@ def make_handler(app):
                 except OSError:
                     pass
                 token = self._session_token()
+                api_key = self.headers.get("X-API-Key") or ""
+                authz = self.headers.get("Authorization", "")
+                if not api_key and authz.startswith("Bearer "):
+                    api_key = authz[7:]
                 last_heartbeat = last_auth_check = time.time()
 
                 def emit(event, data, event_id=None):
@@ -844,11 +1042,18 @@ def make_handler(app):
                         self.wfile.flush()
                         last_heartbeat = now
                         sent = True
-                    # A logged-out / expired session ends the stream
-                    # (API-key streams have no session token to check).
-                    if token and now - last_auth_check >= 60:
+                    # A logged-out/expired session or revoked/expired
+                    # API key ends the stream. A bogus cookie must not
+                    # kill a stream authenticated by API key.
+                    if now - last_auth_check >= 30:
                         last_auth_check = now
-                        if not app.user_from_session(token):
+                        if api_key:
+                            current = app.user_from_api_key(api_key)
+                        elif token:
+                            current = app.user_from_session(token)
+                        else:
+                            current = None
+                        if not current or current["id"] != user["id"]:
                             break
                     if not sent:
                         time.sleep(0.7)
@@ -856,6 +1061,12 @@ def make_handler(app):
                     OSError):
                 pass  # client went away; nothing to clean up but the cap
             finally:
+                with app.sse_lock:
+                    remaining = app.sse_users.get(user["id"], 1) - 1
+                    if remaining > 0:
+                        app.sse_users[user["id"]] = remaining
+                    else:
+                        app.sse_users.pop(user["id"], None)
                 app.sse_semaphore.release()
                 self.close_connection = True
 
@@ -935,6 +1146,11 @@ def make_handler(app):
             if len(seg) == 2 and method == "PUT":
                 require_role(user, "admin", "operator")
                 name = validate_domain(body.get("name") or zone["name"])
+                clash = db.query_one(
+                    "SELECT id FROM zones WHERE name=? AND id<>?",
+                    (name, zone["id"]))
+                if clash:
+                    raise ApiError(409, "exists", "این دامنه قبلاً وجود دارد / zone exists")
                 db.execute("UPDATE zones SET name=? WHERE id=?", (name, zone["id"]))
                 db.audit(user, "zone.update", name, self.client_ip)
                 return self._send(200, {"id": zone["id"], "name": name})
@@ -959,8 +1175,13 @@ def make_handler(app):
                 return self._zone_export(zone, query.get("format", "json"))
             if len(seg) == 3 and seg[2] == "import" and method == "POST":
                 require_role(user, "admin", "operator")
+                items = body.get("records") or []
+                if not isinstance(items, list) or len(items) > 1000:
+                    raise ValidationError("records must be a list of at most 1000")
+                for item in items:  # validate ALL before applying any
+                    validate_record(item)
                 created = 0
-                for item in body.get("records") or []:
+                for item in items:
                     self._insert_record(zone, item)
                     created += 1
                 db.audit(user, "zone.import", f"{zone['name']} +{created}", self.client_ip)
@@ -993,6 +1214,7 @@ def make_handler(app):
                      time.time()))
             except Exception:
                 raise ApiError(409, "exists", "این رکورد قبلاً وجود دارد / record exists")
+            db.bump_serial(zone["id"])
             return db.query_one("SELECT * FROM records WHERE id=?", (record_id,))
 
         def _record_item(self, method, record_id, body, user):
@@ -1005,6 +1227,7 @@ def make_handler(app):
             require_role(user, "admin", "operator")
             if method == "DELETE":
                 db.execute("DELETE FROM records WHERE id=?", (record_id,))
+                db.bump_serial(record["zone_id"])
                 db.audit(user, "record.delete",
                          f"{record['name']} {record['type']} {record['content']}",
                          self.client_ip)
@@ -1013,11 +1236,26 @@ def make_handler(app):
                 merged = dict(record)
                 merged.update({k: v for k, v in body.items() if v is not None})
                 cleaned = validate_record(merged)
+                others = db.query(
+                    "SELECT type,content FROM records WHERE zone_id=?"
+                    " AND name=? AND id<>?",
+                    (record["zone_id"], cleaned["name"], record_id))
+                types = {r["type"] for r in others}
+                if cleaned["type"] == "CNAME" and types - {"CNAME"}:
+                    raise ApiError(409, "cname_conflict",
+                                   "برای این نام رکورد دیگری وجود دارد؛ CNAME ممکن نیست")
+                if cleaned["type"] != "CNAME" and "CNAME" in types:
+                    raise ApiError(409, "cname_conflict",
+                                   "این نام CNAME دارد و رکورد دیگری نمی‌پذیرد")
+                if any(r["type"] == cleaned["type"]
+                       and r["content"] == cleaned["content"] for r in others):
+                    raise ApiError(409, "exists", "این رکورد قبلاً وجود دارد / record exists")
                 db.execute(
                     "UPDATE records SET name=?,type=?,content=?,ttl=?,priority=?,port=?,weight=?"
                     " WHERE id=?",
                     (cleaned["name"], cleaned["type"], cleaned["content"], cleaned["ttl"],
                      cleaned["priority"], cleaned["port"], cleaned["weight"], record_id))
+                db.bump_serial(record["zone_id"])
                 db.audit(user, "record.update",
                          f"{cleaned['name']} {cleaned['type']} {cleaned['content']}",
                          self.client_ip)
@@ -1031,7 +1269,7 @@ def make_handler(app):
             if fmt == "bind":
                 lines = [f"$ORIGIN {zone['name']}.", "$TTL 3600",
                          f"@ IN SOA ns1.{zone['name']}. hostmaster.{zone['name']}. "
-                         f"( {2026010100 + zone['id']} 7200 3600 1209600 3600 )",
+                         f"( {zone.get('serial') or 2026010101} 7200 3600 1209600 300 )",
                          f"@ IN NS ns1.{zone['name']}."]
                 for r in records:
                     extra = ""
@@ -1043,7 +1281,17 @@ def make_handler(app):
                     if r["type"] in ("CNAME", "NS", "MX", "SRV", "PTR"):
                         content = content.rstrip(".") + "."
                     if r["type"] == "TXT":
-                        content = f'"{content}"'
+                        raw = content.encode("utf-8")
+                        chunks = []
+                        while raw:
+                            cut = min(255, len(raw))
+                            while cut < len(raw) and cut > 0 and (raw[cut] & 0xC0) == 0x80:
+                                cut -= 1
+                            chunks.append(raw[:cut].decode("utf-8", "replace"))
+                            raw = raw[cut:]
+                        content = " ".join(
+                            '"' + c.replace("\\", "\\\\").replace('"', '\\"') + '"'
+                            for c in chunks)
                     lines.append(f"{r['name']} {r['ttl']} IN {r['type']} {extra}{content}")
                 return self._send(200, "\n".join(lines) + "\n", "text/plain; charset=utf-8",
                                   {"Content-Disposition":
@@ -1056,6 +1304,11 @@ def make_handler(app):
 
         def _zone_import(self, body, user):
             name = validate_domain(body.get("name"))
+            items = body.get("records") or []
+            if not isinstance(items, list) or len(items) > 1000:
+                raise ValidationError("records must be a list of at most 1000")
+            for item in items:
+                validate_record(item)
             db = app.db
             zone = db.query_one("SELECT * FROM zones WHERE name=?", (name,))
             if not zone:
@@ -1063,7 +1316,7 @@ def make_handler(app):
                                      (name, time.time()))
                 zone = {"id": zone_id, "name": name}
             created = 0
-            for item in body.get("records") or []:
+            for item in items:
                 try:
                     self._insert_record(zone, item)
                     created += 1
@@ -1076,7 +1329,7 @@ def make_handler(app):
             template = body.get("template")
             ip = body.get("ip") or ""
             hostname = validate_record_name(body.get("hostname") or "@")
-            port = body.get("port") or 25565
+            port = body.get("port", 25565)
             records = []
             if template == "website":
                 records = [
@@ -1105,9 +1358,11 @@ def make_handler(app):
                     srv_name = "_minecraft._tcp" if hostname == "@" \
                         else f"_minecraft._tcp.{hostname}"
                     records.append({"name": srv_name, "type": "SRV", "content": target,
-                                    "priority": 0, "weight": 5, "port": int(port), "ttl": 300})
+                                    "priority": 0, "weight": 5, "port": port, "ttl": 300})
             else:
                 raise ApiError(422, "template", "قالب ناشناخته / unknown template")
+            for item in records:
+                validate_record(item)
             created = []
             for item in records:
                 try:
@@ -1155,24 +1410,28 @@ def make_handler(app):
 
         def _save_game_server(self, server_id, body):
             db = app.db
-            name = (body.get("name") or "").strip()
-            if not name:
-                raise ValidationError("name is required")
+            name = self._text_value(body.get("name"), "name", 128, required=True)
             game_type = body.get("game_type") or "generic"
+            if not isinstance(game_type, str):
+                raise ValidationError("game_type must be minecraft, fivem or generic")
             if game_type not in ("minecraft", "fivem", "generic"):
                 raise ValidationError("game_type must be minecraft, fivem or generic")
             ip = validate_ip(body.get("ip"))
             backup_ip = validate_ip(body["backup_ip"]) if body.get("backup_ip") else None
-            try:
-                port = int(body.get("port")
-                           or (25565 if game_type == "minecraft" else 30120))
-            except (TypeError, ValueError):
-                raise ValidationError("port must be a number")
+            raw_port = body.get("port")
+            if raw_port is None or raw_port == "":
+                raw_port = 25565 if game_type == "minecraft" else 30120
+            port = self._strict_id(raw_port, "port")
             if not 1 <= port <= 65535:
                 raise ValidationError("port out of range")
             zone_id = body.get("zone_id") or None
+            if zone_id is not None:
+                zone_id = self._strict_id(zone_id, "zone_id")
+                if not db.query_one("SELECT id FROM zones WHERE id=?", (zone_id,)):
+                    raise ApiError(404, "not_found", "zone not found")
             hostname = validate_record_name(body["hostname"]) if body.get("hostname") else None
-            auto_revert = 1 if body.get("auto_revert", True) else 0
+            auto_revert = 1 if self._bool_value(
+                body.get("auto_revert", True), "auto_revert") else 0
             if server_id is None:
                 server_id = db.execute(
                     "INSERT INTO game_servers(name,game_type,zone_id,hostname,ip,port,"
@@ -1198,7 +1457,8 @@ def make_handler(app):
                     " z.name AS zone_name FROM ddns_hosts d JOIN zones z ON z.id=d.zone_id")})
             if len(seg) == 1 and method == "POST":
                 require_role(user, "admin", "operator")
-                zone = db.query_one("SELECT * FROM zones WHERE id=?", (body.get("zone_id"),))
+                zone = db.query_one("SELECT * FROM zones WHERE id=?",
+                                    (self._strict_id(body.get("zone_id"), "zone_id"),))
                 if not zone:
                     raise ApiError(404, "not_found", "zone not found")
                 hostname = validate_record_name(body.get("hostname"))
@@ -1223,9 +1483,15 @@ def make_handler(app):
                 return self._send(200, {"ok": True})
             raise ApiError(404, "not_found", "endpoint not found")
 
-        def _ddns_update(self, query):
-            host = (query.get("host") or "").rstrip(".").lower()
-            token = query.get("token") or ""
+        def _ddns_update(self, query, method="GET"):
+            if method not in ("GET", "POST"):
+                return self._send(405, "badmethod", "text/plain")
+            host = (query.get("host") or "").rstrip(".").lower()[:253]
+            token = query.get("token") or self.headers.get("X-DDNS-Token") or ""
+            if not token:
+                authz = self.headers.get("Authorization", "")
+                if authz.startswith("Bearer "):
+                    token = authz[7:]
             ip = query.get("ip") or self.client_ip
             try:
                 ip = validate_ip(ip)
@@ -1241,21 +1507,39 @@ def make_handler(app):
                 if fqdn == host:
                     row = candidate
                     break
+            now = time.time()
+            failures = [t for t in app.ddns_failures.get(self.client_ip, [])
+                        if now - t < 300]
+            if len(failures) >= 30:
+                return self._send(429, "toomany", "text/plain")
             if not row or not hmac.compare_digest(auth.hash_token(token), row["token_hash"]):
+                failures.append(now)
+                if len(app.ddns_failures) > 5000:
+                    app.ddns_failures = {
+                        k: [t for t in v if now - t < 300]
+                        for k, v in app.ddns_failures.items()}
+                    app.ddns_failures = {k: v for k, v in
+                                         app.ddns_failures.items() if v}
+                app.ddns_failures[self.client_ip] = failures
                 return self._send(401, "badauth", "text/plain")
-            if row["current_ip"] == ip:
-                return self._send(200, f"nochg {ip}", "text/plain")
+            app.ddns_failures.pop(self.client_ip, None)
             rtype = "AAAA" if ":" in ip else "A"
-            existing = db.query_one(
-                "SELECT id FROM records WHERE zone_id=? AND name=? AND type=?",
+            existing = db.query(
+                "SELECT id,content FROM records WHERE zone_id=? AND name=? AND type=?",
                 (row["zone_id"], row["hostname"], rtype))
+            if row["current_ip"] == ip and existing \
+                    and all(r["content"] == ip for r in existing):
+                return self._send(200, f"nochg {ip}", "text/plain")
             if existing:
-                db.execute("UPDATE records SET content=? WHERE id=?", (ip, existing["id"]))
+                db.execute(
+                    "UPDATE records SET content=? WHERE zone_id=? AND name=? AND type=?",
+                    (ip, row["zone_id"], row["hostname"], rtype))
             else:
                 db.execute(
                     "INSERT INTO records(zone_id,name,type,content,ttl,created_at)"
                     " VALUES(?,?,?,?,60,?)",
                     (row["zone_id"], row["hostname"], rtype, ip, time.time()))
+            db.bump_serial(row["zone_id"])
             db.execute("UPDATE ddns_hosts SET current_ip=?, updated_at=? WHERE id=?",
                        (ip, time.time(), row["id"]))
             db.audit(None, "ddns.update", f"{host} -> {ip}", self.client_ip)
@@ -1291,11 +1575,28 @@ def make_handler(app):
                         raise ValidationError("invalid role")
                     if target["id"] == user["id"] and role != "admin":
                         raise ApiError(422, "role", "نمی‌توانید دسترسی خودتان را کم کنید")
+                    new_password = (validate_password(body["password"])
+                                    if body.get("password") else None)
                     db.execute("UPDATE users SET role=? WHERE id=?", (role, target["id"]))
-                    if body.get("password"):
+                    if new_password:
                         db.execute("UPDATE users SET password_hash=? WHERE id=?",
-                                   (auth.hash_password(validate_password(body["password"])),
+                                   (auth.hash_password(new_password),
                                     target["id"]))
+                    if new_password or role != target["role"]:
+                        # A password reset / role change must not leave
+                        # stolen sessions or API keys alive. Keep only
+                        # the caller's own current session on self-change.
+                        token = self._session_token()
+                        if target["id"] == user["id"] and token:
+                            db.execute(
+                                "DELETE FROM sessions WHERE user_id=?"
+                                " AND token_hash<>?",
+                                (target["id"], auth.hash_token(token)))
+                        else:
+                            db.execute("DELETE FROM sessions WHERE user_id=?",
+                                       (target["id"],))
+                        db.execute("DELETE FROM api_keys WHERE user_id=?",
+                                   (target["id"],))
                     db.audit(user, "user.update", target["username"], self.client_ip)
                     return self._send(200, {"ok": True})
                 if method == "DELETE":
@@ -1309,22 +1610,63 @@ def make_handler(app):
         def _api_keys(self, method, seg, body, user):
             db = app.db
             if len(seg) == 1 and method == "GET":
+                # Admins may list every key (to revoke a compromised
+                # one); everyone else sees only their own.
+                if user["role"] == "admin" and self.headers.get("X-List-All-Keys") == "1":
+                    return self._send(200, {"items": db.query(
+                        "SELECT k.id,k.user_id,u.username,k.name,k.prefix,"
+                        "k.created_at,k.last_used_at,k.expires_at FROM api_keys k"
+                        " JOIN users u ON u.id=k.user_id ORDER BY k.id DESC")})
                 return self._send(200, {"items": db.query(
-                    "SELECT id,name,prefix,created_at,last_used_at FROM api_keys"
-                    " WHERE user_id=? ORDER BY id DESC", (user["id"],))})
+                    "SELECT id,name,prefix,created_at,last_used_at,expires_at"
+                    " FROM api_keys WHERE user_id=? ORDER BY id DESC",
+                    (user["id"],))})
             if len(seg) == 1 and method == "POST":
                 require_role(user, "admin", "operator")
-                name = (body.get("name") or "key").strip()[:64]
+                name = self._text_value(body.get("name") or "key", "name", 64,
+                                        required=True)
+                expires_at = None
+                if body.get("expires_at") is not None:
+                    expires_at = self._parse_expires(body["expires_at"])
+                    if expires_at is not None and not (
+                            time.time() < expires_at
+                            <= time.time() + 10 * 365 * 86400):
+                        raise ValidationError("expires_at must be in the future")
+                elif body.get("expires_days") is not None:
+                    days = body["expires_days"]
+                    if isinstance(days, bool):
+                        raise ValidationError("expires_days must be a number")
+                    try:
+                        days = float(days)
+                    except (TypeError, ValueError):
+                        raise ValidationError("expires_days must be a number")
+                    if not math.isfinite(days) or not 0 < days <= 3650:
+                        raise ValidationError("expires_days out of range")
+                    expires_at = time.time() + days * 86400
+                count = db.query_one(
+                    "SELECT COUNT(*) c FROM api_keys WHERE user_id=?",
+                    (user["id"],))["c"]
+                if count >= 50:
+                    raise ApiError(409, "limit", "too many API keys")
                 key = "gkd_" + auth.new_token(24)
                 key_id = db.execute(
-                    "INSERT INTO api_keys(user_id,name,key_hash,prefix,created_at)"
-                    " VALUES(?,?,?,?,?)",
-                    (user["id"], name, auth.hash_token(key), key[:12], time.time()))
+                    "INSERT INTO api_keys(user_id,name,key_hash,prefix,created_at,expires_at)"
+                    " VALUES(?,?,?,?,?,?)",
+                    (user["id"], name, auth.hash_token(key), key[:12],
+                     time.time(), expires_at))
                 db.audit(user, "apikey.create", name, self.client_ip)
-                return self._send(201, {"id": key_id, "name": name, "key": key})
+                return self._send(201, {"id": key_id, "name": name, "key": key,
+                                        "expires_at": expires_at})
             if len(seg) == 2 and seg[1].isdigit() and method == "DELETE":
-                db.execute("DELETE FROM api_keys WHERE id=? AND user_id=?",
-                           (int(seg[1]), user["id"]))
+                if user["role"] == "admin":
+                    deleted = db.execute_count(
+                        "DELETE FROM api_keys WHERE id=?", (int(seg[1]),))
+                else:
+                    deleted = db.execute_count(
+                        "DELETE FROM api_keys WHERE id=? AND user_id=?",
+                        (int(seg[1]), user["id"]))
+                if not deleted:
+                    raise ApiError(404, "not_found", "api key not found")
                 db.audit(user, "apikey.delete", seg[1], self.client_ip)
                 return self._send(200, {"ok": True})
             raise ApiError(404, "not_found", "endpoint not found")
@@ -1335,9 +1677,12 @@ def make_handler(app):
 
             def num(key, default):
                 try:
-                    return float(s.get(key) or default)
-                except ValueError:
+                    value = float(s.get(key) or default)
+                except (TypeError, ValueError, OverflowError):
                     return float(default)
+                if not math.isfinite(value):
+                    return float(default)
+                return max(-1e9, min(value, 1e9))
 
             # Unknown/legacy keys are preserved verbatim so a settings
             # round-trip never wipes them; known keys are typed below.
@@ -1379,69 +1724,93 @@ def make_handler(app):
 
         @staticmethod
         def _as_list(value):
+            if value is None:
+                return []
             if isinstance(value, list):
-                return [str(v).strip() for v in value if str(v).strip()]
-            return [v.strip() for v in str(value or "").replace("\n", ",").split(",")
-                    if v.strip()]
+                if len(value) > 100:
+                    raise ValidationError("list is too long")
+                items = []
+                for v in value:
+                    if not isinstance(v, str):
+                        raise ValidationError("list items must be text")
+                    if v.strip():
+                        items.append(v.strip())
+                return items
+            if not isinstance(value, str):
+                raise ValidationError("value must be text or a list")
+            if len(value) > 10000:
+                raise ValidationError("value is too long")
+            items = [v.strip() for v in value.replace("\n", ",").split(",")
+                     if v.strip()]
+            if len(items) > 100:
+                raise ValidationError("list is too long")
+            return items
 
         def _settings_update(self, body, user):
             db = app.db
-            # Only known keys are written; unknown keys already in the DB
-            # are preserved untouched. Null = blank field -> keep/default.
+            # Validate EVERYTHING into `updates` first; only then write.
+            # A late 422 must never leave earlier keys half-applied.
+            updates = {}
+            supplied_cidrs = None
+            if body.get("allowed_cidrs") is not None:
+                supplied_cidrs = [validate_cidr(c)
+                                  for c in self._as_list(body["allowed_cidrs"])]
+                if supplied_cidrs:
+                    updates["allowed_cidrs"] = ",".join(supplied_cidrs)
             if body.get("upstreams") is not None:
                 ups = self._as_list(body["upstreams"])
+                if len(ups) > 32:
+                    raise ValidationError("at most 32 upstreams")
                 for up in ups:
                     validate_ip(up)
                 if ups:
-                    db.set_setting("upstreams", ",".join(ups))
-            if body.get("allowed_cidrs") is not None:
-                cidrs = [validate_cidr(c) for c in self._as_list(body["allowed_cidrs"])]
-                if cidrs:
-                    db.set_setting("allowed_cidrs", ",".join(cidrs))
+                    updates["upstreams"] = ",".join(ups)
             if body.get("public_resolver") is not None:
-                if body["public_resolver"]:
-                    db.set_setting("allowed_cidrs", "0.0.0.0/0,::/0")
+                if self._bool_value(body["public_resolver"], "public_resolver"):
+                    updates["allowed_cidrs"] = "0.0.0.0/0,::/0"
                 elif app.engine.resolver.public_resolver():
-                    # Turning public off without a private list supplied:
-                    # fall back to localhost + private networks.
-                    supplied = self._as_list(body.get("allowed_cidrs") or "")
+                    supplied = supplied_cidrs or []
                     if not supplied or any(c in ("0.0.0.0/0", "::/0")
                                            for c in supplied):
-                        db.set_setting(
-                            "allowed_cidrs",
+                        updates["allowed_cidrs"] = (
                             "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,"
                             "192.168.0.0/16,::1/128")
             for key in ("blocklist_enabled", "doh_public", "dot_enabled",
-                        "cache_enabled"):
+                        "cache_enabled", "smartdns_enabled",
+                        "sni_proxy_enabled", "downloads_via_proxy"):
                 if body.get(key) is not None:
-                    db.set_setting(key, "1" if body[key] else "0")
+                    updates[key] = "1" if self._bool_value(body[key], key) else "0"
             if body.get("block_response") is not None:
                 if body["block_response"] not in ("nxdomain", "zero"):
                     raise ValidationError("block_response must be nxdomain or zero")
-                db.set_setting("block_response", body["block_response"])
+                updates["block_response"] = body["block_response"]
             if body.get("log_retention") is not None:
-                db.set_setting("log_retention",
-                               str(self._safe_int(body["log_retention"], 20000, 0, 1000000)))
+                if isinstance(body["log_retention"], bool):
+                    raise ValidationError("log_retention must be a number")
+                updates["log_retention"] = str(self._safe_int(
+                    body["log_retention"], 20000, 0, 1000000))
             if body.get("log_retention_days") is not None:
+                if isinstance(body["log_retention_days"], bool):
+                    raise ValidationError("log_retention_days must be a number")
                 try:
                     days_value = float(body["log_retention_days"])
                     if not math.isfinite(days_value):
                         raise ValueError("not finite")
                     days = int(days_value)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     raise ValidationError("log_retention_days must be a number")
                 if not 0 <= days <= 3650:
                     raise ValidationError(
                         "log_retention_days must be between 0 and 3650")
-                db.set_setting("log_retention_days", str(days))
+                updates["log_retention_days"] = str(days)
             if body.get("alert_webhook_url") is not None:
+                if not isinstance(body["alert_webhook_url"], str):
+                    raise ValidationError("alert_webhook_url must be text")
                 try:
-                    url = alerts.validate_webhook_url(
-                        str(body["alert_webhook_url"]))
+                    updates["alert_webhook_url"] = alerts.validate_webhook_url(
+                        body["alert_webhook_url"])
                 except ValueError as err:
                     raise ValidationError(str(err))
-                db.set_setting("alert_webhook_url", url)
-            numeric = {}
             for key, lo, hi in (("rate_limit_qps", 0, 100000),
                                 ("rate_limit_burst", 1, 1000000),
                                 ("cache_size", 100, 1000000),
@@ -1450,45 +1819,51 @@ def make_handler(app):
                                 ("cache_max_ttl", 0, 604800),
                                 ("blocklist_refresh_hours", 0, 8760)):
                 if body.get(key) is not None:
+                    if isinstance(body[key], bool):
+                        raise ValidationError(f"{key} must be a number")
                     try:
                         value = float(body[key])
                         if not math.isfinite(value):
                             raise ValueError("not finite")
-                        numeric[key] = str(max(lo, min(value, hi)))
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         raise ValidationError(f"{key} must be a number")
-            for key, value in numeric.items():
-                db.set_setting(key, value)
-            # cache_size and cache_max_entries are aliases; keep both in sync.
-            if body.get("cache_max_entries") is not None:
-                db.set_setting("cache_size",
-                               db.get_setting("cache_max_entries"))
-            elif body.get("cache_size") is not None:
-                db.set_setting("cache_max_entries", db.get_setting("cache_size"))
+                    updates[key] = str(max(lo, min(value, hi)))
+            # cache_size / cache_max_entries aliases stay in sync.
+            if "cache_max_entries" in updates:
+                updates["cache_size"] = updates["cache_max_entries"]
+            elif "cache_size" in updates:
+                updates["cache_max_entries"] = updates["cache_size"]
             if body.get("blocklist_urls") is not None:
                 urls = self._as_list(body["blocklist_urls"])
+                if len(urls) > 20:
+                    raise ValidationError("at most 20 blocklist URLs")
                 for url in urls:
-                    if not url.startswith(("http://", "https://")):
+                    if not url.startswith(("http://", "https://")) \
+                            or len(url) > 2048 or " " in url:
                         raise ValidationError("blocklist_urls must be http(s) URLs")
-                db.set_setting("blocklist_urls", ",".join(urls))
+                updates["blocklist_urls"] = ",".join(urls)
             if body.get("access_mode") is not None:
                 if body["access_mode"] not in ("public", "whitelist"):
                     raise ValidationError("access_mode must be public or whitelist")
-                db.set_setting("access_mode", body["access_mode"])
-            for key in ("smartdns_enabled", "sni_proxy_enabled",
-                        "downloads_via_proxy"):
-                if body.get(key) is not None:
-                    db.set_setting(key, "1" if body[key] else "0")
-            categories = body.get("smart_categories") or body.get("categories")
-            if isinstance(categories, dict):
+                updates["access_mode"] = body["access_mode"]
+            categories = body.get("smart_categories")
+            if categories is None:
+                categories = body.get("categories")
+            if categories is not None:
+                if not isinstance(categories, dict):
+                    raise ValidationError("smart_categories must be an object")
                 for key, value in categories.items():
                     if key not in CATEGORY_KEYS:
                         raise ValidationError(f"unknown smart category: {key}")
-                    db.set_setting(f"smart_cat_{key}", "1" if value else "0")
+                    updates[f"smart_cat_{key}"] = (
+                        "1" if self._bool_value(value, key) else "0")
             for key in CATEGORY_KEYS:
                 if body.get(f"smart_cat_{key}") is not None:
-                    db.set_setting(f"smart_cat_{key}",
-                                   "1" if body[f"smart_cat_{key}"] else "0")
+                    updates[f"smart_cat_{key}"] = (
+                        "1" if self._bool_value(body[f"smart_cat_{key}"], key)
+                        else "0")
+            for key, value in updates.items():
+                db.set_setting(key, value)
             db.audit(user, "settings.update", "", self.client_ip)
             return self._send(200, self._settings_view())
 
@@ -1498,18 +1873,22 @@ def make_handler(app):
                 return self._send(200, {"items": db.query("SELECT * FROM profiles ORDER BY name")})
             require_role(user, "admin")
             if len(seg) == 1 and method == "POST":
-                name = (body.get("name") or "").strip()
-                if not name:
-                    raise ValidationError("name is required")
+                name = self._text_value(body.get("name"), "name", 64,
+                                        required=True)
                 ups = self._as_list(body.get("upstreams"))
+                if len(ups) > 32:
+                    raise ValidationError("at most 32 upstreams")
                 for up in ups:
                     validate_ip(up)
+                block_ads = 1 if self._bool_value(
+                    body.get("block_ads", False), "block_ads") else 0
+                block_malware = 1 if self._bool_value(
+                    body.get("block_malware", True), "block_malware") else 0
                 try:
                     pid = db.execute(
                         "INSERT INTO profiles(name,upstreams,block_ads,block_malware)"
                         " VALUES(?,?,?,?)",
-                        (name, ",".join(ups), 1 if body.get("block_ads") else 0,
-                         1 if body.get("block_malware", True) else 0))
+                        (name, ",".join(ups), block_ads, block_malware))
                 except Exception:
                     raise ApiError(409, "exists", "پروفایل وجود دارد")
                 return self._send(201, db.query_one("SELECT * FROM profiles WHERE id=?", (pid,)))
@@ -1521,13 +1900,26 @@ def make_handler(app):
                         raise ApiError(404, "not_found", "profile not found")
                     merged = dict(current)
                     merged.update(body)
-                    merged["upstreams"] = ",".join(self._as_list(merged["upstreams"]))
+                    name = self._text_value(merged.get("name"), "name", 64,
+                                            required=True)
+                    clash = db.query_one(
+                        "SELECT id FROM profiles WHERE name=? AND id<>?",
+                        (name, pid))
+                    if clash:
+                        raise ApiError(409, "exists", "پروفایل وجود دارد")
+                    ups = self._as_list(merged.get("upstreams"))
+                    if len(ups) > 32:
+                        raise ValidationError("at most 32 upstreams")
+                    for up in ups:
+                        validate_ip(up)
+                    block_ads = 1 if self._bool_value(
+                        merged.get("block_ads", False), "block_ads") else 0
+                    block_malware = 1 if self._bool_value(
+                        merged.get("block_malware", True), "block_malware") else 0
                     db.execute(
                         "UPDATE profiles SET name=?,upstreams=?,block_ads=?,block_malware=?"
                         " WHERE id=?",
-                        (merged["name"], merged["upstreams"],
-                         1 if merged["block_ads"] else 0,
-                         1 if merged["block_malware"] else 0, pid))
+                        (name, ",".join(ups), block_ads, block_malware, pid))
                     return self._send(200, db.query_one("SELECT * FROM profiles WHERE id=?", (pid,)))
                 if method == "DELETE":
                     db.execute("DELETE FROM profiles WHERE id=?", (pid,))
@@ -1543,17 +1935,35 @@ def make_handler(app):
             require_role(user, "admin")
             if len(seg) == 1 and method == "POST":
                 cidr = validate_cidr(body.get("cidr"))
-                try:
-                    rid = db.execute(
-                        "INSERT INTO resolver_clients(cidr,profile_id,name,enabled,"
-                        "rate_limit_qps,note) VALUES(?,?,?,?,?,?)",
-                        (cidr, body.get("profile_id"),
-                         (body.get("name") or None),
-                         0 if body.get("enabled") is False else 1,
-                         body.get("rate_limit_qps") or None,
-                         body.get("note") or None))
-                except Exception:
+                profile_id = body.get("profile_id")
+                if profile_id is not None:
+                    profile_id = self._strict_id(profile_id, "profile_id")
+                    if not db.query_one("SELECT id FROM profiles WHERE id=?",
+                                        (profile_id,)):
+                        raise ApiError(404, "not_found", "profile not found")
+                rate = body.get("rate_limit_qps")
+                if rate is not None:
+                    if isinstance(rate, bool):
+                        raise ValidationError("rate_limit_qps must be a number")
+                    try:
+                        rate = float(rate)
+                    except (TypeError, ValueError, OverflowError):
+                        raise ValidationError("rate_limit_qps must be a number")
+                    if not math.isfinite(rate) or not 0 <= rate <= 100000:
+                        raise ValidationError("rate_limit_qps out of range")
+                    rate = rate or None
+                if db.query_one("SELECT id FROM resolver_clients WHERE cidr=?",
+                                (cidr,)):
                     raise ApiError(409, "exists", "این CIDR وجود دارد")
+                rid = db.execute(
+                    "INSERT INTO resolver_clients(cidr,profile_id,name,enabled,"
+                    "rate_limit_qps,note) VALUES(?,?,?,?,?,?)",
+                    (cidr, profile_id,
+                     self._text_value(body.get("name"), "name", 128),
+                     1 if self._bool_value(body.get("enabled", True),
+                                           "enabled") else 0,
+                     rate,
+                     self._text_value(body.get("note"), "note", 512)))
                 return self._send(201, db.query_one(
                     "SELECT rc.*, p.name AS profile_name FROM resolver_clients rc"
                     " LEFT JOIN profiles p ON p.id=rc.profile_id WHERE rc.id=?", (rid,)))
@@ -1564,14 +1974,38 @@ def make_handler(app):
                     raise ApiError(404, "not_found", "client not found")
                 merged = dict(current)
                 merged.update(body)
-                if "cidr" in body:
-                    merged["cidr"] = validate_cidr(body["cidr"])
+                cidr = validate_cidr(merged.get("cidr"))
+                clash = db.query_one(
+                    "SELECT id FROM resolver_clients WHERE cidr=? AND id<>?",
+                    (cidr, int(seg[1])))
+                if clash:
+                    raise ApiError(409, "exists", "این CIDR وجود دارد")
+                profile_id = merged.get("profile_id")
+                if profile_id is not None:
+                    profile_id = self._strict_id(profile_id, "profile_id")
+                    if not db.query_one("SELECT id FROM profiles WHERE id=?",
+                                        (profile_id,)):
+                        raise ApiError(404, "not_found", "profile not found")
+                rate = merged.get("rate_limit_qps")
+                if rate is not None:
+                    if isinstance(rate, bool):
+                        raise ValidationError("rate_limit_qps must be a number")
+                    try:
+                        rate = float(rate)
+                    except (TypeError, ValueError, OverflowError):
+                        raise ValidationError("rate_limit_qps must be a number")
+                    if not math.isfinite(rate) or not 0 <= rate <= 100000:
+                        raise ValidationError("rate_limit_qps out of range")
+                    rate = rate or None
                 db.execute(
                     "UPDATE resolver_clients SET cidr=?,profile_id=?,name=?,"
                     "enabled=?,rate_limit_qps=?,note=? WHERE id=?",
-                    (merged["cidr"], merged.get("profile_id"), merged.get("name"),
-                     0 if merged.get("enabled") in (False, 0) else 1,
-                     merged.get("rate_limit_qps") or None, merged.get("note"),
+                    (cidr, profile_id,
+                     self._text_value(merged.get("name"), "name", 128),
+                     1 if self._bool_value(merged.get("enabled", True),
+                                           "enabled") else 0,
+                     rate,
+                     self._text_value(merged.get("note"), "note", 512),
                      int(seg[1])))
                 return self._send(200, db.query_one(
                     "SELECT rc.*, p.name AS profile_name FROM resolver_clients rc"
@@ -1621,10 +2055,7 @@ def make_handler(app):
         # -- analytics / system / metrics -------------------------------------
         def _analytics(self, hours=24):
             db = app.db
-            try:
-                hours = max(1, min(int(hours), 24 * 30))
-            except (TypeError, ValueError):
-                hours = 24
+            hours = self._safe_int(hours, 24, 1, 24 * 30)
             since = time.time() - hours * 3600
             row = db.query_one(
                 "SELECT COUNT(*) queries, COALESCE(SUM(blocked),0) blocked,"
@@ -1640,8 +2071,10 @@ def make_handler(app):
                             " WHERE ts>? GROUP BY name ORDER BY c DESC LIMIT 20",
                             (since,))]
 
+            # Cap the percentile sample so a huge log cannot OOM the panel.
             latencies = sorted(r["latency_ms"] for r in db.query(
-                "SELECT latency_ms FROM query_log WHERE ts>? AND latency_ms IS NOT NULL",
+                "SELECT latency_ms FROM query_log WHERE ts>?"
+                " AND latency_ms IS NOT NULL ORDER BY id DESC LIMIT 20000",
                 (since,)))
             p95 = (latencies[min(len(latencies) - 1,
                                  int(0.95 * len(latencies)))]
@@ -1723,7 +2156,8 @@ def make_handler(app):
             }
 
         def _metrics(self):
-            self._authenticate(csrf_required=False)
+            user = self._authenticate(csrf_required=False)
+            require_role(user, "admin", "operator")
             db = app.db
             resolver = app.engine.resolver
             totals = db.query_one(
@@ -1800,14 +2234,24 @@ def make_handler(app):
             if isinstance(value, bool):
                 raise ValidationError("expires_at must be a timestamp or ISO date")
             if isinstance(value, (int, float)):
-                if not math.isfinite(float(value)):
+                number = float(value)
+                if not math.isfinite(number) or not 0 <= number <= 4102444800:
                     raise ValidationError(
                         "expires_at must be a timestamp or ISO date")
-                return float(value)
-            text = str(value).strip()
+                return number
+            if not isinstance(value, str):
+                raise ValidationError("expires_at must be a timestamp or ISO date")
+            text = value.strip()
             try:
-                return float(text)
+                number = float(text)
+                if not math.isfinite(number) or not 0 <= number <= 4102444800:
+                    raise ValidationError(
+                        "expires_at must be a timestamp or ISO date")
+                return number
             except ValueError:
+                if text.lower() in ("nan", "inf", "+inf", "-inf", "infinity"):
+                    raise ValidationError(
+                        "expires_at must be a timestamp or ISO date")
                 pass
             from datetime import datetime, timezone
             try:
@@ -1912,17 +2356,21 @@ def make_handler(app):
                 if db.query_one("SELECT id FROM subscribers WHERE username=?",
                                 (username,)):
                     raise ApiError(409, "exists", "نام کاربری مشترک وجود دارد")
-                max_ips = self._parse_max_ips(body.get("max_ips") or 3)
+                max_ips = self._parse_max_ips(
+                    body["max_ips"] if body.get("max_ips") is not None else 3)
                 limit_gb, period_days = self._parse_traffic(body)
+                name = self._text_value(body.get("name"), "name", 128)
+                note = self._text_value(body.get("note"), "note", 512)
+                enabled = 1 if self._bool_value(
+                    body.get("enabled", True), "enabled") else 0
+                expires = self._parse_expires(
+                    body.get("expires_at", body.get("expires")))
                 sub_id = db.execute(
                     "INSERT INTO subscribers(username,password_hash,name,enabled,"
                     "expires_at,max_ips,note,created_at,traffic_limit_gb,"
                     "traffic_period_days) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (username, auth.hash_password(password),
-                     (body.get("name") or None),
-                     0 if body.get("enabled") is False else 1,
-                     self._parse_expires(body.get("expires_at", body.get("expires"))),
-                     max_ips, (body.get("note") or None), time.time(),
+                    (username, auth.hash_password(password), name, enabled,
+                     expires, max_ips, note, time.time(),
                      limit_gb, period_days))
                 app.engine.resolver.smart.invalidate_quota()
                 db.audit(user, "subscriber.create", username, self.client_ip)
@@ -1950,23 +2398,30 @@ def make_handler(app):
                                if ("expires_at" in body or "expires" in body)
                                else sub["expires_at"])
                     limit_gb, period_days = self._parse_traffic(body, sub)
+                    name = self._text_value(
+                        body.get("name", sub.get("name")), "name", 128)
+                    note = self._text_value(
+                        body.get("note", sub.get("note")), "note", 512)
+                    enabled = (1 if self._bool_value(body["enabled"], "enabled")
+                               else 0) if "enabled" in body else sub["enabled"]
+                    new_password = (validate_password(body["password"])
+                                    if body.get("password") else None)
                     db.execute(
                         "UPDATE subscribers SET username=?,name=?,enabled=?,"
                         "expires_at=?,max_ips=?,note=?,traffic_limit_gb=?,"
                         "traffic_period_days=? WHERE id=?",
-                        (username,
-                         body.get("name", sub.get("name")),
-                         (0 if body.get("enabled") in (False, 0) else 1)
-                         if "enabled" in body else sub["enabled"],
-                         expires, max_ips,
-                         body.get("note", sub.get("note")),
+                        (username, name, enabled, expires, max_ips, note,
                          limit_gb, period_days, sub["id"]))
                     app.engine.resolver.invalidate_policies()
-                    if body.get("password"):
+                    app.engine.resolver.smart.invalidate_quota()
+                    if new_password:
                         db.execute(
                             "UPDATE subscribers SET password_hash=? WHERE id=?",
-                            (auth.hash_password(
-                                validate_password(body["password"])), sub["id"]))
+                            (auth.hash_password(new_password), sub["id"]))
+                    if new_password or not enabled:
+                        db.execute(
+                            "DELETE FROM portal_sessions WHERE subscriber_id=?",
+                            (sub["id"],))
                     db.audit(user, "subscriber.update", username, self.client_ip)
                     return self._send(200, self._subscriber_view(db.query_one(
                         "SELECT * FROM subscribers WHERE id=?", (sub["id"],))))
@@ -2027,30 +2482,54 @@ def make_handler(app):
             token = self._portal_cookie_token()
             if not token:
                 return None
-            return app.db.query_one(
+            row = app.db.query_one(
                 "SELECT s.* FROM portal_sessions ps JOIN subscribers s"
                 " ON s.id=ps.subscriber_id"
                 " WHERE ps.token_hash=? AND ps.expires_at>?",
                 (auth.hash_token(token), time.time()))
+            if row and (not row.get("enabled", 1)
+                        or (row.get("expires_at")
+                            and row["expires_at"] <= time.time())):
+                return None
+            return row
 
         def _portal(self, method, seg):
             db = app.db
             smart = app.engine.resolver.smart
             if len(seg) == 2 and seg[1] == "login" and method == "POST":
                 body = self._body_json()
-                username = (body.get("username") or "").strip()
-                password = body.get("password") or ""
-                key = (self.client_ip, username)
+                if not isinstance(body.get("username"), str) \
+                        or not isinstance(body.get("password"), str):
+                    raise ApiError(401, "unauthorized",
+                                   "نام کاربری یا رمز عبور نادرست است")
+                username = body["username"].strip()[:128]
+                password = body["password"][:1024]
+                key = (self.client_ip, username.lower())
                 now = time.time()
+                if len(app.portal_login_failures) > 5000:
+                    app.portal_login_failures = {
+                        k: [t for t in v if now - t < 300]
+                        for k, v in app.portal_login_failures.items()}
+                    app.portal_login_failures = {
+                        k: v for k, v in app.portal_login_failures.items() if v}
                 failures = [t for t in app.portal_login_failures.get(key, [])
                             if now - t < 300]
-                if len(failures) >= 10:
+                account_failures = [
+                    t for (ip, name), stamps in app.portal_login_failures.items()
+                    if name == username.lower() for t in stamps
+                    if now - t < 300]
+                if len(failures) >= 10 or len(account_failures) >= 30:
                     raise ApiError(429, "rate_limited",
                                    "تلاش‌های ناموفق زیاد است؛ چند دقیقه صبر کنید")
                 sub = db.query_one(
                     "SELECT * FROM subscribers WHERE username=?", (username,))
-                if not sub or not auth.verify_password(password,
-                                                       sub["password_hash"]):
+                if sub:
+                    password_ok = auth.verify_password(
+                        password, sub["password_hash"])
+                else:
+                    auth.verify_password(password, _DUMMY_HASH)
+                    password_ok = False
+                if not sub or not password_ok:
                     failures.append(now)
                     app.portal_login_failures[key] = failures
                     raise ApiError(401, "unauthorized",
@@ -2062,6 +2541,13 @@ def make_handler(app):
                     raise ApiError(403, "subscriber_expired",
                                    "اشتراک شما تمام شده است")
                 app.portal_login_failures.pop(key, None)
+                # Rotate: a fresh login replaces any presented/old
+                # portal session for this subscriber.
+                old_token = self._portal_cookie_token()
+                if old_token:
+                    db.execute(
+                        "DELETE FROM portal_sessions WHERE token_hash=?",
+                        (auth.hash_token(old_token),))
                 token = auth.new_token()
                 db.execute(
                     "INSERT INTO portal_sessions(token_hash,subscriber_id,expires_at)"
@@ -2078,6 +2564,7 @@ def make_handler(app):
                              f"giksdns_portal={token}; Path=/; HttpOnly;"
                              f" SameSite=Lax; Max-Age={PORTAL_SESSION_TTL}{secure}"})
             if len(seg) == 2 and seg[1] == "logout" and method == "POST":
+                self._check_origin()
                 token = self._portal_cookie_token()
                 if token:
                     db.execute("DELETE FROM portal_sessions WHERE token_hash=?",
@@ -2136,6 +2623,7 @@ def make_handler(app):
                     "quota": self._portal_quota(sub),
                 })
             if len(seg) == 2 and seg[1] == "register-ip" and method == "POST":
+                self._check_origin()
                 body = self._body_json()
                 if not sub.get("enabled", 1):
                     raise ApiError(403, "subscriber_disabled",
@@ -2163,11 +2651,15 @@ def make_handler(app):
                     raise ApiError(409, "max_ips",
                                    "به سقف تعداد IP مجاز رسیده‌اید؛"
                                    " یکی از IPهای قبلی را حذف کنید")
-                ip_id = db.execute(
-                    "INSERT INTO subscriber_ips(subscriber_id,ip,label,"
-                    "created_at,last_seen) VALUES(?,?,?,?,?)",
-                    (sub["id"], ip, (body.get("label") or None),
-                     time.time(), time.time()))
+                label = self._text_value(body.get("label"), "label", 128)
+                try:
+                    ip_id = db.execute(
+                        "INSERT INTO subscriber_ips(subscriber_id,ip,label,"
+                        "created_at,last_seen) VALUES(?,?,?,?,?)",
+                        (sub["id"], ip, label, time.time(), time.time()))
+                except Exception:
+                    raise ApiError(409, "ip_bound_conflict",
+                                   "این IP قبلاً برای کاربر دیگری ثبت شده است")
                 app.engine.resolver.invalidate_policies()
                 db.audit({"id": None,
                           "username": f"subscriber:{sub['username']}"},
@@ -2182,6 +2674,7 @@ def make_handler(app):
                 return self._portal_usage(sub)
             if len(seg) == 3 and seg[1] == "ips" and seg[2].isdigit() \
                     and method == "DELETE":
+                self._check_origin()
                 row = db.query_one(
                     "SELECT * FROM subscriber_ips WHERE id=? AND subscriber_id=?",
                     (int(seg[2]), sub["id"]))
@@ -2265,23 +2758,29 @@ def make_handler(app):
                 })
             require_role(user, "admin")
             if len(seg) == 2 and seg[1] == "settings" and method == "PUT":
+                updates = {}
                 if body.get("access_mode") is not None:
                     if body["access_mode"] not in ("public", "whitelist"):
                         raise ValidationError(
                             "access_mode must be public or whitelist")
-                    db.set_setting("access_mode", body["access_mode"])
+                    updates["access_mode"] = body["access_mode"]
                 for key in ("smartdns_enabled", "sni_proxy_enabled",
                             "downloads_via_proxy"):
                     if body.get(key) is not None:
-                        db.set_setting(key, "1" if body[key] else "0")
+                        updates[key] = "1" if self._bool_value(
+                            body[key], key) else "0"
                 categories = body.get("categories")
-                if isinstance(categories, dict):
+                if categories is not None:
+                    if not isinstance(categories, dict):
+                        raise ValidationError("categories must be an object")
                     for key, value in categories.items():
                         if key not in CATEGORY_KEYS:
                             raise ValidationError(
                                 f"unknown smart category: {key}")
-                        db.set_setting(f"smart_cat_{key}",
-                                       "1" if value else "0")
+                        updates[f"smart_cat_{key}"] = (
+                            "1" if self._bool_value(value, key) else "0")
+                for key, value in updates.items():
+                    db.set_setting(key, value)
                 db.audit(user, "smart.settings", "", self.client_ip)
                 return self._send(200, {
                     "settings": smart.settings_view(),
@@ -2292,8 +2791,10 @@ def make_handler(app):
                     domain_id = db.execute(
                         "INSERT INTO smart_domains(domain,enabled,note)"
                         " VALUES(?,?,?)",
-                        (domain, 0 if body.get("enabled") is False else 1,
-                         (body.get("note") or None)))
+                        (domain,
+                         1 if self._bool_value(body.get("enabled", True),
+                                               "enabled") else 0,
+                         self._text_value(body.get("note"), "note", 512)))
                 except Exception:
                     raise ApiError(409, "exists", "این دامنه در لیست هوشمند هست")
                 smart.invalidate_custom()
@@ -2307,13 +2808,20 @@ def make_handler(app):
                     raise ApiError(404, "not_found", "smart domain not found")
                 if method == "PUT":
                     domain = validate_domain(body.get("domain") or row["domain"])
+                    clash = db.query_one(
+                        "SELECT id FROM smart_domains WHERE domain=? AND id<>?",
+                        (domain, row["id"]))
+                    if clash:
+                        raise ApiError(409, "exists", "این دامنه در لیست هوشمند هست")
                     db.execute(
                         "UPDATE smart_domains SET domain=?,enabled=?,note=?"
                         " WHERE id=?",
                         (domain,
-                         (0 if body.get("enabled") in (False, 0) else 1)
-                         if "enabled" in body else row["enabled"],
-                         body.get("note", row.get("note")), row["id"]))
+                         (1 if self._bool_value(body["enabled"], "enabled")
+                          else 0) if "enabled" in body else row["enabled"],
+                         self._text_value(body.get("note", row.get("note")),
+                                          "note", 512),
+                         row["id"]))
                     smart.invalidate_custom()
                     db.audit(user, "smart.domain_update", domain, self.client_ip)
                     return self._send(200, db.query_one(
@@ -2339,13 +2847,18 @@ def make_handler(app):
         def _validate_rewrite(self, body, current=None):
             current = current or {}
             domain = validate_domain(body.get("domain") or current.get("domain"))
-            qtype = str(body.get("qtype") or current.get("qtype")
-                        or "A").upper()
+            raw_qtype = body.get("qtype") or current.get("qtype") or "A"
+            if not isinstance(raw_qtype, str):
+                raise ValidationError("qtype must be A, AAAA or CNAME")
+            qtype = raw_qtype.upper()
             if qtype not in ("A", "AAAA", "CNAME"):
                 raise ValidationError("qtype must be A, AAAA or CNAME")
-            answer = str(body.get("answer")
-                         if body.get("answer") is not None
-                         else current.get("answer") or "").strip()
+            raw_answer = (body.get("answer")
+                          if body.get("answer") is not None
+                          else current.get("answer") or "")
+            if not isinstance(raw_answer, str):
+                raise ValidationError("answer is required")
+            answer = raw_answer.strip()
             if not answer:
                 raise ValidationError("answer is required")
             if qtype == "A":
@@ -2364,9 +2877,10 @@ def make_handler(app):
                 answer = validate_domain(answer)
             enabled = current.get("enabled", 1)
             if "enabled" in body:
-                enabled = 0 if body["enabled"] in (False, 0) else 1
-            note = body.get("note", current.get("note"))
-            return domain, answer, qtype, enabled, (note or None)
+                enabled = 1 if self._bool_value(body["enabled"], "enabled") else 0
+            note = self._text_value(body.get("note", current.get("note")),
+                                    "note", 512)
+            return domain, answer, qtype, enabled, note
 
         def _rewrites(self, method, seg, body, user):
             db = app.db
@@ -2455,7 +2969,7 @@ def make_handler(app):
                 require_role(user, "admin", "operator")
                 from urllib.parse import unquote
                 ip = validate_ip(unquote(seg[1]))
-                name = str(body.get("name") or "").strip()[:128]
+                name = self._text_value(body.get("name"), "name", 128) or ""
                 if name:
                     db.execute(
                         "INSERT INTO client_names(ip,name,updated_at)"
@@ -2481,7 +2995,9 @@ def make_handler(app):
                 cats = body["block_categories"]
                 if not isinstance(cats, list):
                     raise ValidationError("block_categories must be a list")
-                cats = [str(c).strip().lower() for c in cats]
+                if any(not isinstance(c, str) for c in cats):
+                    raise ValidationError("block_categories must be text")
+                cats = [c.strip().lower() for c in cats]
                 unknown = [c for c in cats if c not in POLICY_CATEGORY_KEYS]
                 if unknown:
                     raise ValidationError(
@@ -2489,7 +3005,8 @@ def make_handler(app):
                         + " (valid: " + ", ".join(POLICY_CATEGORY_KEYS) + ")")
                 policy["block_categories"] = sorted(set(cats))
             if body.get("safe_search") is not None:
-                policy["safe_search"] = bool(body["safe_search"])
+                policy["safe_search"] = self._bool_value(
+                    body["safe_search"], "safe_search")
             for key in ("custom_block", "custom_allow"):
                 if body.get(key) is not None:
                     values = body[key]
@@ -2523,8 +3040,10 @@ def make_handler(app):
             raw = body.get("alert_webhook_url", body.get("url"))
             if raw is None:
                 raw = app.db.get_setting("alert_webhook_url", "")
+            if raw is not None and not isinstance(raw, str):
+                raise ValidationError("alert_webhook_url must be text")
             try:
-                url = alerts.validate_webhook_url(str(raw or ""))
+                url = alerts.validate_webhook_url(raw or "")
             except ValueError as err:
                 raise ValidationError(str(err))
             if not url:
@@ -2678,15 +3197,26 @@ def make_handler(app):
 
         # -- tools / DoH --------------------------------------------------------------
         def _lookup(self, body):
-            name = (body.get("name") or "").strip().rstrip(".").lower()
-            qtype = (body.get("type") or "A").upper()
-            if not name or qtype not in dns_wire.TYPE_CODES:
+            if not isinstance(body.get("name"), str) \
+                    or not isinstance(body.get("type", "A"), str):
                 raise ValidationError("name and a valid type are required")
-            packet = dns_wire.build_query_packet(name, qtype, txid=secrets.randbelow(65536))
+            name = body["name"].strip().rstrip(".").lower()
+            qtype = (body.get("type") or "A").upper()
+            if not name or len(name) > 253 or qtype not in dns_wire.TYPE_CODES:
+                raise ValidationError("name and a valid type are required")
+            try:
+                packet = dns_wire.build_query_packet(
+                    name, qtype, txid=secrets.randbelow(65536))
+            except Exception:
+                raise ValidationError("invalid DNS name")
             started = time.time()
             if body.get("source") == "upstream":
                 ups = app.db.get_setting("upstreams", "1.1.1.1").split(",")
-                response = app.engine.resolver.forward(packet, ups)
+                try:
+                    parsed = dns_wire.parse_query(packet)
+                except Exception:
+                    parsed = None
+                response = app.engine.resolver.forward(packet, ups, query=parsed)
                 if response is None:
                     raise ApiError(502, "upstream", "upstream did not respond")
             else:
@@ -2709,9 +3239,14 @@ def make_handler(app):
             if app.db.get_setting("doh_public", "1") != "1":
                 self._authenticate(csrf_required=False)
             if method == "POST":
+                ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if ctype and ctype != "application/dns-message":
+                    raise ApiError(415, "doh", "Content-Type must be application/dns-message")
                 packet = self._read_body()
                 if len(packet) > 65535:
                     raise ApiError(413, "too_large", "DNS packet too large")
+                if not packet:
+                    raise ApiError(400, "doh", "empty DNS packet")
             elif method != "GET":
                 raise ApiError(405, "method_not_allowed", "method not allowed")
             elif query.get("dns"):
@@ -2723,17 +3258,22 @@ def make_handler(app):
                 qtype = (query.get("type") or "A").upper()
                 if qtype not in dns_wire.TYPE_CODES:
                     raise ApiError(400, "doh", "invalid DNS record type")
-                packet = dns_wire.build_query_packet(
-                    query["name"], qtype, txid=secrets.randbelow(65536))
+                try:
+                    packet = dns_wire.build_query_packet(
+                        query["name"], qtype, txid=secrets.randbelow(65536))
+                except Exception:
+                    raise ApiError(400, "doh", "invalid DNS name")
             else:
                 raise ApiError(400, "doh", "provide ?name=&type= or ?dns= or POST wireformat")
             response = app.engine.handle(packet, self.client_ip, "doh")
             if response is None:
                 raise ApiError(400, "doh", "malformed DNS packet")
             accept = self.headers.get("Accept", "")
-            if query.get("name") and "application/dns-json" in accept or \
-                    (query.get("name") and method == "GET" and not query.get("dns")
-                     and "application/dns-message" not in accept):
+            wants_json = bool(query.get("name")) and method == "GET" and (
+                "application/dns-json" in accept
+                or (not query.get("dns")
+                    and "application/dns-message" not in accept))
+            if wants_json:
                 try:
                     rcode, _an, _ttl, answers = dns_wire.parse_response_meta(response)
                 except Exception:
@@ -2752,10 +3292,44 @@ def make_handler(app):
     return Handler
 
 
+class _BoundedHTTPServer(ThreadingHTTPServer):
+    """Threading HTTP server with a hard concurrent-connection cap.
+
+    Without it a slowloris flood spawns unbounded threads (each with a
+    30s socket timeout) on a ~1GB server. Excess connections get an
+    immediate 503 instead of queueing threads forever; SSE streams
+    count against the same budget (they have their own cap too).
+    """
+    allow_reuse_address = True
+    daemon_threads = True
+    block_on_close = False
+    request_queue_size = 128
+    _slots = threading.BoundedSemaphore(128)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Content-Length: 0\r\nConnection: close\r\n\r\n")
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
 def serve(app, host, port):
-    ThreadingHTTPServer.allow_reuse_address = True
-    ThreadingHTTPServer.daemon_threads = True
-    ThreadingHTTPServer.block_on_close = False
-    server = ThreadingHTTPServer((host, port), make_handler(app))
+    server = _BoundedHTTPServer((host, port), make_handler(app))
     server.daemon_threads = True
     return server

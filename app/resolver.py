@@ -7,6 +7,7 @@ engine), negative caching, serve-stale, and a remotely refreshed blocklist.
 """
 import ipaddress
 import json
+import math
 import queue
 import re
 import secrets
@@ -157,10 +158,10 @@ _DOMAIN_RE = re.compile(
 def _matches(domain, domain_set):
     domain = domain.rstrip(".").lower()
     parts = domain.split(".")
-    for i in range(len(parts) - 1):
+    for i in range(len(parts)):
         if ".".join(parts[i:]) in domain_set:
             return True
-    return domain in domain_set
+    return False
 
 
 def parse_blocklist_text(text):
@@ -190,6 +191,7 @@ def parse_blocklist_text(text):
                 candidate = parts[0]
         else:
             candidate = parts[0]
+        candidate = candidate.split("$", 1)[0]
         candidate = candidate.rstrip(".").lstrip("*.").removeprefix("||").rstrip("^")
         if _DOMAIN_RE.match(candidate):
             domains.add(candidate)
@@ -200,9 +202,11 @@ def parse_blocklist_text(text):
 class RateLimiter:
     """Per-key token bucket. Thread-safe; stale buckets are pruned."""
 
-    def __init__(self):
+    def __init__(self, max_buckets=20000):
         self._buckets = {}  # key -> [tokens, last_seen]
         self._lock = threading.Lock()
+        self.max_buckets = max_buckets
+        self._last_prune = 0.0
 
     def allow(self, key, qps, burst):
         if qps is None or qps <= 0:
@@ -210,10 +214,20 @@ class RateLimiter:
         burst = max(1.0, float(burst or qps))
         now = time.monotonic()
         with self._lock:
-            if len(self._buckets) > 20000:
-                cutoff = now - 600
-                self._buckets = {k: v for k, v in self._buckets.items()
-                                 if v[1] > cutoff}
+            if len(self._buckets) > self.max_buckets:
+                if now - self._last_prune > 60:
+                    self._last_prune = now
+                    cutoff = now - 600
+                    self._buckets = {k: v for k, v in self._buckets.items()
+                                     if v[1] > cutoff}
+                # Hard cap ALWAYS (not just on the 60s prune): evict
+                # least-recently-seen down to 90% so spoofed-source
+                # floods cannot grow memory unbounded between prunes.
+                if len(self._buckets) > self.max_buckets:
+                    keep = sorted(self._buckets.items(),
+                                  key=lambda kv: kv[1][1],
+                                  reverse=True)[:max(1, int(self.max_buckets * 0.9))]
+                    self._buckets = dict(keep)
             tokens, last = self._buckets.get(key, (burst, now))
             tokens = min(burst, tokens + (now - last) * qps)
             if tokens >= 1.0:
@@ -231,7 +245,7 @@ class DNSCache:
     """
 
     def __init__(self, max_entries=5000):
-        self._data = {}  # (qname,qtype) -> (expiry, packet)
+        self._data = {}  # key -> (expiry, packet, stored_at)
         self._lock = threading.Lock()
         self.max_entries = max_entries
         self.hits = 0
@@ -242,26 +256,31 @@ class DNSCache:
         with self._lock:
             return len(self._data)
 
-    def get(self, qname, qtype):
-        key = (qname.lower(), qtype.upper())
+    @staticmethod
+    def _key(qname, qtype, extra=""):
+        return (qname.lower(), qtype.upper(), extra)
+
+    def get(self, qname, qtype, extra=""):
+        key = self._key(qname, qtype, extra)
         with self._lock:
             entry = self._data.get(key)
             if entry and entry[0] > time.time():
                 self.hits += 1
-                return entry[1]
+                elapsed = time.time() - entry[2]
+                return dns_wire.patch_response_ttls(entry[1], elapsed)
             self.misses += 1
             return None
 
-    def get_stale(self, qname, qtype, max_age=STALE_MAX_AGE):
+    def get_stale(self, qname, qtype, max_age=STALE_MAX_AGE, extra=""):
         """Expired-but-recent entry for serve-stale, else None."""
-        key = (qname.lower(), qtype.upper())
+        key = self._key(qname, qtype, extra)
         with self._lock:
             entry = self._data.get(key)
             if entry and entry[0] <= time.time() <= entry[0] + max_age:
-                return entry[1]
+                return dns_wire.patch_response_ttls(entry[1], 0, stale=True)
             return None
 
-    def put(self, qname, qtype, packet, ttl):
+    def put(self, qname, qtype, packet, ttl, extra=""):
         if ttl is None or ttl <= 0:
             return
         ttl = min(ttl, 3600)
@@ -270,7 +289,7 @@ class DNSCache:
                 # Drop oldest-expiring entries.
                 for key in sorted(self._data, key=lambda k: self._data[k][0])[:500]:
                     del self._data[key]
-            self._data[(qname.lower(), qtype.upper())] = (time.time() + ttl, packet)
+            self._data[self._key(qname, qtype, extra)] = (time.time() + ttl, packet, time.time())
 
     def clear(self):
         """Flush every entry; returns how many were dropped."""
@@ -280,8 +299,9 @@ class DNSCache:
             return count
 
     def hit_rate(self):
-        total = self.hits + self.misses
-        return round(100.0 * self.hits / total, 1) if total else 0.0
+        with self._lock:
+            total = self.hits + self.misses
+            return round(100.0 * self.hits / total, 1) if total else 0.0
 
 
 class Resolver:
@@ -307,9 +327,12 @@ class Resolver:
     # -- settings helpers ------------------------------------------------------
     def _setting_float(self, key, default):
         try:
-            return float(self.db.get_setting(key, "") or default)
-        except (TypeError, ValueError):
+            value = float(self.db.get_setting(key, "") or default)
+        except (TypeError, ValueError, OverflowError):
             return float(default)
+        if not math.isfinite(value):
+            return float(default)
+        return max(-1e9, min(value, 1e9))
 
     # -- policy ----------------------------------------------------------------
     def allowed_networks(self):
@@ -447,17 +470,27 @@ class Resolver:
                     req = urllib.request.Request(
                         url, headers={"User-Agent": "GiksDNS/0.2 blocklist"})
                     with urllib.request.urlopen(req, timeout=20) as resp:
-                        text = resp.read(32 * 1024 * 1024).decode("utf-8", "replace")
+                        raw = resp.read(32 * 1024 * 1024 + 1)
+                        if len(raw) > 32 * 1024 * 1024:
+                            raise ValueError("blocklist response too large")
+                        text = raw.decode("utf-8", "replace")
                 domains |= parse_blocklist_text(text)
             except Exception as err:  # network/parse failure: keep old list
                 errors.append(f"{url}: {err}")
-        if not domains:
-            if errors:
-                alerts.send_alert(
-                    self.db, "blocklist_refresh_failed",
-                    "GiksDNS: blocklist refresh failed: "
-                    + "; ".join(errors)[:500],
-                    {"errors": errors})
+        if errors:
+            # Partial or total failure: keep the previous list intact
+            # (a shrinking blocklist is worse than a stale one), alert,
+            # and stamp the attempt so the refresher backs off instead
+            # of retrying/alerting every minute.
+            alerts.send_alert(
+                self.db, "blocklist_refresh_failed",
+                "GiksDNS: blocklist refresh failed: "
+                + "; ".join(errors)[:500],
+                {"errors": errors})
+            try:
+                self.db.set_setting("blocklist_last_attempt", str(time.time()))
+            except Exception:
+                pass
             return {"count": len(self.remote_domains()), "errors": errors,
                     "updated": False}
         now = time.time()
@@ -483,7 +516,9 @@ class Resolver:
         last = self.db.get_setting("blocklist_last_update", "")
         try:
             last_update = float(last) if last else None
-        except ValueError:
+        except (TypeError, ValueError, OverflowError):
+            last_update = None
+        if last_update is not None and not math.isfinite(last_update):
             last_update = None
         return {
             "remote_count": len(self.remote_domains()),
@@ -502,7 +537,15 @@ class Resolver:
                     hours = self._setting_float("blocklist_refresh_hours", 24)
                     if hours > 0 and self.db.get_setting("blocklist_enabled", "1") == "1":
                         last = self.blocklist_info()["last_update"] or 0
-                        if time.time() - last >= hours * 3600:
+                        try:
+                            attempt = float(self.db.get_setting(
+                                "blocklist_last_attempt", "") or 0)
+                        except ValueError:
+                            attempt = 0
+                        # After a failure wait at least an hour before
+                        # retrying (alerts are deduped by this too).
+                        if time.time() - last >= hours * 3600 \
+                                and time.time() - attempt >= 3600:
                             self.refresh_blocklist()
                 except Exception:
                     pass  # refresher must never take the server down
@@ -549,49 +592,113 @@ class Resolver:
     def _sorted_upstreams(self, upstreams):
         """Fastest-known first (unknown upstreams get a neutral prior)."""
         with self._stats_lock:
-            latency = {ip: s["latency_ms"] for ip, s in self._upstream_stats.items()}
-        return sorted(upstreams,
-                      key=lambda ip: latency.get(ip) if latency.get(ip) is not None else 50.0)
+            stats = {ip: dict(s) for ip, s in self._upstream_stats.items()}
 
-    def _query_upstream(self, packet, upstream, timeout):
+        def score(ip):
+            entry = stats.get(ip)
+            if not entry:
+                return 50.0
+            base = entry["latency_ms"] if entry["latency_ms"] is not None else 50.0
+            if entry.get("ok") is False:
+                base += 1000.0  # last attempt failed: deprioritize hard
+            return base + min(entry.get("errors", 0), 20) * 10.0
+
+        return sorted(upstreams, key=score)
+
+    def _query_upstream(self, packet, upstream, timeout, expect=None):
+        """One upstream exchange. Connected UDP (kernel filters source),
+        overall deadline (junk packets cannot extend it), response must
+        be QR with matching txid AND question. TC answers retry TCP."""
         family = socket.AF_INET6 if ":" in upstream else socket.AF_INET
-        sock = socket.socket(family, socket.SOCK_DGRAM)
-        sock.settimeout(timeout)
         started = time.monotonic()
+        deadline = started + timeout
+        sock = socket.socket(family, socket.SOCK_DGRAM)
         try:
-            sock.sendto(packet, (upstream, 53))
+            sock.connect((upstream, 53))
+            sock.send(packet)
             while True:
-                data, _ = sock.recvfrom(4096)
-                if len(data) >= 2 and data[:2] == packet[:2]:
-                    return data, (time.monotonic() - started) * 1000
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise socket.timeout("upstream timeout")
+                sock.settimeout(remaining)
+                data = sock.recv(65535)
+                if len(data) < 12 or data[:2] != packet[:2]:
+                    continue
+                if expect is not None and not dns_wire.validate_upstream_response(
+                        data, expect[0], expect[1], expect[2]):
+                    continue
+                break
         finally:
             sock.close()
+        if len(data) >= 4 and struct.unpack(">H", data[2:4])[0] & 0x0200:
+            # Truncated: retry over TCP for the full answer.
+            tcp_deadline = max(deadline, time.monotonic() + timeout)
+            with socket.create_connection(
+                    (upstream, 53),
+                    timeout=max(0.1, tcp_deadline - time.monotonic())) as tcp:
+                tcp.sendall(struct.pack(">H", len(packet)) + packet)
+                header = b""
+                while len(header) < 2:
+                    chunk = tcp.recv(2 - len(header))
+                    if not chunk:
+                        raise ConnectionError("upstream TCP closed")
+                    header += chunk
+                length = struct.unpack(">H", header)[0]
+                data = b""
+                while len(data) < length:
+                    chunk = tcp.recv(length - len(data))
+                    if not chunk:
+                        raise ConnectionError("upstream TCP closed")
+                    data += chunk
+            if len(data) < 12 or data[:2] != packet[:2]:
+                raise ConnectionError("upstream TCP txid mismatch")
+            if expect is not None and not dns_wire.validate_upstream_response(
+                    data, expect[0], expect[1], expect[2]):
+                raise ConnectionError("upstream TCP question mismatch")
+        return data, (time.monotonic() - started) * 1000
 
-    def forward(self, packet, upstreams, timeout=2.5):
-        """Race the fastest upstreams; first valid response wins.
+    def forward(self, packet, upstreams, timeout=2.5, query=None):
+        """Race the fastest upstreams; first good response wins.
 
-        Returns response bytes (AD/CD bits preserved as upstream sent them)
-        or None if every upstream failed.
+        Error rcodes (SERVFAIL/REFUSED/FORMERR/BADVERS) count as
+        failures so another upstream can still answer. The upstream
+        query is rebuilt with a fresh random txid when the parsed
+        query is available (cache-poisoning guard); the reply's txid
+        is patched back to the client's.
         """
         candidates = [u.strip() for u in upstreams if u and u.strip()]
         if not candidates:
             return None
         candidates = self._sorted_upstreams(candidates)
-        # Race in batches of 3: low latency without spraying every upstream.
+        expect = None
+        wire = packet
+        client_txid = packet[:2]
+        if query is not None and query.questions:
+            q = query.questions[0]
+            expect = (q.name, q.qtype_code, q.qclass)
+            wire = dns_wire.build_query_packet(
+                q.name, q.qtype_code,
+                txid=secrets.randbelow(65536), rd=query.rd, cd=query.cd,
+                edns=True, do=query.edns_do)
+        overall_deadline = time.monotonic() + max(timeout * 2, 5.0)
+        last_error_response = None
         for start in range(0, len(candidates), 3):
+            if time.monotonic() >= overall_deadline:
+                break
             batch = candidates[start:start + 3]
             results = queue.Queue()
 
             def worker(ip):
                 try:
-                    data, latency = self._query_upstream(packet, ip, timeout)
+                    data, latency = self._query_upstream(
+                        wire, ip, timeout, expect=expect)
                     results.put((ip, data, latency, None))
                 except Exception as err:
                     results.put((ip, None, None, err))
 
             for ip in batch:
                 threading.Thread(target=worker, args=(ip,), daemon=True).start()
-            deadline = time.monotonic() + timeout + 0.5
+            deadline = min(time.monotonic() + timeout + 0.5, overall_deadline)
             failures = 0
             while failures < len(batch):
                 remaining = deadline - time.monotonic()
@@ -602,18 +709,26 @@ class Resolver:
                 except queue.Empty:
                     break
                 if data is not None:
+                    rcode = dns_wire.extended_rcode(data)
+                    if rcode in (1, 2, 4, 5, 16):
+                        self._record_upstream(ip, False)
+                        last_error_response = data
+                        failures += 1
+                        continue
                     self._record_upstream(ip, True, latency)
-                    return data
+                    return client_txid + data[2:]
                 self._record_upstream(ip, False)
                 failures += 1
-            # Whole batch failed/timed out: try the next batch, if any.
+        if last_error_response is not None:
+            return client_txid + last_error_response[2:]
         return None
 
     def test_upstream(self, ip, timeout=3.0):
         packet = dns_wire.build_query_packet(
             "example.com", "A", txid=secrets.randbelow(65536))
         try:
-            _data, latency = self._query_upstream(packet, ip, timeout)
+            _data, latency = self._query_upstream(
+                packet, ip, timeout, expect=("example.com", 1, 1))
             self._record_upstream(ip, True, latency)
             return {"ip": ip, "ok": True, "latency_ms": round(latency, 2)}
         except Exception:
@@ -621,6 +736,7 @@ class Resolver:
             return {"ip": ip, "ok": False, "latency_ms": None}
 
     def test_upstreams(self, ips, timeout=3.0):
+        ips = list(ips)[:32]
         results = [None] * len(ips)
 
         def run(index, ip):
@@ -730,8 +846,6 @@ class Resolver:
             return dns_wire.build_response(query, dns_wire.RCODE_FORMERR, []), "FORMERR", 0, 0
         q = query.questions[0]
         rule = self.client_rule(client_ip)
-        if rule is not None and not rule.get("enabled", 1):
-            return dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []), "REFUSED", 0, 0
         if self.smart.access_mode() == "whitelist":
             # Only registered subscriber IPs, enabled resolver-client
             # CIDRs and localhost may resolve (authoritative zones are
@@ -739,6 +853,9 @@ class Resolver:
             if not self.smart.whitelist_allowed(client_ip):
                 return (dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []),
                         "WHITELIST_REFUSED", 0, 0)
+        elif rule is not None and not rule.get("enabled", 1) \
+                and not self.smart.is_authorized_client(client_ip):
+            return dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []), "REFUSED", 0, 0
         elif not self.client_allowed(client_ip):
             return dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []), "REFUSED", 0, 0
 
@@ -811,35 +928,59 @@ class Resolver:
                         "SMART", 0, 0)
 
         cache_enabled = self.db.get_setting("cache_enabled", "1") == "1"
-        self.cache.max_entries = int(
-            self._setting_float("cache_max_entries",
-                                self._setting_float("cache_size", 5000))) or 5000
-        cached = self.cache.get(q.name, q.qtype) if cache_enabled else None
+        try:
+            max_entries = int(self._setting_float(
+                "cache_max_entries", self._setting_float("cache_size", 5000)))
+        except (ValueError, OverflowError):
+            max_entries = 5000
+        with self.cache._lock:
+            self.cache.max_entries = max_entries or 5000
+        # Cache must not leak across profiles/upstream sets or CD/DO
+        # variants of the same question.
+        cache_extra = "{}|{}|cd={}|do={}".format(
+            profile.get("id") or profile.get("name"),
+            profile.get("upstreams") or "", int(query.cd), int(query.edns_do))
+        cached = self.cache.get(q.name, q.qtype, cache_extra) \
+            if cache_enabled else None
         if cached is not None:
             # Patch transaction ID to the client's.
             patched = struct.pack(">H", query.txid) + cached[2:]
             return patched, "CACHE", 0, 1
 
         upstreams = (profile.get("upstreams") or self.db.get_setting("upstreams", "1.1.1.1")).split(",")
-        response = self.forward(query.raw, upstreams)
-        if response is None:
-            stale = self.cache.get_stale(q.name, q.qtype) if cache_enabled else None
+        response = self.forward(query.raw, upstreams, query=query)
+        upstream_rcode = dns_wire.extended_rcode(response) \
+            if response is not None else None
+        if response is None or upstream_rcode == dns_wire.RCODE_SERVFAIL:
+            stale = self.cache.get_stale(q.name, q.qtype, extra=cache_extra) \
+                if cache_enabled else None
             if stale is not None:
                 patched = struct.pack(">H", query.txid) + stale[2:]
                 return patched, "STALE", 0, 1
+            if response is not None:
+                return response, "SERVFAIL", 0, 0
             return (dns_wire.build_response(query, dns_wire.RCODE_SERVFAIL, []),
                     "SERVFAIL", 0, 0)
         try:
             rcode, answer_count, min_ttl, _answers = dns_wire.parse_response_meta(response)
-            if cache_enabled and rcode == 0 and answer_count > 0 and min_ttl:
+            rcode = dns_wire.extended_rcode(response)
+            truncated = bool(struct.unpack(">H", response[2:4])[0] & 0x0200)
+            if cache_enabled and not truncated and rcode == 0 \
+                    and answer_count > 0 and min_ttl:
                 ttl = max(int(self._setting_float("cache_min_ttl", 0)),
                           min(min_ttl,
                               int(self._setting_float("cache_max_ttl", 3600)) or 3600))
-                self.cache.put(q.name, q.qtype, response, ttl)
-            elif cache_enabled and (rcode == dns_wire.RCODE_NXDOMAIN
-                                    or (rcode == 0 and answer_count == 0)):
-                # Negative caching (NXDOMAIN / NODATA).
-                self.cache.put(q.name, q.qtype, response, NEGATIVE_CACHE_TTL)
+                self.cache.put(q.name, q.qtype, response, ttl, cache_extra)
+            elif cache_enabled and not truncated and (
+                    rcode == dns_wire.RCODE_NXDOMAIN
+                    or (rcode == 0 and answer_count == 0)):
+                # Negative caching with SOA-derived TTL when present.
+                neg_ttl = dns_wire.response_negative_ttl(response)
+                if neg_ttl is None:
+                    neg_ttl = NEGATIVE_CACHE_TTL
+                if neg_ttl > 0:
+                    self.cache.put(q.name, q.qtype, response, neg_ttl,
+                                   cache_extra)
             label = dns_wire.RCODE_NAMES.get(rcode, str(rcode))
         except dns_wire.DNSFormatError:
             label = "UPSTREAM"

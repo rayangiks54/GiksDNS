@@ -43,8 +43,9 @@ class DNSEngine:
             "SELECT * FROM records WHERE zone_id=? AND name=?", (zone_id, name))
 
     def _soa_record(self, zone):
-        return {"type": "SOA", "content": zone["name"], "ttl": 3600,
-                "priority": 2026010100 + zone["id"], "_zone": zone["name"]}
+        serial = zone.get("serial") or (2026010100 + zone["id"])
+        return {"type": "SOA", "content": zone["name"], "ttl": 300,
+                "priority": int(serial), "_zone": zone["name"]}
 
     def _relative_name(self, zone, qname):
         if qname == zone["name"]:
@@ -68,15 +69,32 @@ class DNSEngine:
                 query, 0, [(q.name, r) for r in stored]), "NOERROR"
 
         records_here = self._records(zone["id"], rel)
-        wildcard_used = False
         if not records_here and rel != "@":
-            # Wildcard: *.parent
-            parent = rel.split(".", 1)[1] if "." in rel else "@"
-            wildcard = "*" if parent == "@" else f"*.{parent}"
-            records_here = self._records(zone["id"], wildcard)
-            wildcard_used = bool(records_here)
+            # Empty non-terminal: descendants exist -> NODATA, and a
+            # wildcard must NOT match it (RFC 4592).
+            descendant = self.db.query_one(
+                "SELECT id FROM records WHERE zone_id=? AND name LIKE ?"
+                " ESCAPE '\\' LIMIT 1",
+                (zone["id"], "%." + rel.replace("\\", "\\\\")
+                 .replace("%", "\\%").replace("_", "\\_")))
+            if descendant:
+                return (dns_wire.build_response(query, 0, [], soa), "NODATA")
+            # Wildcard via closest encloser: try *.parent, *.grandparent,
+            # ... *.@ (a.b.example.com matches *.example.com).
+            labels = rel.split(".")
+            for i in range(1, len(labels)):
+                parent = ".".join(labels[i:])
+                wildcard = f"*.{parent}"
+                records_here = self._records(zone["id"], wildcard)
+                if records_here:
+                    break
+            else:
+                records_here = self._records(zone["id"], "*")
 
         if not records_here:
+            if rel == "@":
+                # Apex always exists (SOA/NS synthesized): NODATA.
+                return (dns_wire.build_response(query, 0, [], soa), "NODATA")
             return (dns_wire.build_response(query, dns_wire.RCODE_NXDOMAIN, [], soa),
                     "NXDOMAIN")
 
@@ -85,7 +103,11 @@ class DNSEngine:
         if cname and qtype != "CNAME":
             answers = [(q.name, cname[0])]
             target = cname[0]["content"].rstrip(".").lower()
+            visited = {q.name}
             for _ in range(8):  # chase loop guard
+                if target in visited:
+                    break  # CNAME loop: return chain up to the repeat
+                visited.add(target)
                 target_zone = self.find_zone(target)
                 if not target_zone:
                     break
@@ -117,12 +139,26 @@ class DNSEngine:
         query = None
         try:
             query = dns_wire.parse_query(packet)
-            if not query.questions:
-                response = dns_wire.build_response(query, dns_wire.RCODE_FORMERR, [])
+            if query.opcode != 0:
+                response = dns_wire.build_response(query, 4, [])  # NOTIMP
+                result = "NOTIMP"
+            elif len(query.questions) != 1:
+                response = dns_wire.build_response(
+                    query, dns_wire.RCODE_FORMERR, [])
+                result = "FORMERR"
+            elif query.edns_version > 0:
+                response = dns_wire.build_response(query, 16, [])  # BADVERS
+                result = "BADVERS"
             else:
                 q = query.questions[0]
                 qname, qtype = q.name, q.qtype
-                if qtype.upper() == "ANY":
+                if q.qclass != dns_wire.CLASS_IN:
+                    response = dns_wire.build_response(
+                        query, dns_wire.RCODE_REFUSED, [])
+                    result = "REFUSED"
+                elif qtype.upper() == "ANY":
+                    if not self.resolver.check_rate(client_ip):
+                        return None  # drop: no reply, no log row (flood guard)
                     # ANY is the classic amplification vector: minimal refusal.
                     response = dns_wire.build_response(
                         query, dns_wire.RCODE_REFUSED, [])
@@ -139,6 +175,13 @@ class DNSEngine:
                         response, result, blocked, cache_hit = \
                             self.resolver.resolve_wire(query, client_ip, protocol)
         except dns_wire.DNSFormatError:
+            # Flood guard: malformed packets also consume rate budget;
+            # over budget they are dropped silently (no reply/log row).
+            try:
+                if not self.resolver.check_rate(client_ip):
+                    return None
+            except Exception:
+                pass
             # Best effort FORMERR if we can read a txid, else drop.
             if len(packet) >= 2:
                 txid = struct.unpack(">H", packet[:2])[0]
@@ -156,9 +199,9 @@ class DNSEngine:
                 return None
         if protocol == "udp" and response:
             # Amplification guard: cap UDP size (respect EDNS, default 1232).
-            limit = 1232
+            limit = 512
             if query is not None and query.edns_bufsize:
-                limit = max(512, min(query.edns_bufsize, 4096))
+                limit = max(512, min(query.edns_bufsize, 1232))
             response = dns_wire.truncate_udp(response, limit)
         latency = round((time.time() - started) * 1000, 2)
         # Log EVERY handled query exactly once -- including rate-limited,
@@ -167,8 +210,11 @@ class DNSEngine:
         # blocked vs refused vs normal. qname/qtype stay empty when the
         # packet carried no readable question. (Packets too short to
         # answer are dropped above and never reach here.)
-        self.db.log_query(client_ip, qname, qtype, result, latency,
-                          blocked, cache_hit, protocol)
+        try:
+            self.db.log_query(client_ip, qname, qtype, result, latency,
+                              blocked, cache_hit, protocol)
+        except Exception:
+            pass
         return response
 
 
@@ -179,6 +225,7 @@ class DNSServer:
         self.port = port
         self._stop = threading.Event()
         self._workers = threading.BoundedSemaphore(256)
+        self._tcp_workers = threading.BoundedSemaphore(128)
         self.udp_sock = None
         self.tcp_sock = None
         self.threads = []
@@ -215,15 +262,18 @@ class DNSServer:
     def _udp_loop(self):
         while not self._stop.is_set():
             try:
-                packet, addr = self.udp_sock.recvfrom(4096)
+                packet, addr = self.udp_sock.recvfrom(65535)
             except socket.timeout:
                 continue
             except OSError:
                 break
             if not self._workers.acquire(blocking=False):
                 continue  # overloaded: drop rather than spawn unbounded threads
-            threading.Thread(target=self._handle_udp, args=(packet, addr),
-                             daemon=True).start()
+            try:
+                threading.Thread(target=self._handle_udp, args=(packet, addr),
+                                 daemon=True).start()
+            except RuntimeError:
+                self._workers.release()
 
     def _handle_udp(self, packet, addr):
         try:
@@ -243,39 +293,56 @@ class DNSServer:
                 continue
             except OSError:
                 break
-            if not self._workers.acquire(blocking=False):
+            if not self._tcp_workers.acquire(blocking=False):
                 conn.close()
                 continue
-            threading.Thread(target=self._handle_tcp, args=(conn, addr),
-                             daemon=True).start()
+            try:
+                threading.Thread(target=self._handle_tcp, args=(conn, addr),
+                                 daemon=True).start()
+            except RuntimeError:
+                self._tcp_workers.release()
+                conn.close()
 
     def _handle_tcp(self, conn, addr):
         try:
             conn.settimeout(5)
-            while not self._stop.is_set():
-                header = self._recv_exact(conn, 2)
+            deadline = time.monotonic() + 30  # total connection budget
+            while not self._stop.is_set() and time.monotonic() < deadline:
+                header = self._recv_exact(conn, 2, deadline)
                 if not header:
                     break
                 length = struct.unpack(">H", header)[0]
-                packet = self._recv_exact(conn, length)
+                if length == 0:
+                    break
+                packet = self._recv_exact(conn, length, deadline)
                 if not packet:
                     break
                 response = self.engine.handle(packet, addr[0], "tcp")
                 if response:
+                    if len(response) > 65535:
+                        response = dns_wire.truncate_udp(response, 65535)
                     conn.sendall(struct.pack(">H", len(response)) + response)
-        except OSError:
+        except (OSError, struct.error):
             pass
         finally:
-            self._workers.release()
+            self._tcp_workers.release()
             try:
                 conn.close()
             except OSError:
                 pass
 
     @staticmethod
-    def _recv_exact(conn, count):
+    def _recv_exact(conn, count, deadline=None):
         data = b""
         while len(data) < count:
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                try:
+                    conn.settimeout(min(5.0, remaining))
+                except OSError:
+                    return None
             chunk = conn.recv(count - len(data))
             if not chunk:
                 return None
@@ -403,8 +470,13 @@ class DoTServer:
                     if not self._workers.acquire(blocking=False):
                         conn.close()
                         continue
-                    threading.Thread(target=self._handle, args=(context, conn, addr),
-                                     daemon=True).start()
+                    try:
+                        threading.Thread(target=self._handle,
+                                         args=(context, conn, addr),
+                                         daemon=True).start()
+                    except RuntimeError:
+                        self._workers.release()
+                        conn.close()
             finally:
                 self.running = False
                 try:
@@ -415,20 +487,27 @@ class DoTServer:
 
     def _handle(self, context, conn, addr):
         try:
-            conn.settimeout(10)
+            conn.settimeout(10)  # handshake budget
             with context.wrap_socket(conn, server_side=True) as tls:
+                tls.settimeout(120)  # long-lived DoT connections (RFC 7858)
                 while not self._stop.is_set():
-                    header = DNSServer._recv_exact(tls, 2)
+                    deadline = time.monotonic() + 120
+                    header = DNSServer._recv_exact(tls, 2, deadline)
                     if not header:
                         break
                     length = struct.unpack(">H", header)[0]
-                    packet = DNSServer._recv_exact(tls, length)
+                    if length == 0:
+                        break
+                    packet = DNSServer._recv_exact(
+                        tls, length, time.monotonic() + 10)
                     if not packet:
                         break
                     response = self.engine.handle(packet, addr[0], "dot")
                     if response:
+                        if len(response) > 65535:
+                            response = dns_wire.truncate_udp(response, 65535)
                         tls.sendall(struct.pack(">H", len(response)) + response)
-        except (OSError, ssl.SSLError):
+        except (OSError, ssl.SSLError, struct.error):
             pass
         finally:
             self._workers.release()

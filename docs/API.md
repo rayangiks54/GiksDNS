@@ -1,7 +1,7 @@
 # GiksDNS API Reference
 
 Base URL: `https://<panel-domain>` (or `http://<server-ip>` in no-domain
-mode). This covers the HTTP API as of v0.6.0. The `giksdns` terminal menu on
+mode). This covers the HTTP API as of v0.6.2. The `giksdns` terminal menu on
 the server is a local tool and has no HTTP endpoints. (The terminal side is
 English-only since v0.6.0; that doesn't affect the API.) All management endpoints live under `/api/v1` and speak JSON
 (`Content-Type: application/json`), except zone export, backup export and
@@ -15,9 +15,11 @@ Two ways to authenticate:
    session cookie. State-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`)
    made with the cookie must also send the CSRF token returned by login /
    `GET /api/v1/auth/me` in the `X-CSRF-Token` header.
-2. **API key** — send `X-API-Key: <key>` on any request. API keys are
-   created in the panel (`/api/v1/api-keys`); the full key is shown only
-   once at creation. API-key requests do not need a CSRF token.
+2. **API key** — send `X-API-Key: <key>` (or `Authorization: Bearer <key>`)
+   on any request. The key acts as the panel user who created it, with
+   that user's role. API keys are created in the panel
+   (`/api/v1/api-keys`); the full key is shown only once at creation.
+   API-key requests do not need a CSRF token.
 
 If the user has TOTP two-factor authentication enabled, login requires the
 `totp` field with a current 6-digit code.
@@ -26,9 +28,9 @@ If the user has TOTP two-factor authentication enabled, login requires the
 
 | Role | Permissions |
 |---|---|
-| `admin` | Everything, including users, settings, backup restore |
-| `operator` | Manage zones/records, game servers, DDNS, blocklist, profiles |
-| `viewer` | Read-only access to panel data |
+| `admin` | Everything, including panel users, settings, subscribers, profiles, resolver clients, backup export/restore |
+| `operator` | Manage zones/records, game servers, DDNS, custom blocklist entries, rewrites, client names; flush the cache; read the audit log; create own API keys |
+| `viewer` | Read-only access to panel data (can still create own API keys) |
 
 Requests that exceed the caller's role return `403`.
 
@@ -38,19 +40,25 @@ Errors are JSON with a machine-readable `error` code and a human-readable
 `message`:
 
 ```json
-{ "error": "not_found", "message": "Zone not found" }
+{ "error": { "code": "not_found", "message": "zone not found" } }
 ```
 
-Common status codes: `400` validation error, `401` not authenticated /
-bad credentials, `403` insufficient role or bad CSRF token, `404` not
-found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
-`500` internal error.
+A CSRF failure (`403`, code `csrf`) also carries a top-level
+`csrf_token` with the current token, so a client with a stale token can
+retry once instead of reloading.
+
+Common status codes: `400` malformed request/DoH input, `401` not
+authenticated / bad credentials, `403` insufficient role or bad CSRF
+token, `404` not found, `405` method not allowed, `409` conflict (e.g.
+duplicate zone/record), `413` body too large, `422` validation error,
+`429` rate limited, `502` upstream did not answer (lookup/DoH),
+`503` too many live-log streams, `500` internal error.
 
 ## Health
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.6.0"}` — used by Docker healthcheck |
+| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.6.2"}` — used by Docker healthcheck |
 
 ## Auth
 
@@ -61,48 +69,50 @@ found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
 | GET | `/api/v1/auth/me` | Current user, role, TOTP status, CSRF token |
 | POST | `/api/v1/auth/totp/setup` | Start TOTP enrollment → `{"secret","otpauth_url"}` (scan with an authenticator app) |
 | POST | `/api/v1/auth/totp/enable` | Body `{"code"}` — confirm and enable 2FA |
-| POST | `/api/v1/auth/totp/disable` | Body `{"password"}` (and `code` if required) — disable 2FA |
+| POST | `/api/v1/auth/totp/disable` | Body `{"password"}` — disable 2FA (password only, no TOTP code) |
 
 ## Dashboard
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/dashboard` | Totals (zones, records, game servers, DDNS hosts), query counts (24h), top domains/clients, plus `system` (see below) and `analytics` (24h) summaries |
-| GET | `/api/v1/analytics?hours=24` | `{totals:{queries,blocked,cache_hits,unique_clients,avg_latency_ms}, by_protocol, by_result, by_qtype, top_domains, top_clients, top_traffic_users:[{username,name,traffic_bytes,traffic_used_bytes,traffic_limit_gb,traffic_percent,quota_exceeded}], hourly:[{ts,count,blocked}], latency:{avg,p95}}` |
+| GET | `/api/v1/dashboard` | `{totals:{zones,records,queries_today,blocked_today,cache_hit_rate,game_servers,users}, queries_24h:[{hour,count,blocked}], top_domains, top_clients, recent_queries, top_traffic_users, health, system, analytics}` (24h windows; `system` as below plus `uptime_seconds`) |
+| GET | `/api/v1/analytics?hours=24` | `{totals:{queries,blocked,cache_hits,unique_clients,avg_latency_ms}, by_protocol, by_result, by_qtype, top_domains, top_clients, top_traffic_users:[{username,subscriber_id,bytes}] (routed bytes, last 30 days), hourly:[{ts,count,blocked}], latency:{avg,p95}}` |
 | GET | `/api/v1/system` | `{version, uptime_s, public_ip, panel_domain, doh_url, dot_host, dns_port, dot_enabled, doh_public, public_resolver, cache:{size,hits,misses,hit_rate}, upstreams:[{ip,latency_ms,ok,queries,errors}], rate_limited, blocklist:{remote_count,custom_count,last_update}}` |
 | POST | `/api/v1/upstreams/test` | Body `{"upstreams":["1.1.1.1",…]}` → `{results:[{ip,ok,latency_ms}]}` (real DNS query to each) |
-| GET | `/metrics` | Prometheus text format (auth required): query/blocked/cache/rate-limit counters, cache/blocklist gauges, per-upstream latency |
+| GET | `/metrics` | Prometheus text format (auth required): query/blocked/cache/rate-limit counters, cache/blocklist/uptime gauges, SNI relay connection/byte totals, `giksdns_quota_exceeded_subscribers`, per-upstream latency/queries/errors |
 
 ## Zones & records
 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/v1/zones` | List zones |
-| POST | `/api/v1/zones` | Create zone `{"name":"example.com", …}` (SOA/NS defaults applied) |
-| GET | `/api/v1/zones/{id}` | Zone details incl. SOA |
-| PUT/PATCH | `/api/v1/zones/{id}` | Update zone settings (SOA fields, enabled, …) |
+| POST | `/api/v1/zones` | Create zone `{"name":"example.com"}` (apex SOA/NS are synthesized at answer time) |
+| POST | `/api/v1/zones/import` | Import a whole zone as JSON `{"name","records":[{…},…]}` (creates the zone if needed, skips records that fail) → `{ok,zone,created}` |
+| GET | `/api/v1/zones/{id}` | Zone row plus its `records` |
+| PUT/PATCH | `/api/v1/zones/{id}` | Rename zone `{"name"}` |
 | DELETE | `/api/v1/zones/{id}` | Delete zone and its records |
-| GET | `/api/v1/zones/{id}/records` | List records (optional `?type=A&search=www`) |
-| POST | `/api/v1/zones/{id}/records` | Create record `{"name","type","value","ttl","priority"?}` — types: A, AAAA, CNAME, MX, TXT, NS, SRV, CAA, PTR |
-| PUT/PATCH | `/api/v1/zones/{id}/records/{record_id}` | Update record |
-| DELETE | `/api/v1/zones/{id}/records/{record_id}` | Delete record |
-| POST | `/api/v1/zones/{id}/import` | Import BIND-style zone file text (`{"content":"…"}` or raw text body) |
-| GET | `/api/v1/zones/{id}/export` | Download BIND-style zone file (`text/plain`) |
-| GET | `/api/v1/templates` | List record templates |
-| POST | `/api/v1/zones/{id}/apply-template` | Apply a template `{"template":"…"}` to the zone |
+| GET | `/api/v1/zones/{id}/records` | List records |
+| POST | `/api/v1/zones/{id}/records` | Create record `{"name","type","content","ttl"?,"priority"?,"port"?,"weight"?}` — types: A, AAAA, CNAME, MX, TXT, NS, SRV, CAA, PTR (no SOA; apex SOA/NS are synthesized) |
+| GET/PUT/PATCH/DELETE | `/api/v1/zones/{id}/records/{record_id}` | Read / update (partial) / delete record |
+| GET/PUT/PATCH/DELETE | `/api/v1/records/{record_id}` | Same, addressed directly by record id |
+| POST | `/api/v1/zones/{id}/import` | Import records as JSON `{"records":[{…},…]}` into an existing zone → `{ok,created}` |
+| GET | `/api/v1/zones/{id}/export` | Download zone as JSON (default); `?format=bind` for a BIND-style zone file (`text/plain`) |
+| POST | `/api/v1/zones/{id}/templates` | Apply a record template `{"template":"website"|"email"|"minecraft"|"game","ip"?,"hostname"?,"port"?,"mail_host"?}` (idempotent) |
 
-Record notes: `name` is relative to the zone (`@` = apex). `priority`
-applies to MX/SRV. Values are validated per type (e.g. A must be an IPv4
-address, CNAME cannot coexist with other types at the same name).
+Record notes: `name` is relative to the zone (`@` = apex, `*` = wildcard).
+The answer goes in `content` (not `value`). `priority` applies to MX/SRV,
+`port`/`weight` to SRV; `ttl` defaults to 3600 (30–604800). Values are
+validated per type (e.g. A must be an IPv4 address, CNAME cannot coexist
+with other types at the same name and is not allowed at the apex).
 
 ## Game servers
 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/v1/game-servers` | List game servers with health status and active backend |
-| POST | `/api/v1/game-servers` | Create `{"name","hostname","zone_id"?,"backends":["1.2.3.4",…],"check_type","check_port","check_interval"}` |
-| GET | `/api/v1/game-servers/{id}` | Details incl. recent check results |
-| PUT/PATCH | `/api/v1/game-servers/{id}` | Update (backends, check settings, enabled) |
+| POST | `/api/v1/game-servers` | Create `{"name","game_type":"minecraft"|"fivem"|"generic","ip","backup_ip"?,"port"?,"zone_id"?,"hostname"?,"auto_revert"?}` (port defaults 25565 minecraft / 30120 otherwise) |
+| GET | `/api/v1/game-servers/{id}` | Details incl. `history` (last 50 checks) |
+| PUT/PATCH | `/api/v1/game-servers/{id}` | Update (partial; same fields) |
 | DELETE | `/api/v1/game-servers/{id}` | Delete |
 | POST | `/api/v1/game-servers/{id}/check` | Run a health check now; failover switches the DNS answer to the first healthy backend |
 
@@ -110,14 +120,14 @@ address, CNAME cannot coexist with other types at the same name).
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/settings` | Server settings: `public_resolver`, `doh_public`, `dot_enabled`, `allowed_cidrs`, `upstreams`, `blocklist_urls`, `rate_limit_qps`, `rate_limit_burst`, `block_response`, `log_retention`, `cache_enabled`, `cache_max_entries`, `cache_min_ttl`, `cache_max_ttl`, … (unknown keys preserved) |
-| PUT | `/api/v1/settings` | Update settings (admin; null = blank/keep). Since v0.2.0 the resolver is **public by default** (`allowed_cidrs=0.0.0.0/0,::/0`) with anti-abuse guards (per-IP rate limits, ANY refusal, UDP truncation); set `public_resolver:false` or restrict `allowed_cidrs` to make it private. |
-| GET/POST | `/api/v1/profiles` | Resolver profiles (e.g. default / family / gaming): blocklist on/off, upstream choice, cache behaviour |
-| GET/PUT/DELETE | `/api/v1/profiles/{id}` | Profile details / update / delete |
-| GET/POST | `/api/v1/resolver-clients` | Map client IPs/CIDRs to a profile; fields `name, cidr, profile_id, rate_limit_qps, note, enabled` (nulls allowed for optional fields; disabled clients are refused, `rate_limit_qps` overrides the global limit) |
-| PUT/DELETE | `/api/v1/resolver-clients/{id}` | Update / delete client mapping (same fields) |
-| GET | `/api/v1/blocklist` | List blocked domains (paginated, `?search=`) |
-| POST | `/api/v1/blocklist` | Add domain `{"domain":"ads.example.com"}` |
+| GET | `/api/v1/settings` | Server settings: `public_resolver`, `doh_public`, `dot_enabled`, `allowed_cidrs`, `upstreams`, `blocklist_urls`, `rate_limit_qps`, `rate_limit_burst`, `block_response`, `log_retention`, `cache_enabled`, `cache_max_entries`, `cache_min_ttl`, `cache_max_ttl`, `blocklist_enabled`, `blocklist_refresh_hours`, `access_mode`, `smartdns_enabled`, `sni_proxy_enabled`, `downloads_via_proxy`, `smart_categories`, `alert_webhook_url`, `log_retention_days`, … (unknown/legacy keys are returned as-is; the session secret never is) |
+| PUT | `/api/v1/settings` | Update settings (admin; only known keys are written, null = blank/keep). Since v0.2.0 the resolver is **public by default** (`allowed_cidrs=0.0.0.0/0,::/0`) with anti-abuse guards (per-IP rate limits, ANY refusal, UDP truncation); set `public_resolver:false` or restrict `allowed_cidrs` to make it private. |
+| GET/POST | `/api/v1/profiles` | Resolver profiles (Gaming / Family / General by default): `{name,upstreams,block_ads,block_malware}`. Writes are admin-only |
+| PUT/DELETE | `/api/v1/profiles/{id}` | Update (partial) / delete (admin) |
+| GET/POST | `/api/v1/resolver-clients` | Map client IPs/CIDRs to a profile; fields `name, cidr, profile_id, rate_limit_qps, note, enabled` (nulls allowed for optional fields; disabled clients are refused, `rate_limit_qps` overrides the global limit). Writes are admin-only |
+| PUT/DELETE | `/api/v1/resolver-clients/{id}` | Update (partial) / delete client mapping (admin) |
+| GET | `/api/v1/blocklist` | `{items:[custom entries], remote_count, custom_count, last_update}` |
+| POST | `/api/v1/blocklist` | Add custom entry `{"domain":"ads.example.com","list_type":"deny"|"allow"}` (admin/operator) |
 | DELETE | `/api/v1/blocklist/{id}` | Remove entry |
 | POST | `/api/v1/blocklist/refresh` | Fetch `blocklist_urls` now (admin) → `{count, remote_count, errors, updated}`; failures are reported, previous list kept. Auto-refresh runs in the background every `blocklist_refresh_hours`. |
 
@@ -129,7 +139,7 @@ The owner creates them in the panel; they sign in at the portal page
 
 | Method | Path | Description |
 |---|---|---|
-| GET/POST | `/api/v1/subscribers` | List / create (admin). Body `{username,password,name?,enabled?,expires_at?|expires?,max_ips?,note?,traffic_limit_gb?,traffic_period_days?}`. Rows: `{id,username,name,enabled,expires_at,expires,max_ips,note,ips:[{id,ip,label,created_at,last_seen}],query_count_24h,queries_24h,sni_bytes_24h,traffic_bytes_24h,traffic_limit_gb,traffic_period_days,traffic_used_bytes,traffic_remaining_bytes,traffic_percent,quota_exceeded}` (never the password hash). `traffic_limit_gb:0` = unlimited (the default); `traffic_remaining_bytes`/`traffic_percent` are `null` when unlimited |
+| GET/POST | `/api/v1/subscribers` | List / create (admin). Body `{username,password,name?,enabled?,expires_at?|expires?,max_ips?,note?,traffic_limit_gb?,traffic_period_days?}`. Rows: `{id,username,name,enabled,expires_at,expires,max_ips,note,ips:[{id,ip,label,created_at,last_seen}],query_count_24h,queries_24h,sni_bytes_24h,traffic_bytes_24h,traffic_limit_gb,traffic_period_days,traffic_used_bytes,traffic_remaining_bytes,traffic_percent,quota_exceeded,policy,created_at}` (never the password hash). `traffic_limit_gb:0` = unlimited (the default); `traffic_remaining_bytes`/`traffic_percent` are `null` when unlimited |
 | GET/PUT/DELETE | `/api/v1/subscribers/{id}` | Details / partial update (admin; `{enabled}` alone works, blank/omitted password keeps the old one) / delete |
 | POST | `/api/v1/subscribers/{id}/reset-password` | Body `{password}` (admin); also ends portal sessions |
 | POST | `/api/v1/subscribers/{id}/traffic/reset` | Admin. Zeroes the subscriber's routed-traffic counter for the current period and clears `quota_exceeded` → the updated subscriber row (or `{ok:true,...}` with the traffic fields) |
@@ -193,15 +203,14 @@ Behaviour notes:
 | GET | `/api/v1/system/update-check` | `{current,latest,update_available,error}` from the GitHub `VERSION` file; 6h cache; offline → `latest:null` + `error` |
 | POST | `/api/v1/settings/alert-test` | Admin. Sends `{text,event:"test",ts}` to `alert_webhook_url` (or body `{alert_webhook_url}`/`{url}` override) → `{ok,status,error}`; 422 when unconfigured/invalid. Settings GET/PUT also accept `alert_webhook_url` (http/https or empty) and `log_retention_days` (0–3650, default 30, 0 = forever; hourly prune of query/SNI/audit logs). Webhook also fires on game failover (`game_failover`) and blocklist refresh failure (`blocklist_refresh_failed`), always in the background |
 | GET | `/api/v1/analytics/history?days=7` | `{days,items:[{hour_ts,total,blocked,refused,smart,cache}]}` hourly buckets, gaps filled, days capped at 30 |
-| GET | `/api/v1/portal/api/usage` | Portal session required → `{today:{queries,blocked},last_7_days:[{date,queries,blocked}],top_domains:[{qname,count}],quota:{traffic_limit_gb,traffic_period_days,traffic_used_bytes,traffic_remaining_bytes,traffic_percent,quota_exceeded}}` for the subscriber's registered IPs. The portal draws its usage bar from `quota`; `traffic_remaining_bytes`/`traffic_percent` are `null` when unlimited |
+| GET | `/api/v1/portal/api/usage` | Portal session required → `{today:{queries,blocked},last_7_days:[{date,queries,blocked}],top_domains:[{qname,count}],quota:{limit_gb,period_days,used_bytes,remaining_bytes,percent,exceeded,reset_at}}` for the subscriber's registered IPs. The portal draws its usage bar from `quota`; `remaining_bytes`/`percent` are `null` when unlimited. The same `quota` object is included in `GET /portal/me` and `GET /portal/status` |
 
 ## DDNS
 
 | Method | Path | Description |
 |---|---|---|
-| GET/POST | `/api/v1/ddns-hosts` | List / create DDNS hosts (response includes the host token, shown once) |
-| PUT/DELETE | `/api/v1/ddns-hosts/{id}` | Update / delete host |
-| POST | `/api/v1/ddns-hosts/{id}/regenerate-token` | Issue a new token |
+| GET/POST | `/api/v1/ddns-hosts` | List / create DDNS hosts. Create body `{"zone_id","hostname"}`; response includes the host `token` and `update_url`, shown once (only the hash is stored, so a lost token means delete + recreate) |
+| DELETE | `/api/v1/ddns-hosts/{id}` | Delete host |
 | GET | `/ddns/update?host=<hostname>&token=<token>&ip=<ipv4>` | Public update endpoint (token-authenticated). `ip` may be omitted to use the caller's IP. Returns plain text (`good <ip>` / `nochg <ip>` / error). |
 
 Example (router/cron):
@@ -210,7 +219,11 @@ Example (router/cron):
 curl "https://panel.example.com/ddns/update?host=home.example.com&token=YOUR_TOKEN"
 ```
 
-## Users & API keys (admin)
+## Users & API keys
+
+Panel users are admin-only. API keys belong to the signed-in user: any
+role can list/create/revoke its own keys, and a key carries that user's
+role.
 
 | Method | Path | Description |
 |---|---|---|
@@ -223,20 +236,20 @@ curl "https://panel.example.com/ddns/update?host=home.example.com&token=YOUR_TOK
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/queries` | DNS query log, newest first. Rows are enriched with `username`/`subscriber_name` (subscriber who registered `client_ip`, else `null`) and `category`: `blocked`\|`refused`\|`smart`\|`cache`\|`error`\|`normal`. Filters: `?limit=` (≤1000), `?category=`, `?q=`/`?search=` (qname, client IP, username), `?client_ip=`, `?blocked=1`. Live-tail mode: `?after_id=<id>` returns rows with `id > after_id` in ascending order (limit ≤500) plus `last_id` |
-| GET | `/api/v1/events` | **Live log (Server-Sent Events)**, session or API-key auth. Sends `hello` `{server_time,last_query_id,last_sni_id}`, then `query` events (enriched rows as above, `id: q-<id>`) and `sni` events `{id,ts,client_ip,username,subscriber_name,domain,bytes_up,bytes_down,duration_ms,result}` (`id: s-<id>`), heartbeat comment every 15 s. Resume without duplicates via `?after_id=&after_sni_id=` or the `Last-Event-ID` header; without a cursor only new rows stream. Max 20 concurrent streams (503 beyond) |
-| GET | `/api/v1/audit` | Audit log of panel/API actions (admin) |
-| POST | `/api/v1/tools/lookup` | DNS lookup `{"name":"example.com","type":"A","server"?:"8.8.8.8"}` → answers with TTLs |
+| GET | `/api/v1/queries` | DNS query log, newest first. Rows are enriched with `username`/`subscriber_name` (subscriber who registered `client_ip`, else `null`) and `category`: `blocked`\|`refused`\|`smart`\|`cache`\|`error`\|`normal`. Filters: `?limit=` (≤1000), `?category=`, `?q=`/`?search=` (qname, client IP, subscriber username/name), `?client_ip=`, `?blocked=1`. Live-tail mode: `?after_id=<id>` returns rows with `id > after_id` in ascending order (limit ≤500) plus `last_id` |
+| GET | `/api/v1/events` | **Live log (Server-Sent Events)**, session or API-key auth. Sends `hello` `{server_time,last_query_id,last_sni_id}`, then `query` events (enriched rows as above, `id: q-<id>`) and `sni` events `{id,ts,client_ip,username,subscriber_name,domain,bytes_up,bytes_down,duration_ms,result}` (`id: s-<id>`), heartbeat comment every 15 s. Resume without duplicates via `?after_id=&after_sni_id=` (aliases `last_query_id`/`last_sni_id`) or the `Last-Event-ID` header; without a cursor only new rows stream. Max 20 concurrent streams (503 beyond) |
+| GET | `/api/v1/audit` | Audit log of panel/API actions (admin/operator; `?limit=` ≤1000) |
+| POST | `/api/v1/tools/lookup` | DNS lookup `{"name":"example.com","type":"A","source"?:"upstream"}` → `{name,type,rcode,answers,latency_ms}`. Default asks this server itself; `"source":"upstream"` asks the configured upstreams |
 
 ## Backup
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/backup/export` | Download full backup JSON (zones, records, users*, settings, profiles, blocklist, DDNS, game servers) |
-| POST | `/api/v1/backup/restore` | Restore from backup JSON (admin; replaces current data — take a fresh export first) |
+| GET | `/api/v1/backup/export` | Download full backup JSON (admin): users, zones, records, settings (minus the session secret), game servers, DDNS hosts, profiles, resolver clients, custom blocklist, API keys, subscribers + their IPs/policies, smart domains, rewrites, client names |
+| POST | `/api/v1/backup/restore` | Restore from backup JSON (admin; replaces current data — take a fresh export first). Live panel/portal sessions and this install's session secret survive the restore |
 
-\* Password hashes/TOTP secrets are handled according to the backup format;
-treat backup files as secrets.
+The export contains password hashes, TOTP secrets, API-key hashes and
+subscriber password hashes. Treat backup files as secrets.
 
 ## DNS-over-HTTPS (DoH)
 
@@ -274,7 +287,7 @@ curl -X POST https://panel.example.com/api/v1/zones \
 # Add an A record
 curl -X POST https://panel.example.com/api/v1/zones/1/records \
   -H 'X-API-Key: YOUR_KEY' -H 'Content-Type: application/json' \
-  -d '{"name":"www","type":"A","value":"203.0.113.10","ttl":300}'
+  -d '{"name":"www","type":"A","content":"203.0.113.10","ttl":300}'
 
 # DoH JSON query
 curl -H 'Accept: application/dns-json' \

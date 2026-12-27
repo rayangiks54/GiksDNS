@@ -140,6 +140,8 @@ class SmartDNS:
         self._custom_lock = threading.Lock()
         self._quota_cache = {}  # client_ip -> (loaded_at, quota dict|None)
         self._quota_lock = threading.Lock()
+        self._inflight = {}  # subscriber_id -> bytes in active relays
+        self._inflight_lock = threading.Lock()
 
     # -- settings ------------------------------------------------------------
     def _flag(self, key, default=True):
@@ -168,8 +170,13 @@ class SmartDNS:
         return self._flag(f"smart_cat_{key}", entry[3])
 
     def panel_domain(self):
-        return (os.environ.get("GIKSDNS_PANEL_DOMAIN")
-                or os.environ.get("PANEL_DOMAIN") or "").strip().lower()
+        raw = (os.environ.get("GIKSDNS_PANEL_DOMAIN")
+               or os.environ.get("PANEL_DOMAIN") or "").strip().lower()
+        raw = raw.rstrip(".")
+        try:
+            return raw.encode("idna").decode("ascii") if raw else ""
+        except (UnicodeError, ValueError):
+            return raw
 
     def public_ip(self):
         raw = (os.environ.get("GIKSDNS_PUBLIC_IP")
@@ -209,13 +216,15 @@ class SmartDNS:
         domain = (domain or "").rstrip(".").lower()
         if not domain or domain == self.panel_domain():
             return None
-        if _suffix_match(domain, self.custom_domains()):
-            return "custom"
+        # Downloads gate first: a custom parent (steampowered.com) must
+        # not pull download hosts through the proxy when the gate is off.
         downloads = _BY_KEY["downloads"][4]
         if _suffix_match(domain, set(downloads)):
             if self.category_enabled("downloads") and self.downloads_via_proxy():
                 return "downloads"
             return None
+        if _suffix_match(domain, self.custom_domains()):
+            return "custom"
         for key, _fa, _en, _default, domains in CATEGORIES:
             if key == "downloads":
                 continue
@@ -235,7 +244,10 @@ class SmartDNS:
             row = self.db.query_one(
                 "SELECT s.*, si.id AS ip_id, si.last_seen AS ip_last_seen"
                 " FROM subscriber_ips si JOIN subscribers s"
-                " ON s.id = si.subscriber_id WHERE si.ip=?", (ip,))
+                " ON s.id = si.subscriber_id WHERE si.ip=?"
+                " AND s.enabled=1"
+                " AND (s.expires_at IS NULL OR s.expires_at>?)"
+                " ORDER BY si.id LIMIT 1", (ip, time.time()))
         except Exception:
             return None
         if not row or not row.get("enabled"):
@@ -269,6 +281,8 @@ class SmartDNS:
                 net = ipaddress.ip_network(rule["cidr"], strict=False)
             except (ValueError, KeyError):
                 continue
+            if net.prefixlen == 0:
+                continue  # a catch-all rule must not whitelist everyone
             if addr.version == net.version and addr in net \
                     and net.prefixlen > best_len:
                 best, best_len = rule, net.prefixlen
@@ -319,7 +333,8 @@ class SmartDNS:
             found = self.db.query_one(
                 "SELECT COALESCE(SUM(n.bytes_up + n.bytes_down),0) b"
                 " FROM sni_log n JOIN subscriber_ips si"
-                " ON si.ip = n.client_ip"
+                " ON si.id = (SELECT MIN(si2.id) FROM subscriber_ips si2"
+                "             WHERE si2.ip = n.client_ip)"
                 " WHERE si.subscriber_id=? AND n.ts>=?",
                 (subscriber_id, since))
             return int(found["b"]) if found else 0
@@ -444,7 +459,9 @@ class SmartDNS:
         quota = self.quota_for_client(client_ip)
         if not quota or quota["traffic_limit_bytes"] is None:
             return False
-        return (quota["traffic_used_bytes"] + max(0, int(extra_bytes or 0))
+        inflight = self.quota_inflight(quota.get("subscriber_id"))
+        return (quota["traffic_used_bytes"] + inflight
+                + max(0, int(extra_bytes or 0))
                 >= quota["traffic_limit_bytes"])
 
     def quota_remaining_for_client(self, client_ip, extra_bytes=0):
@@ -453,9 +470,27 @@ class SmartDNS:
         quota = self.quota_for_client(client_ip)
         if not quota or quota["traffic_limit_bytes"] is None:
             return None
+        inflight = self.quota_inflight(quota.get("subscriber_id"))
         return (quota["traffic_limit_bytes"]
-                - quota["traffic_used_bytes"]
+                - quota["traffic_used_bytes"] - inflight
                 - max(0, int(extra_bytes or 0)))
+
+    def quota_add_inflight(self, subscriber_id, delta):
+        """Track bytes forwarded by active relays so concurrent relays
+        for one subscriber share a single quota allowance."""
+        if not subscriber_id:
+            return 0
+        with self._inflight_lock:
+            total = max(0, self._inflight.get(subscriber_id, 0) + int(delta))
+            if total:
+                self._inflight[subscriber_id] = total
+            else:
+                self._inflight.pop(subscriber_id, None)
+            return total
+
+    def quota_inflight(self, subscriber_id):
+        with self._inflight_lock:
+            return self._inflight.get(subscriber_id, 0)
 
     def invalidate_quota(self, client_ip=None):
         with self._quota_lock:

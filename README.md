@@ -6,7 +6,7 @@
 بعضی ترافیک‌ها رو از سرور خودم رد کنه و فقط آدم‌هایی که می‌شناسم بتونن ازش
 استفاده کنن. بعد کم‌کم چیزای دیگه هم بهش اضافه شد: بلاک تبلیغات، لاگ زنده،
 پورتال برای کاربرا، سرور بازی، سقف حجم برای هر کاربر و بقیه. الان نسخه
-0.6.1 ـه و هنوز دارم روش کار می‌کنم.
+0.6.2 ـه و هنوز دارم روش کار می‌کنم.
 
 > English version is further down.
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh
 ```bash
 PANEL_DOMAIN=panel.example.com ACME_EMAIL=you@example.com \
 ADMIN_USERNAME=admin ADMIN_PASSWORD='یه-پسورد-درست‌وحسابی' \
-  bash -c "$(curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh)"
+  sudo -E bash -c "$(curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh)"
 ```
 
 ## اولین ورود
@@ -94,13 +94,13 @@ sudo giksdns update     # update to the latest version
 giksdns --help          # help
 ```
 
-وقتی با SSH وارد سرور می‌شی هم یه بنر کوچیک می‌بینی که نسخه، آدرس پنل و آی‌پی
-DNS رو نشون می‌ده تا لازم نباشه هر بار یادت بیاری چی به چیه.
+وقتی با SSH وارد سرور می‌شی هم یه بنر کوچیک می‌بینی که نسخه و آدرس پنل رو
+نشون می‌ده و یادآوری می‌کنه دستور `giksdns` هست.
 
 ## چی داره
 
 **خود سرور DNS.** هم authoritative ـه (زون و رکوردهای A و AAAA و CNAME و MX و
-TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت و اکسپورت فایل زون) هم ریزالور.
+TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت JSON و اکسپورت JSON یا فایل زون BIND) هم ریزالور.
 به‌صورت پیش‌فرض عمومی کار می‌کنه، یعنی هر کسی می‌تونه DNSش رو بذاره روی آی‌پی
 سرور تو. برای اینکه سوءاستفاده نشه محدودیت نرخ به‌ازای هر آی‌پی داره (پیش‌فرض
 ۵۰ درخواست در ثانیه)، کوئری ANY رو رد می‌کنه و جواب‌های بزرگ UDP رو می‌بره.
@@ -157,7 +157,7 @@ TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت و اکسپورت ف
 
 **بقیه‌اش.** DDNS با توکن، اسم‌گذاری دستگاه‌ها تا توی لاگ معلوم باشه کیه،
 آمار و نمودار، مصرف CPU و رم و دیسک سرور توی داشبورد، هشدار وب‌هوک برای
-فیل‌اور و خطای بلاک‌لیست، بکاپ و ری‌استور JSON، کاربران پنل با نقش‌های
+فیل‌اور، خطای بلاک‌لیست و نزدیک شدن یا تموم شدن سقف حجم کاربرا، بکاپ و ری‌استور JSON، کاربران پنل با نقش‌های
 admin و operator و viewer، کلید API و یه REST API کامل زیر `/api/v1`
 (مستنداتش توی [docs/API.md](docs/API.md) هست). پنل فارسی و انگلیسی داره،
 یه تم دارک و یه تم لایت (همین دو تا، رنگ‌بندی جدا نداره)، و با Ctrl+K می‌تونی سریع بین صفحه‌ها بپری.
@@ -198,8 +198,10 @@ cd /opt/giksdns && sudo bash uninstall.sh          # کانتینرها می‌�
 cd /opt/giksdns && sudo bash uninstall.sh --purge  # همه‌چیز پاک می‌شه
 ```
 
-بکاپ از داخل پنل گرفته می‌شه (خروجی JSON) و همون‌جا هم برمی‌گرده. قبل از
-آپدیت‌های بزرگ یه دونه بگیر، ضرر نداره.
+بکاپ از داخل پنل گرفته می‌شه (خروجی JSON) و همون‌جا هم برمی‌گرده. از
+ترمینال هم با `sudo giksdns backup` یه آرشیو از دیتابیس و `.env` می‌گیری
+که می‌ره توی `/root/giksdns-backups`. قبل از آپدیت‌های بزرگ یه دونه بگیر،
+ضرر نداره.
 
 ## تنظیمات محیطی
 
@@ -208,12 +210,14 @@ cd /opt/giksdns && sudo bash uninstall.sh --purge  # همه‌چیز پاک می
 | متغیر | چیه |
 |---|---|
 | `PANEL_DOMAIN` | دامنه پنل، مثل `panel.example.com` |
+| `GIKSDNS_PANEL_DOMAIN` | همون دامنه پنل برای خود برنامه؛ نصاب پرش می‌کنه |
+| `CADDYFILE` | کدوم فایل تنظیم Caddy استفاده بشه؛ نصاب انتخابش می‌کنه، دستش نزن |
 | `ACME_EMAIL` | ایمیل اطلاع‌رسانی Let's Encrypt، اختیاری |
 | `GIKSDNS_ADMIN_USERNAME` | یوزر ادمین اولیه |
 | `GIKSDNS_ADMIN_PASSWORD` | پسورد ادمین اولیه؛ فقط موقع ساخت حساب اول استفاده می‌شه |
-| `GIKSDNS_SECRET` | کلید امضای سشن‌ها؛ عوضش کنی همه لاگین‌ها می‌پرن |
+| `GIKSDNS_SECRET` | کلید امضای سشن‌ها؛ فقط اجرای اول رو باهاش شروع می‌کنه و بعدش مقدار ذخیره‌شده توی دیتابیس ملاکه، پس عوض کردنش توی `.env` به‌تنهایی لاگین‌ها رو نمی‌پرونه |
 | `GIKSDNS_PUBLIC_IP` | آی‌پی عمومی سرور، نصاب خودش پرش می‌کنه |
-| `GIKSDNS_INSTALL_DIR` | مسیر نصب، پیش‌فرض `/opt/giksdns` |
+| `GIKSDNS_INSTALL_DIR` | مسیر نصب، پیش‌فرض `/opt/giksdns`؛ این یکی توی `.env` نیست، موقع اجرای نصاب یا آپدیت می‌دی |
 
 `.env` رو هیچ‌وقت کامیت نکن. دسترسیش 600 ـه و دلیلی داره.
 
@@ -265,7 +269,8 @@ DNS معمولی و بقیه سرویس‌ها توی این مدت قطع نش�
 - پنل رو بدون دامنه و با HTTP نذار بمونه؛ اون حالت فقط برای راه‌اندازی اولیه‌ست.
 - پسورد ادمین قوی بذار و دومرحله‌ای رو روشن کن. کلیدهای API رو هم مثل پسورد
   نگه دار؛ موقع ساخت فقط یه بار نشون داده می‌شن.
-- بکاپ پنل رو جایی نگه دار که دست بقیه بهش نرسه. توش تنظیمات و کاربراته.
+- بکاپ پنل رو جایی نگه دار که دست بقیه بهش نرسه. توش تنظیمات و کاربراته،
+  با هش پسوردها و راز دومرحله‌ای و هش کلیدهای API. مثل خود پسورد باهاش رفتار کن.
 
 ## توسعه
 
@@ -300,7 +305,7 @@ Your own DNS server on a Linux box, with a web panel to run it.
 I built this for gaming first. I wanted a DNS I control, where some traffic
 goes through my own server and only people I know can use it. Then it grew:
 ad blocking, a live log, a portal for users, game servers, that sort of
-thing, per-user traffic limits included. Current version is 0.6.1 and
+thing, per-user traffic limits included. Current version is 0.6.2 and
 I'm still working on it.
 
 ## Install
@@ -338,7 +343,7 @@ Non-interactive install works too:
 ```bash
 PANEL_DOMAIN=panel.example.com ACME_EMAIL=you@example.com \
 ADMIN_USERNAME=admin ADMIN_PASSWORD='a-proper-password' \
-  bash -c "$(curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh)"
+  sudo -E bash -c "$(curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh)"
 ```
 
 ## First login
@@ -391,13 +396,13 @@ sudo giksdns update     # update to the latest version
 giksdns --help          # help
 ```
 
-When you SSH into the server you also get a short banner with the version,
-panel address and DNS IP, so you don't have to remember any of it.
+When you SSH into the server you also get a short banner with the version
+and panel address, and a reminder that the `giksdns` command exists.
 
 ## What's in it
 
 **The DNS server itself.** It's authoritative (zones with A, AAAA, CNAME,
-MX, TXT, NS, SRV, CAA, PTR and SOA records, zone import/export) and a
+MX, TXT, NS, SRV, CAA, PTR and SOA records, JSON import and JSON or BIND zone export) and a
 recursive resolver. By default it's public, meaning anyone can point their
 DNS at your server IP. To keep that from being abused there's a per-IP rate
 limit (50 queries a second by default), ANY queries are refused and big
@@ -460,7 +465,7 @@ recovers.
 
 **The rest.** DDNS with tokens, naming devices so the log tells you who is
 who, stats and charts, server CPU/RAM/disk in the dashboard, a webhook for
-failover and blocklist errors, JSON backup and restore, panel users with
+failover, blocklist errors and users nearing or hitting their traffic cap, JSON backup and restore, panel users with
 admin/operator/viewer roles, API keys and a full REST API under `/api/v1`
 (docs in [docs/API.md](docs/API.md)). The panel is in Persian and English,
 with one dark theme and one light theme (that's it, no colour variants),
@@ -505,7 +510,9 @@ cd /opt/giksdns && sudo bash uninstall.sh --purge  # deletes everything
 ```
 
 Backups are taken from the panel as a JSON export and restored the same
-way. Grab one before big updates; it costs nothing.
+way. From the terminal, `sudo giksdns backup` also saves an archive of the
+database and `.env` into `/root/giksdns-backups`. Grab one before big
+updates; it costs nothing.
 
 ## Environment settings
 
@@ -514,12 +521,14 @@ Most things are set in the panel. `/opt/giksdns/.env` only holds the basics:
 | Variable | What it is |
 |---|---|
 | `PANEL_DOMAIN` | panel domain, e.g. `panel.example.com` |
+| `GIKSDNS_PANEL_DOMAIN` | same panel domain, for the app itself; the installer fills it in |
+| `CADDYFILE` | which Caddy config to use; the installer picks it, leave it alone |
 | `ACME_EMAIL` | Let's Encrypt notice email, optional |
 | `GIKSDNS_ADMIN_USERNAME` | initial admin username |
 | `GIKSDNS_ADMIN_PASSWORD` | initial admin password, only used when the account is first created |
-| `GIKSDNS_SECRET` | session signing key; changing it logs everyone out |
+| `GIKSDNS_SECRET` | session signing key; it only seeds the first run, after that the value stored in the database wins, so editing it in `.env` alone won't log anyone out |
 | `GIKSDNS_PUBLIC_IP` | the server's public IP, filled in by the installer |
-| `GIKSDNS_INSTALL_DIR` | install path, default `/opt/giksdns` |
+| `GIKSDNS_INSTALL_DIR` | install path, default `/opt/giksdns`; this one isn't in `.env`, you pass it when running the installer or updater |
 
 Never commit `.env`. It's chmod 600 for a reason.
 
@@ -574,7 +583,9 @@ through it.
   is for first setup only.
 - Use a strong admin password and turn on two-factor auth. Treat API keys
   like passwords; they're shown once when created.
-- Keep panel backups somewhere private. They contain your settings and users.
+- Keep panel backups somewhere private. They contain your settings and
+  users, password hashes, TOTP secrets and API-key hashes included.
+  Treat a backup file like a password.
 
 ## Development
 

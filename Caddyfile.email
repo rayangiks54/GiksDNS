@@ -25,7 +25,7 @@
 {$PANEL_DOMAIN} {
 	tls {$ACME_EMAIL}
 
-	encode gzip
+	encode zstd gzip
 
 	header {
 		# Security headers for the panel.

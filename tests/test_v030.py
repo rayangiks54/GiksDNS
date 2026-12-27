@@ -68,7 +68,7 @@ class SmartDnsBase(unittest.TestCase):
         os.environ["GIKSDNS_PUBLIC_IP"] = PUBLIC_IP
         self.db = make_db()
         self.engine = DNSEngine(self.db)
-        self.engine.resolver.forward = lambda packet, ups, timeout=2.5: \
+        self.engine.resolver.forward = lambda packet, ups, timeout=2.5, query=None: \
             a_packet(packet, "192.0.2.1")
         zone_id = self.db.execute(
             "INSERT INTO zones(name,created_at) VALUES('example.com',?)",

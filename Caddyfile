@@ -24,7 +24,7 @@
 
 {$PANEL_DOMAIN} {
 
-	encode gzip
+	encode zstd gzip
 
 	header {
 		# Security headers for the panel.
