@@ -150,8 +150,18 @@ if [ -f .env ] && [ "$FORCE" -eq 0 ]; then
   # Parse (don't source) .env so special chars in passwords stay literal.
   env_get() { sed -n "s/^$1=//p" .env | head -n1; }
   PANEL_DOMAIN="$(env_get PANEL_DOMAIN)"
+  ACME_EMAIL="$(env_get ACME_EMAIL)"
   ADMIN_USERNAME="$(env_get GIKSDNS_ADMIN_USERNAME)"
   [ -n "$ADMIN_USERNAME" ] || ADMIN_USERNAME="admin"
+  # Keep the Caddyfile selection correct (older installs could point at a
+  # config that crash-loops when ACME_EMAIL is empty).
+  if [ -n "$PANEL_DOMAIN" ] && [ -n "$ACME_EMAIL" ]; then DESIRED_CADDYFILE="./Caddyfile.email"
+  elif [ -n "$PANEL_DOMAIN" ]; then DESIRED_CADDYFILE="./Caddyfile"
+  else DESIRED_CADDYFILE="./Caddyfile.http"; fi
+  if [ "$(env_get CADDYFILE)" != "$DESIRED_CADDYFILE" ]; then
+    sed -i "s|^CADDYFILE=.*|CADDYFILE=$DESIRED_CADDYFILE|" .env
+    info "Updated CADDYFILE in .env to $DESIRED_CADDYFILE"
+  fi
 else
   # Values may come from the environment (non-interactive) or prompts.
   PANEL_DOMAIN="${PANEL_DOMAIN:-}"
@@ -183,7 +193,9 @@ else
     done
   fi
 
-  if [ -n "$PANEL_DOMAIN" ]; then
+  if [ -n "$PANEL_DOMAIN" ] && [ -n "$ACME_EMAIL" ]; then
+    CADDYFILE="./Caddyfile.email"
+  elif [ -n "$PANEL_DOMAIN" ]; then
     CADDYFILE="./Caddyfile"
   else
     CADDYFILE="./Caddyfile.http"

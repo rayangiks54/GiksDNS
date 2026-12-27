@@ -4,6 +4,14 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-27
+
+### Fixed
+- Caddy crash-looped when no ACME email was configured: `tls {$ACME_EMAIL}`
+  expanded to a bare `tls` directive. The installer now selects
+  `Caddyfile.email` only when an email is set, and repairs the selection
+  in existing `.env` files on re-run. Automatic HTTPS works either way.
+
 ## [0.1.1] - 2026-12-27
 
 ### Fixed
