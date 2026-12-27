@@ -30,6 +30,14 @@ confirm() { # confirm <text> — returns 0 on yes
   case "$answer" in y|Y|yes|YES) return 0 ;; *) return 1 ;; esac
 }
 
+
+# The terminal menu and login banner go away with the uninstall,
+# whether data is kept or purged.
+remove_cli_and_motd() {
+  rm -f /usr/local/bin/giksdns /etc/update-motd.d/99-giksdns 2>/dev/null || true
+  echo "Removed the `giksdns` command and login banner."
+}
+
 [ -f "$INSTALL_DIR/docker-compose.yml" ] || {
   echo "ERROR: no GiksDNS install found in $INSTALL_DIR" >&2; exit 1; }
 cd "$INSTALL_DIR"
@@ -45,6 +53,7 @@ if [ "$PURGE" -eq 1 ]; then
   IFS= read -r typed </dev/tty 2>/dev/null || typed=""
   [ "$typed" = "DELETE" ] || { echo "Aborted (confirmation did not match)."; exit 0; }
   docker compose down -v --remove-orphans
+  remove_cli_and_motd
   cd /
   rm -rf "$INSTALL_DIR"
   echo "GiksDNS purged."
@@ -52,6 +61,7 @@ else
   confirm "Stop and remove GiksDNS containers? (Data volume is kept)" \
     || { echo "Aborted."; exit 0; }
   docker compose down --remove-orphans
+  remove_cli_and_motd
   echo "Containers removed. Data volume 'giksdns-data' and $INSTALL_DIR are kept."
   echo "Reinstall/revive with: cd $INSTALL_DIR && sudo bash install.sh"
   echo "Delete everything with: sudo bash uninstall.sh --purge"

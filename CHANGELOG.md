@@ -1,230 +1,231 @@
 # Changelog
 
-All notable changes to GiksDNS are documented here.
-Format follows [Keep a Changelog](https://keepachangelog.com/); versions
-follow [Semantic Versioning](https://semver.org/).
+هر نسخه چی عوض شده، این‌جا می‌نویسم. جدیدترین بالا.
+
+## [0.5.0] - 2026-12-27
+
+### اضافه شد
+- دستور `giksdns` روی خود سرور. `sudo giksdns` یه منوی ترمینالی باز می‌کنه که
+  از توش می‌شه وضعیت سرویس‌ها رو دید، یوزر و پسورد ادمین رو عوض کرد،
+  ری‌استارت کرد، لاگ دید، آپدیت کرد و بکاپ گرفت. برای وقتی که پسورد پنل رو
+  یادت رفته یا پنل بالا نمیاد. بدون منو هم کار می‌کنه:
+  `giksdns status` و `logs` و `restart` و `update` و `--help`.
+- بنر ورود SSH. وقتی وارد سرور می‌شی نسخه، آدرس پنل و آی‌پی DNS رو نشون
+  می‌ده و یادآوری می‌کنه که منوی `giksdns` هست.
+- نصاب حالا دستور `giksdns` و بنر رو خودش نصب می‌کنه و موقع آپدیت هم
+  به‌روزشون می‌کنه. حذف کردن برنامه هم تمیزشون می‌کنه.
+
+### عوض شد
+- ظاهر پنل یه دست دیگه خورد: فاصله‌ها و اندازه‌ها مرتب‌تر شدن، کارت‌ها و
+  جدول‌ها خواناتر شدن و روی موبایل کمتر به‌هم می‌ریزه.
+- README از اول نوشته شد و همه‌چیز رو توضیح می‌ده: نصب، منوی ترمینال،
+  طرز کار SmartDNS و وایت‌لیست و محدودیت‌هاشون، آپدیت و حذف و بکاپ،
+  تنظیمات محیطی و جواب سؤال‌هایی که زیاد پرسیده می‌شه.
 
 ## [0.4.0] - 2026-12-27
 
-### Added
-- **DNS rewrites:** admin-defined direct answers (`rewrites` table,
-  CRUD `/api/v1/rewrites`). Suffix-matched (exact or parent domain),
-  A/AAAA/CNAME (a CNAME rewrite also answers A/AAAA), longest domain
-  wins, logged as `REWRITE` (category `normal`).
-- **Per-subscriber policy:** `block_categories`
-  (ads/gambling/adult/social/gaming/streaming curated starter lists),
-  `safe_search` (google.* → forcesafesearch.google.com, bing →
-  strict.bing.com, youtube → restrict.youtube.com), `custom_block`,
-  `custom_allow` (allow wins over every block). Included in
-  `GET /subscribers`, set via `PUT /subscribers/{id}/policy`; policy
-  blocks log `BLOCKED_POLICY` (category `blocked`).
-- **Named clients:** `PUT /clients/{ip}/name` (empty clears),
-  `GET /clients` aggregates query counts/blocked/last-seen with the
-  friendly name and subscriber username; enriched query/SNI rows gain
-  `client_name`.
-- **System:** `GET /system/resources` (CPU/memory/disk/uptime/load,
-  version, Python, DB size, log rows, cache entries),
-  `POST /system/cache/flush`, `GET /system/update-check` (GitHub
-  VERSION, 6h cache, graceful offline).
-- **Alert webhook:** `alert_webhook_url` setting +
-  `POST /settings/alert-test`; fires (background thread, never blocks)
-  on game-server failover and blocklist refresh failure with
-  `{text,event,ts}` JSON.
-- **Log retention + history:** `log_retention_days` (default 30,
-  0 = forever) with hourly prune of query/SNI/audit logs;
-  `GET /analytics/history?days=7` hourly total/blocked/refused/smart/
-  cache buckets (days capped at 30, gaps filled).
-- **Portal usage:** `GET /portal/api/usage` — today, last 7 days and
-  top domains for the logged-in subscriber.
-- Backups include rewrites, subscriber policies and client names;
-  migrations are idempotent on existing databases.
+### اضافه شد
+- بازنویسی DNS. یه دامنه رو مستقیم به آی‌پی یا دامنه دلخواه وصل می‌کنی،
+  بدون ساختن زون. زیردامنه‌ها رو هم می‌گیره، بازنویسی CNAME به سؤال‌های A و
+  AAAA هم جواب می‌ده و اگه چند تا بازنویسی روی هم افتادن، دقیق‌ترین برنده‌ست.
+  توی لاگ با نتیجه `REWRITE` میاد.
+- قانون جدا برای هر مشترک: بستن دسته‌ای (تبلیغات، قمار، بزرگسال، اجتماعی،
+  گیمینگ، استریم)، جستجوی امن برای گوگل و بینگ و یوتیوب، و لیست بلاک و مجاز
+  دستی. لیست مجاز از همه‌چیز رد می‌شه، حتی بلاک‌لیست اصلی. بلاک قانونی توی
+  لاگ `BLOCKED_POLICY` ثبت می‌شه.
+- اسم‌گذاری دستگاه‌ها. به هر آی‌پی یه اسم می‌دی و از اون به بعد توی لاگ زنده
+  و فید داشبورد با همون اسم میاد. صفحه کلاینت‌ها تعداد درخواست و بلاک و
+  آخرین بازدید هر آی‌پی رو نشون می‌ده.
+- وضعیت سرور توی داشبورد: CPU و رم و دیسک و آپتایم و بار سیستم، به‌علاوه
+  دکمه خالی کردن کش و بررسی آپدیت. پنل وقتی نسخه جدید بیاد خبر می‌ده و
+  دستور آپدیت رو آماده می‌ده که کپی کنی.
+- هشدار وب‌هوک. یه آدرس می‌دی و وقتی سرور بازی فیل‌اور می‌کنه یا
+  به‌روزرسانی بلاک‌لیست خطا می‌ده، یه پیام JSON می‌فرسته. دکمه تست هم داره.
+  ارسالش توی پس‌زمینه‌ست و هیچ‌وقت کار اصلی رو نگه نمی‌داره.
+- نگهداری لاگ بر اساس روز (پیش‌فرض ۳۰ روز، صفر یعنی برای همیشه) و پاک‌سازی
+  خودکار ساعتی. آمار هم تاریخچه ساعتی ۷ روز گذشته رو داره و نمودارش توی
+  صفحه آمار اومده.
+- پورتال کاربر حالا مصرف رو نشون می‌ده: امروز، ۷ روز گذشته و دامنه‌های
+  پرتکرار خودش.
+- ظاهر پنل حسابی عوض شد: سایدبار گروه‌بندی‌شده با آیکن و جمع‌شونده، منوی
+  پایین موبایل، مینی‌نمودار روی کارت‌های داشبورد، نمودار نرم با تول‌تیپ،
+  دونات دسته‌ها، آواتار رنگی دامنه‌ها، پالت فرمان با Ctrl+K، انتخاب رنگ
+  اصلی پنل، اسکلت لودینگ و حالت خالی درست‌وحسابی برای صفحه‌های بی‌داده.
+- بکاپ حالا بازنویسی‌ها، قانون‌های کاربرا و اسم دستگاه‌ها رو هم داره.
+  آپدیت روی دیتابیس قدیمی بدون دردسر انجام می‌شه.
 
 ## [0.3.2] - 2026-12-27
 
-### Added
-- **Live log backend:** query rows everywhere (`/queries`, dashboard
-  `recent_queries`, portal status, SSE) are enriched with the
-  subscriber `username`/`subscriber_name` resolved from the registered
-  client IP and a `category` (`blocked`, `refused`, `smart`, `cache`,
-  `error`, `normal`) so the panel can show who asked for what and how
-  it ended.
-- `GET /api/v1/queries` filters: `after_id` live-tail (ascending,
-  limit ≤500, `last_id` in the response), `category`, `q`/`search`
-  (qname, client IP, username), `client_ip`, `blocked=1`.
-- `GET /api/v1/events`: Server-Sent Events stream (`hello`, then
-  `query` and `sni` events with resumable `q-<id>`/`s-<id>` ids,
-  15 s heartbeat, 20-stream cap) so pages update live without refresh.
+### اضافه شد
+- صفحه لاگ زنده. هر درخواست همون لحظه میاد: ساعت، کاربر (اسم مشترک یا
+  آی‌پی، و بعداً اسم دستگاه)، دامنه، نوع و پروتکل، تأخیر و وضعیت رنگی:
+  معمولی، بلاک‌شده، ردشده، هوشمند، کش یا خطا. عبور ترافیک SmartDNS از سرور
+  هم با حجمش همون‌جا دیده می‌شه. فیلتر وضعیت، جستجو، توقف و ادامه و
+  شمارنده زنده هر وضعیت داره.
+- همه صفحه‌های پنل زنده شدن. داشبورد و آمار با هر درخواست به‌روز می‌شن و
+  بقیه صفحه‌ها هر چند ثانیه خودشون تازه می‌شن، بدون رفرش و بدون اینکه
+  چیزی که داری تایپ می‌کنی پاک بشه یا اسکرولت بپره. بالای پنل نشان «زنده»
+  با ساعت آخرین به‌روزرسانی هست.
+- پشت صحنه‌اش یه استریم SSE روی `/api/v1/events` ـه که درخواست‌ها و رویدادهای
+  رله رو می‌فرسته و اگه اتصال قطع بشه، از همون‌جا که مونده بود ادامه می‌ده.
+  `/api/v1/queries` هم فیلتر دسته و جستجو و حالت دنبال‌کردن زنده
+  (`after_id`) گرفت.
 
-### Fixed
-- Every handled DNS query is now logged exactly once — including
-  rate-limited, ANY/whitelist refusals and FORMERR packets with no
-  readable question, which previously never reached the log.
+### درست شد
+- هر درخواستی که جواب گرفته حالا دقیقاً یه بار توی لاگ میاد. قبلاً
+  درخواست‌های ردشده به‌خاطر محدودیت نرخ یا وایت‌لیست و پکت‌های خراب
+  (FORMERR) بعضی وقتا اصلاً ثبت نمی‌شدن و لاگ ناقص بود.
 
 ## [0.3.1] - 2026-12-27
 
-### Fixed
-- **Keep-alive connection poisoning (bare HTTP 400/501, "click twice"):**
-  error replies (403 CSRF, 401, 404, 422, ...) were sent before the
-  request body was read, leaving JSON in the socket; the next request
-  reusing that connection (browser or Caddy's pool) had its request line
-  parsed out of the leftover body. The body is now read exactly once,
-  before auth/routing, for every method (incl. DELETE/GET bodies and
-  chunked encoding), and per-request state resets on every request of a
-  reused connection. `HEAD`/`OPTIONS`/`PATCH` are handled (PATCH = PUT),
-  unknown methods get a JSON 405, malformed requests a JSON 400 with
-  `Connection: close` — never a bare HTML 501. Malformed
-  `Content-Length`, oversized bodies (413 + close), `Expect: 100-continue`
-  and broken pipes are handled.
-- **Stale CSRF tokens:** login rotates the session and sets a
-  double-submit `giksdns_csrf` cookie (refreshed by `/auth/me`); a CSRF
-  403 for a valid session now returns the current `csrf_token` so the
-  client can retry once. The persisted `server_secret` now wins over a
-  changed `GIKSDNS_SECRET` env value, which previously invalidated the
-  CSRF token of every live session on restart.
-- `server_secret` no longer leaks via `GET /settings` (any role) or in
-  downloadable backups; backup restore preserves the secret and live
-  panel/portal sessions instead of logging everyone out.
-- Malformed client input (non-object JSON, non-numeric ids/limits/
-  settings, bad DoH type) returns 400/422 JSON instead of 500; settings
-  numeric fields validate before any of them is written; backup import
-  only accepts real table columns.
+این نسخه بیشتر تعمیرات بود. دو تا باگ اذیت‌کننده داشتیم که هر دو پیدا و
+درست شدن.
+
+### درست شد
+- ارور HTTP 501 و «باید دو بار کلیک کنم». علتش این بود که جواب خطا قبل از
+  خونده شدن بدنه درخواست فرستاده می‌شد و تیکه‌ای از JSON توی اتصال می‌موند.
+  درخواست بعدی که از همون اتصال استفاده می‌کرد خراب خونده می‌شد و سرور
+  501 می‌داد؛ کلیک دوم روی اتصال تازه کار می‌کرد. حالا بدنه هر درخواست اول
+  خونده می‌شه، بعد هر اتفاقی بیفته. متدهای HEAD و OPTIONS و PATCH هم درست
+  جواب می‌گیرن و درخواست خراب به‌جای صفحه HTML یه خطای JSON تمیز می‌گیره.
+- خطای CSRF موقع روشن کردن وایت‌لیست. توکن گاهی قدیمی می‌شد و راه برگشتی
+  نبود. حالا پنل خودش توکن رو تازه می‌کنه و درخواست رو دوباره می‌فرسته،
+  بدون اینکه تو چیزی ببینی. یه کوکی مخصوص هم هست که توکن فعلی رو نگه
+  می‌داره و لاگین سشن رو عوض می‌کنه. کلید محرمانه ذخیره‌شده هم دیگه با
+  عوض شدن متغیر محیطی بی‌اعتبار نمی‌شه.
+- کلید محرمانه سرور دیگه نه توی جواب تنظیمات میاد نه توی فایل بکاپ. برگردوندن
+  بکاپ هم دیگه همه رو لاگ‌اوت نمی‌کنه.
+- ورودی‌های خراب (JSON اشتباه، آی‌دی غیرعددی، مقدار تنظیمات نامعتبر و
+  این‌جور چیزا) به‌جای ارور 500 جواب 400 یا 422 تمیز می‌گیرن. تنظیمات هم
+  قبل از ذخیره همه با هم چک می‌شن تا نصفش ذخیره نشه.
+- نصب با دستور یک‌خطی (`curl | bash`) گاهی نصفه اجرا می‌شد، چون دستورهای
+  وسط کار تیکه‌هایی از خود اسکریپت رو از ورودی می‌خوردن. کل نصاب رفت توی
+  یه تابع تا قبل از اجرا کامل خونده بشه. چک پورت‌ها هم دیگه کانتینرهای خود
+  برنامه رو با سرویس غریبه اشتباه نمی‌گیره.
+
+### عوض شد
+- تم پنل عوض شد: دارک مود کاملاً مشکی به سبک دیسکورد با کارت‌های شیشه‌ای
+  و بلور، لایت مود شیشه‌ای روشن و فونت وزیرمتن برای فارسی. پورتال کاربر هم
+  همون ظاهر رو گرفت و تمش با پنل یکیه.
+- دکمه‌ها و فرم‌ها دیگه دوبار ارسال نمی‌شن و اگه درخواست GET لحظه‌ای خطا
+  بده، پنل خودش یه بار دیگه تلاش می‌کنه.
 
 ## [0.3.0] - 2026-12-27
 
-### Added
-- Subscribers (portal users separate from panel users) with
-  username/password, enable/expiry, per-subscriber IP limit, registered
-  IPs with last-seen, 24h query/traffic counters, admin CRUD +
-  reset-password, and a public portal API (`/api/v1/portal/*`, page at
-  `/portal`): login (rate-limited, httpOnly cookie), me/status,
-  one-click current-IP registration (409 on IP bound to another
-  subscriber or when the IP limit is reached), delete own IPs.
-- Access mode setting: `public` (default, v0.2.0 behaviour) or
-  `whitelist` — only registered subscriber IPs, enabled resolver-client
-  CIDRs and localhost may resolve over UDP/TCP/DoH/DoT; authoritative
-  zones still answer everyone.
-- SmartDNS: preset categories (gaming, PlayStation/Xbox, Discord/Twitch,
-  music/video, AI, developer, social, Google services, game downloads)
-  with per-category toggles, custom smart domains, and a separate
-  downloads-via-proxy gate. Authorized clients receive this server's
-  public IP (TTL 60, AAAA NODATA) for enabled smart domains.
-- SNI/Host relay proxy: the app now owns host 80/443, forwards panel
-  traffic to internal Caddy with PROXY protocol (real client IP in
-  X-Forwarded-For; ACME HTTP-01/TLS-ALPN pass through), and relays
-  authorized smart-domain TCP connections to the real origin resolved
-  via upstream DNS. TLS is never terminated; relay log + stats API.
-  Caddy no longer publishes host ports (HTTP/3/UDP 443 dropped).
-- `GET /api/v1/smart`, `PUT /api/v1/smart/settings`, smart-domain CRUD;
-  `/system` gains access/smart/subscriber/portal fields; settings accept
-  the new keys; backups include subscribers, subscriber IPs and smart
-  domains (not portal sessions).
+نسخه‌ای که GiksDNS رو از یه DNS عمومی ساده تبدیل کرد به چیزی که از اول
+می‌خواستم: کاربر مشخص، وایت‌لیست و رد کردن ترافیک انتخابی از سرور.
 
-### Honest limits
-- Only TCP 80/443 SNI/Host traffic is relayed; game UDP goes direct.
-- DNSSEC signing and clustering remain roadmap.
+### اضافه شد
+- مشترک‌ها و پورتال کاربر. صاحب پنل برای هر نفر یه حساب جدا از کاربران پنل
+  می‌سازه با سقف تعداد آی‌پی و تاریخ انقضا. کاربر از `/portal` وارد می‌شه،
+  آی‌پی فعلیش رو با یه کلیک ثبت می‌کنه، آدرس‌های DNS رو با دکمه کپی
+  می‌بینه و آموزش اتصال ویندوز و اندروید و آیفون و پلی‌استیشن و ایکس‌باکس و
+  روتر رو همون‌جا داره.
+- حالت وایت‌لیست. وقتی روشنه فقط آی‌پی‌های ثبت‌شده کاربرا و CIDRهای مجازی
+  که خودت تعیین کردی می‌تونن ریزالو کنن، روی هر چهار مسیر UDP و TCP و DoH
+  و DoT. زون‌های خودت برای همه جواب داده می‌شن. پیش‌فرض هنوز عمومیه تا
+  کسی موقع آپدیت بیرون نمونه.
+- SmartDNS با دسته‌های آماده (گیمینگ، پلی‌استیشن/ایکس‌باکس، دیسکورد/توییچ،
+  موزیک/ویدیو، هوش مصنوعی، برنامه‌نویسی، اجتماعی، سرویس‌های گوگل و دانلود
+  بازی) و دامنه دلخواه. هر دسته سوییچ خودش رو داره. دانلود بازی جدا گیت
+  داره و پیش‌فرض از پروکسی رد نمی‌شه تا ترافیک سرور رو نخوره.
+- رله SNI و Host روی پورت‌های 80 و 443. از این نسخه خود برنامه این دو پورت
+  رو می‌گیره: ترافیک پنل رو داخلی می‌ده به Caddy و ترافیک دامنه‌های هوشمند
+  کاربر مجاز رو می‌فرسته به سرور اصلی. TLS باز نمی‌شه. ترافیک و نتیجه هر
+  رله لاگ می‌شه. Caddy دیگه پورت بیرونی نداره و HTTP/3 هم رفت؛ پنل با
+  HTTP/2 کار می‌کنه.
+- زبان پنل ساده‌تر شد: برچسب‌ها به زبان آدمیزاد و کنار هر گزینه یه علامت
+  سؤال هست که توضیح می‌ده اون گزینه دقیقاً چی کار می‌کنه.
+
+### محدودیت‌ها
+- رله فقط TCP روی 80 و 443 ـه. ترافیک UDP بازی مستقیم می‌ره.
+- DNSSEC و کلاستر هنوز نیستن.
 
 ## [0.2.0] - 2026-12-27
 
-### Added
-- The installed server is now a **public DNS server by default**
-  (`allowed_cidrs=0.0.0.0/0,::/0`); existing installs on the old
-  private-only default are migrated once (customised CIDRs respected,
-  later changes never overridden).
-- Anti-abuse for the public resolver: per-client-IP token-bucket rate
-  limiting (`rate_limit_qps`/`rate_limit_burst`, per-client override),
-  ANY query refusal, UDP response truncation with TC bit (EDNS-aware,
-  1232 default cap), concurrency caps, disabled-client refusal.
-- Resolver upgrades: negative caching (NXDOMAIN/NODATA, 60s),
-  serve-stale on upstream failure (up to 1h), configurable cache size,
-  upstream latency EWMA scoring with fastest-upstream racing, upstream
-  stats; AD/CD bits preserved from upstream.
-- DNS-over-TLS on port 853 reusing the panel domain's Let's Encrypt
-  certificate from the Caddy volume (background retry until issued,
-  reload on renewal). Compose publishes 853 and mounts caddy-data
-  read-only into the app; installer checks/opens 853 and records
-  `GIKSDNS_PUBLIC_IP`.
-- Public DoH by default (`doh_public=1`, rate-limited, logged as
-  protocol=doh); set to 0 to require authentication again.
-- Remote blocklist: `blocklist_urls` (StevenBlack hosts by default),
-  `blocklist_refresh_hours`, background auto-refresh, hosts/plain-list
-  parser, `POST /api/v1/blocklist/refresh`; in-memory matching.
-- Query log protocol column (udp/tcp/doh/dot); resolver clients gain
-  name/enabled/rate_limit_qps/note (API + migration).
-- New API: `GET /api/v1/analytics`, `GET /api/v1/system`,
-  `POST /api/v1/upstreams/test`, Prometheus `GET /metrics` (auth);
-  dashboard response extended with system + analytics.
-- Installer summary now shows the DNS server IP for others, the DoH URL
-  and the DoT host.
+### اضافه شد
+- سرور نصب‌شده به‌صورت پیش‌فرض DNS عمومی شد. یعنی هر کسی می‌تونه DNSش رو
+  بذاره روی آی‌پی سرور تو. نصب‌های قدیمی که روی حالت خصوصی بودن یه بار
+  خودکار منتقل شدن؛ اگه خودت CIDRها رو دست زده بودی، دست نخوردن.
+- محافظ ضدسوءاستفاده برای ریزالور عمومی: محدودیت نرخ به‌ازای هر آی‌پی، رد
+  کوئری ANY، بریدن جواب‌های بزرگ UDP برای جلوگیری از amplification و سقف
+  درخواست هم‌زمان. کلاینت غیرفعال هم رد می‌شه.
+- کش بهتر شد: کش منفی برای NXDOMAIN و NODATA، جواب کهنه وقتی آپ‌استریم
+  خوابه (serve-stale تا یک ساعت)، اندازه کش قابل تنظیم و انتخاب سریع‌ترین
+  آپ‌استریم بر اساس تأخیر واقعی، با مسابقه بین بهترین‌ها.
+- DNS-over-TLS روی پورت 853 با همون گواهی Let's Encrypt دامنه پنل. به‌محض
+  صدور گواهی خودش فعال می‌شه و موقع تمدید هم گواهی جدید رو برمی‌داره.
+- DoH عمومی شد (با محدودیت نرخ و لاگ). اگه نمی‌خوای، از تنظیمات
+  `doh_public` رو خاموش کن تا دوباره لاگین بخواد.
+- بلاک‌لیست اینترنتی با به‌روزرسانی خودکار (پیش‌فرض StevenBlack) و دکمه
+  به‌روزرسانی دستی توی پنل.
+- پروتکل هر درخواست توی لاگ ثبت می‌شه (udp و tcp و doh و dot) و کلاینت‌های
+  ریزالور اسم و سوییچ فعال و محدودیت نرخ جدا گرفتن.
+- API آمار و اطلاعات سیستم و تست آپ‌استریم اضافه شد، به‌علاوه `/metrics`
+  برای Prometheus (با لاگین).
+- داشبورد از نو چیده شد و نصاب آخر کار آی‌پی DNS و آدرس DoH و DoT رو نشون
+  می‌ده که راحت به بقیه بدی.
 
-### Not included (roadmap)
-- DNSSEC signing and clustering/multi-server sync are still planned,
-  not in 0.2.0.
+### هنوز نیست
+- DNSSEC و کلاستر چندسروره. برنامه‌شون هست، توی این نسخه نیستن.
 
 ## [0.1.4] - 2026-12-27
 
-### Fixed
-- Panel page loaded blank: index.html referenced `app.js`/`app.css`
-  relative to `/`, but assets are served under `/static/`. References
-  fixed, root asset paths also served, regression test added.
+### درست شد
+- پنل سفید و خالی بالا میومد. آدرس فایل‌های CSS و JS اشتباه بود و مرورگر
+  پیداشون نمی‌کرد. درست شد و تستش هم اضافه شد که دوباره برنگرده.
 
 ## [0.1.3] - 2026-12-27
 
-### Fixed
-- Re-running the installer from inside the install directory now pulls
-  updates first (previously it reused the old checkout, so fixes never
-  arrived).
-- Child commands (docker compose, git) no longer consume the piped
-  installer script from stdin, which silently ate the final summary.
-- Installer adds the hostname to /etc/hosts when missing, silencing
-  "sudo: unable to resolve host" warnings on some VPS images.
+### درست شد
+- اجرای دوباره نصاب از داخل پوشه نصب، آپدیت رو نمی‌گرفت و همون نسخه قدیمی
+  رو دوباره بالا میاورد. حالا اول آپدیت می‌کنه.
+- دستورهای وسط نصب تیکه‌هایی از اسکریپت رو از ورودی می‌خوردن و خلاصه آخر
+  نصب گم می‌شد.
+- روی بعضی ایمیج‌های VPS اسم هاست توی `/etc/hosts` نبود و sudo هی هشدار
+  می‌داد. نصاب خودش اضافه‌اش می‌کنه.
 
 ## [0.1.2] - 2026-12-27
 
-### Fixed
-- Caddy crash-looped when no ACME email was configured: `tls {$ACME_EMAIL}`
-  expanded to a bare `tls` directive. The installer now selects
-  `Caddyfile.email` only when an email is set, and repairs the selection
-  in existing `.env` files on re-run. Automatic HTTPS works either way.
+### درست شد
+- وقتی ایمیل Let's Encrypt خالی بود، Caddy پشت سر هم کرش می‌کرد و پنل بالا
+  نمیومد. نصاب حالا فایل تنظیم درست رو انتخاب می‌کنه و روی نصب‌های قبلی هم
+  خودش اصلاحش می‌کنه. HTTPS در هر دو حالت کار می‌کنه.
 
 ## [0.1.1] - 2026-12-27
 
-### Fixed
-- Installer now automatically frees port 53 from Ubuntu's
-  systemd-resolved stub listener (127.0.0.53) instead of only warning,
-  which previously made the first `docker compose up` fail with
-  "address already in use". Opt out with `GIKSDNS_SKIP_RESOLVED_FIX=1`.
-- Installer fails early with a clear message if ports 53/80/443 are held
-  by another service.
+### درست شد
+- نصب اول روی اوبونتو معمولاً به پورت 53 گیر می‌کرد، چون systemd-resolved
+  روش نشسته بود. نصاب حالا خودش فقط stub listener رو خاموش می‌کنه و پورت
+  رو آزاد می‌کنه. اگه نمی‌خوای دست بزنه، `GIKSDNS_SKIP_RESOLVED_FIX=1`.
+- اگه پورت‌های 53 و 80 و 443 دست سرویس دیگه‌ای باشن، نصاب همون اول با یه
+  پیام واضح وایمیسته، نه وسط کار.
 
-### Changed
-- Prettier installer output: banner, coloured steps and a summary box.
+### عوض شد
+- خروجی نصاب خواناتر شد: بنر، مرحله‌های رنگی و خلاصه آخر کار توی یه باکس.
 
 ## [0.1.0] - 2026-12-27
 
-Initial release.
+اولین نسخه.
 
-### Added
-- Web panel with login, TOTP two-factor authentication, role-based users
-  (admin / operator / viewer) and API keys.
-- Authoritative DNS server (UDP + TCP) with zones and records:
-  A, AAAA, CNAME, MX, TXT, NS, SRV, CAA, PTR, SOA; zone import/export
-  (BIND-style) and record templates.
-- Recursive resolver with per-client profiles, domain blocklist, response
-  cache, and allowed-CIDR access control (private/localhost by default —
-  not an open resolver).
-- DNS-over-HTTPS (DoH) endpoint: RFC 8484 wire format and JSON, behind
-  authentication.
-- Gaming servers: game server entries with health checks and automatic
-  failover between backend IPs.
-- Dynamic DNS (DDNS) hosts with token update endpoint.
-- Dashboard with query statistics, query log and audit log.
-- DNS lookup tool in the panel.
-- Backup export/restore (JSON).
-- One-command installer for Ubuntu/Debian with Docker + Caddy and
-  automatic Let's Encrypt HTTPS for the panel domain (auto-renewal),
-  plus update/uninstall scripts.
-- REST API under `/api/v1` (see `docs/API.md`).
+### اضافه شد
+- پنل وب با لاگین، احراز هویت دومرحله‌ای TOTP، کاربران با نقش‌های admin و
+  operator و viewer و کلید API.
+- سرور DNS authoritative روی UDP و TCP با زون و رکوردهای A و AAAA و CNAME و
+  MX و TXT و NS و SRV و CAA و PTR و SOA، ایمپورت و اکسپورت فایل زون و
+  قالب‌های آماده رکورد.
+- ریزالور با پروفایل جدا برای کلاینت‌ها، بلاک‌لیست دامنه، کش جواب و کنترل
+  دسترسی با CIDR. پیش‌فرض فقط خصوصی و localhost بود و ریزالور باز نبود؛
+  عمومی شدنش رفت برای نسخه بعد.
+- DoH با فرمت wire و JSON، اون موقع پشت لاگین.
+- سرورهای بازی با چک سلامت دوره‌ای و فیل‌اور خودکار بین آی‌پی اصلی و پشتیبان.
+- DDNS با توکن و آدرس به‌روزرسانی.
+- داشبورد آمار، لاگ درخواست‌ها و لاگ ممیزی.
+- ابزار lookup توی پنل.
+- بکاپ و ری‌استور JSON.
+- نصب تک‌دستوری روی Ubuntu و Debian با Docker و Caddy و HTTPS خودکار
+  Let's Encrypt، به‌علاوه اسکریپت آپدیت و حذف.
+- REST API زیر `/api/v1`. مستنداتش توی [docs/API.md](docs/API.md) هست.
 
-### Not included (roadmap)
-- DNSSEC signing/validation, DNS-over-TLS (DoT), clustering/multi-server
-  sync and anycast are planned for future releases, not in 0.1.0.
+### هنوز نیست
+- DNSSEC، DoT، کلاستر چندسروره و anycast. برای بعدن، توی این نسخه نیستن.

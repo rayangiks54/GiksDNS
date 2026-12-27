@@ -37,8 +37,9 @@ warn()  { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
 die()   { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 banner() {
-  printf '\033[1;36m'
-  cat <<'EOF'
+  # Blurple -> violet -> cyan gradient, one shade per line.
+  local line colors="99 105 111 117 123 51" color
+  exec 3<<'EOF'
    ██████╗ ██╗██╗  ██╗███████╗██████╗ ███╗   ██╗███████╗
   ██╔════╝ ██║██║ ██╔╝██╔════╝██╔══██╗████╗  ██║██╔════╝
   ██║  ███╗██║█████╔╝ ███████╗██║  ██║██╔██╗ ██║███████╗
@@ -46,7 +47,12 @@ banner() {
   ╚██████╔╝██║██║  ██╗███████║██████╔╝██║ ╚████║███████║
    ╚═════╝ ╚═╝╚═╝  ╚═╝╚══════╝╚═════╝ ╚═╝  ╚═══╝╚══════╝
 EOF
-  printf '\033[0m\033[2m  Comprehensive DNS panel — gaming + general use, automatic HTTPS\033[0m\n\n'
+  for color in $colors; do
+    IFS= read -r line <&3 || break
+    printf '\033[1;38;5;%dm%s\033[0m\n' "$color" "$line"
+  done
+  exec 3<&-
+  printf '\033[2m  پنل DNS و سرورهای بازی — HTTPS خودکار، SmartDNS، لاگ زنده\033[0m\n\n'
 }
 
 # ---------------------------------------------------------------- checks ---
@@ -371,6 +377,38 @@ for _ in $(seq 1 30); do
 done
 [ "$HEALTHY" -eq 1 ] || warn "Panel did not report healthy yet. Check: docker compose logs -f (in $INSTALL_DIR)"
 
+# ------------------------------------------------------- giksdns command --
+# Install the `giksdns` terminal menu and a small SSH login banner.
+# The MOTD script only reads .env/VERSION — no docker calls, so login
+# never hangs on a wedged daemon.
+install_cli_and_motd() {
+  if [ -f "$INSTALL_DIR/cli/giksdns" ]; then
+    if install -m 0755 "$INSTALL_DIR/cli/giksdns" /usr/local/bin/giksdns 2>/dev/null; then
+      ok "دستور مدیریت نصب شد: giksdns"
+    else
+      warn "نصب دستور giksdns در /usr/local/bin نشد."
+    fi
+  fi
+  if [ -d /etc/update-motd.d ]; then
+    local quoted_dir
+    quoted_dir="$(printf '%s' "$INSTALL_DIR" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/")"
+    cat > /etc/update-motd.d/99-giksdns <<MOTD
+#!/bin/sh
+# GiksDNS login banner — reads only .env/VERSION, no docker calls.
+DIR=$quoted_dir
+DOMAIN=""
+[ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -d '\r')
+VER=""
+[ -f "\$DIR/VERSION" ] && VER=\$(tr -d ' \t\r\n' < "\$DIR/VERSION")
+printf '\033[1;38;5;99m  GiksDNS\033[0m %s\n' "\$VER"
+[ -n "\$DOMAIN" ] && printf '  پنل: \033[38;5;51mhttps://%s\033[0m\n' "\$DOMAIN"
+printf '  مدیریت سرور: دستور \033[1mgiksdns\033[0m را بزنید\n'
+MOTD
+    chmod 0755 /etc/update-motd.d/99-giksdns 2>/dev/null || true
+  fi
+}
+install_cli_and_motd
+
 # ----------------------------------------------------------------- report --
 SERVER_IP="${SERVER_IP:-$(detect_public_ip || true)}"
 echo
@@ -392,6 +430,7 @@ fi
 if [ -n "$GENERATED_PASSWORD" ]; then
   printf '\033[1;32m│\033[0m  Password: %s   \033[1;33m<-- save it now, not shown again\033[0m\n' "$GENERATED_PASSWORD"
 fi
+printf '\033[1;32m│\033[0m  مدیریت از ترمینال: دستور \033[1;36mgiksdns\033[0m را بزنید (منوی تنظیمات سرور)\n'
 printf '\033[1;32m╰──────────────────────────────────────────────────────────────╯\033[0m\n'
 cat <<'EOF'
 
@@ -406,7 +445,9 @@ Next steps:
      In the panel you can switch to whitelist mode (only subscribers who
      registered their IP in the portal may resolve) and toggle SmartDNS
      categories deciding which traffic routes through this server.
-  4. Update later with:  sudo bash update.sh   (in the install directory)
+  4. Manage the server any time with the `giksdns` command (menu for
+     admin password, domain, access mode, users, backup, update...).
+     Update later with:  giksdns update   (or sudo bash update.sh)
 EOF
 }
 main "$@"

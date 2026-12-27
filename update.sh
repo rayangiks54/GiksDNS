@@ -41,6 +41,41 @@ echo "==> Note: v0.3.0 moves host 80/443 to the app (SmartDNS SNI relay);"
 echo "    Caddy becomes internal-only. Panel HTTPS/ACME keep working via"
 echo "    the relay. Keep 80/tcp and 443/tcp open in your provider firewall."
 
+ok()   { printf '\033[1;32m  ✓\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
+
+# ------------------------------------------------------- giksdns command --
+# Install the `giksdns` terminal menu and a small SSH login banner.
+# The MOTD script only reads .env/VERSION — no docker calls, so login
+# never hangs on a wedged daemon.
+install_cli_and_motd() {
+  if [ -f "$INSTALL_DIR/cli/giksdns" ]; then
+    if install -m 0755 "$INSTALL_DIR/cli/giksdns" /usr/local/bin/giksdns 2>/dev/null; then
+      ok "دستور مدیریت نصب شد: giksdns"
+    else
+      warn "نصب دستور giksdns در /usr/local/bin نشد."
+    fi
+  fi
+  if [ -d /etc/update-motd.d ]; then
+    local quoted_dir
+    quoted_dir="$(printf '%s' "$INSTALL_DIR" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/")"
+    cat > /etc/update-motd.d/99-giksdns <<MOTD
+#!/bin/sh
+# GiksDNS login banner — reads only .env/VERSION, no docker calls.
+DIR=$quoted_dir
+DOMAIN=""
+[ -f "\$DIR/.env" ] && DOMAIN=\$(sed -n 's/^PANEL_DOMAIN=//p' "\$DIR/.env" | tail -n 1 | tr -d '\r')
+VER=""
+[ -f "\$DIR/VERSION" ] && VER=\$(tr -d ' \t\r\n' < "\$DIR/VERSION")
+printf '\033[1;38;5;99m  GiksDNS\033[0m %s\n' "\$VER"
+[ -n "\$DOMAIN" ] && printf '  پنل: \033[38;5;51mhttps://%s\033[0m\n' "\$DOMAIN"
+printf '  مدیریت سرور: دستور \033[1mgiksdns\033[0m را بزنید\n'
+MOTD
+    chmod 0755 /etc/update-motd.d/99-giksdns 2>/dev/null || true
+  fi
+}
+install_cli_and_motd || warn "refreshing the giksdns command failed."
+
 echo "==> Rebuilding and restarting ..."
 docker compose up -d --build
 
@@ -50,6 +85,7 @@ for _ in $(seq 1 30); do
       "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=3)" \
       >/dev/null 2>&1; then
     echo "==> GiksDNS is healthy. Version: $(cat VERSION 2>/dev/null || echo unknown)"
+    echo "==> Manage the server any time with the `giksdns` command."
     # Clean up dangling images from previous builds (best effort).
     docker image prune -f >/dev/null 2>&1 || true
     exit 0

@@ -1,162 +1,240 @@
 # GiksDNS
 
-پنل مدیریت DNS کامل و زیبا برای سرور لینوکس — سرور DNS معتبر (Authoritative)،
-ریزالور عمومی (سروری که نصب می‌شود به‌صورت پیش‌فرض سرور DNS بقیه است) با
-پروفایل و بلاک‌لیست به‌روزشونده، DNS-over-HTTPS و DNS-over-TLS، مدیریت سرورهای گیمینگ
-با بررسی سلامت و فیل‌اور خودکار، DDNS و API کامل؛ همه در یک پنل وب با نصب
-تک‌دستوری و HTTPS خودکار.
+سرور DNS خودت روی یه سرور لینوکسی، با یه پنل وب برای مدیریتش.
 
-> English documentation is below the Persian section.
+اولش برای گیمینگ ساختمش؛ می‌خواستم یه DNS داشته باشم که خودم کنترلش کنم،
+بعضی ترافیک‌ها رو از سرور خودم رد کنه و فقط آدم‌هایی که می‌شناسم بتونن ازش
+استفاده کنن. بعد کم‌کم چیزای دیگه هم بهش اضافه شد: بلاک تبلیغات، لاگ زنده،
+پورتال برای کاربرا، سرور بازی و بقیه. الان نسخه 0.5.0 ـه و هنوز دارم روش کار می‌کنم.
 
-## نصب سریع (یک دستور)
+> English version is further down.
 
-روی سرور Ubuntu یا Debian با دسترسی root:
+## نصب
+
+روی یه سرور Ubuntu یا Debian که دسترسی root داری:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh | sudo bash
 ```
 
-اسکریپت نصب به‌صورت خودکار:
+نصاب خودش Docker رو نصب می‌کنه (اگه نباشه)، پروژه رو می‌ذاره توی `/opt/giksdns`
+و چند تا سؤال می‌پرسه: دامنه پنل، ایمیل برای Let's Encrypt (اختیاری) و یوزر و
+پسورد ادمین. دامنه رو می‌تونی خالی بذاری؛ اون‌وقت پنل موقتاً با HTTP روی آی‌پی
+سرور بالا میاد. ولی برای استفاده واقعی دامنه بذار، چون گواهی HTTPS خودکار
+صادر و تمدید می‌شه و DoH و DoT هم با همون گواهی کار می‌کنن.
 
-1. در صورت نبود Docker، آن را نصب می‌کند؛
-2. پروژه را در `/opt/giksdns` دریافت می‌کند؛
-3. دامنهٔ پنل، ایمیل Let's Encrypt و نام کاربری/رمز عبور ادمین را می‌پرسد
-   (دامنه می‌تواند خالی بماند؛ در آن صورت پنل موقتاً با HTTP روی IP سرور
-   در دسترس است)؛
-4. فایل `.env` را با دسترسی `600` می‌سازد و کلید محرمانه تولید می‌کند؛
-5. سرویس‌ها را با Docker Compose بالا می‌آورد؛ گواهی TLS دامنهٔ پنل توسط
-   Caddy و Let's Encrypt به‌صورت خودکار صادر و تمدید می‌شود.
+قبل از نصب اینا رو چک کن:
 
-نصب غیرتعاملی:
+- رکورد A دامنه پنل به آی‌پی سرور اشاره کنه، وگرنه گواهی صادر نمی‌شه.
+- پورت‌های زیر توی فایروال سرور و پنل ارائه‌دهنده باز باشن:
+
+| پورت | برای چی |
+|---|---|
+| `53/udp` و `53/tcp` | خود DNS |
+| `80/tcp` و `443/tcp` | پنل، صدور گواهی و رله SmartDNS |
+| `853/tcp` | DNS-over-TLS |
+
+اگه نصاب رو دوباره اجرا کنی، تنظیمات و داده‌هات می‌مونه و فقط آپدیت می‌شه.
+`.env` دست نمی‌خوره، مگر اینکه خودت `--force` بدی.
+
+نصب بدون سؤال و جواب هم می‌شه:
 
 ```bash
 PANEL_DOMAIN=panel.example.com ACME_EMAIL=you@example.com \
-ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
+ADMIN_USERNAME=admin ADMIN_PASSWORD='یه-پسورد-درست‌وحسابی' \
   bash -c "$(curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh)"
 ```
 
-به‌روزرسانی: `sudo bash update.sh` — حذف: `sudo bash uninstall.sh`
-(داده‌ها حفظ می‌شوند؛ `--purge` همه‌چیز را پاک می‌کند).
+## اولین ورود
 
-## پیش‌نیازها
+بعد از نصب، آدرس پنل رو باز کن (همون دامنه‌ای که دادی) و با یوزر و پسورد ادمین
+وارد شو. چند تا کار که همون اول پیشنهاد می‌کنم:
 
-- سرور Ubuntu/Debian (تست‌شده روی نسخه‌های جدید) با دسترسی root؛
-- برای HTTPS خودکار: یک دامنه (مثلاً `panel.example.com`) که رکورد A آن
-  به IP سرور اشاره کند؛
-- باز بودن پورت‌های زیر در فایروال/گروه امنیتی ارائه‌دهنده:
-  - `53/udp` و `53/tcp` — DNS عمومی
-  - `853/tcp` — DNS-over-TLS (DoT)
-  - `80/tcp` و `443/tcp` — پنل، صدور گواهی و رلهٔ SmartDNS (از v0.3.0 خود برنامه این دو پورت را می‌گیرد و ترافیک پنل را داخلی به Caddy می‌دهد؛ چالش ACME دامنهٔ پنل از همین مسیر رد می‌شود)
-- اگر `systemd-resolved` پورت 53 را اشغال کرده باشد (Stub Listener روی
-  `127.0.0.53`)، نصاب خودش آن را آزاد می‌کند (فقط Stub Listener غیرفعال
-  می‌شود و ریزالور خود سرور سالم می‌ماند)؛
-  خلاصه: `DNSStubListener=no` در
-  `/etc/systemd/resolved.conf.d/giksdns.conf` و ری‌استارت سرویس.
+1. احراز هویت دومرحله‌ای رو از پروفایلت روشن کن.
+2. اگه نمی‌خوای DNSت عمومی باشه، اول یه کاربر بساز و آی‌پی خودت رو ثبت کن،
+   بعد حالت وایت‌لیست رو روشن کن. ترتیبش مهمه؛ وگرنه خودت هم بیرون می‌مونی.
+3. یه بکاپ از پنل بگیر و یه جای امن نگهش دار.
 
-## امکانات
+آدرس‌هایی که به کاربرا می‌دی اینان: آی‌پی سرور برای DNS معمولی،
+`https://دامنه‌پنل/dns-query` برای DoH و `دامنه‌پنل:853` برای DoT.
+کاربرا خودشون از پورتال (`/portal`) وارد می‌شن، آی‌پی‌شون رو با یه کلیک ثبت
+می‌کنن و آموزش اتصال برای ویندوز و موبایل و کنسول رو هم همون‌جا می‌بینن.
 
-- **احراز هویت و دسترسی:** ورود با نام کاربری/رمز، احراز هویت دومرحله‌ای
-  TOTP، کاربران با نقش‌های admin / operator / viewer، کلیدهای API.
-- **DNS معتبر (Authoritative):** مدیریت Zone و رکوردهای
-  A, AAAA, CNAME, MX, TXT, NS, SRV, CAA, PTR, SOA؛ ایمپورت/اکسپورت
-  فایل Zone به سبک BIND؛ قالب‌های آمادهٔ رکورد.
-- **ریزالور عمومی:** به‌صورت پیش‌فرض همه می‌توانند DNS خود را روی IP این
-  سرور بگذارند؛ پروفایل‌های مختلف برای کلاینت‌ها، بلاک‌لیست دامنه با
-  به‌روزرسانی خودکار از اینترنت (StevenBlack)، کش پاسخ با کش منفی و
-  Serve-Stale، مسابقهٔ سریع‌ترین آپ‌استریم برای پینگ پایین گیمینگ، و
-  کنترل دسترسی با CIDRهای مجاز (قابل خصوصی‌سازی در تنظیمات).
-- **DNS-over-HTTPS (DoH):** اندپوینت `/dns-query` با فرمت Wire (RFC 8484)
-  و JSON — عمومی به‌صورت پیش‌فرض (`doh_public`)، با محدودیت نرخ.
-- **DNS-over-TLS (DoT):** پورت `853` با همان گواهی Let's Encrypt دامنهٔ
-  پنل؛ به‌محض صدور گواهی خودکار فعال می‌شود.
-- **مشترکان و پورتال (v0.3.0):** صاحب پنل برای هر کاربر یک حساب مشترک
-  (جدا از کاربران پنل) با نام کاربری/رمز، سقف تعداد IP و تاریخ انقضا
-  می‌سازد. کاربر از لینک `/portal` وارد می‌شود، با یک کلیک IP فعلی‌اش را
-  ثبت می‌کند و آدرس‌های DNS (IP، DoH، DoT) و آموزش اتصال را می‌بیند.
-- **حالت وایت‌لیست:** با روشن کردن `access_mode=whitelist` فقط IPهای
-  ثبت‌شدهٔ مشترکان فعال، CIDRهای مجاز و localhost می‌توانند ریزالو کنند
-  (UDP/TCP/DoH/DoT)؛ دامنه‌های معتبر خود سرور برای همه پاسخ داده می‌شوند.
-  پیش‌فرض همچنان عمومی است.
-- **SmartDNS و پروکسی SNI:** دسته‌های آماده (گیمینگ، پلی‌استیشن/ایکس‌باکس،
-  دیسکورد/توییچ، موزیک/ویدیو، هوش مصنوعی، برنامه‌نویسی، اجتماعی، گوگل و
-  دانلود بازی) و دامنه‌های دلخواه را صاحب پنل روشن/خاموش می‌کند تا تصمیم
-  بگیرد ترافیک کدام مسیر از این سرور عبور کند. برای کلاینت مجاز، پاسخ DNS
-  دامنه‌های هوشمند IP همین سرور است و اتصال TCP روی 80/443 با خواندن
-  SNI/Host به سرور اصلی رله می‌شود (TLS رمزگشایی نمی‌شود). دانلودها فقط
-  با روشن بودن گزینهٔ جداگانهٔ آن از پروکسی رد می‌شوند.
-- **تحلیل و مانیتورینگ:** API آنالیتیکس (پروتکل/نتیجه/نوع رکورد/ساعتی/
-  تأخیر p95)، اطلاعات سیستم و آپ‌استریم‌ها، تست آپ‌استریم و `/metrics`
-  به فرمت Prometheus.
-- **سرورهای گیمینگ:** تعریف سرور بازی، بررسی سلامت دوره‌ای و فیل‌اور
-  خودکار بین IPهای پشتیبان.
-- **DDNS:** هاست‌های داینامیک با توکن و اندپوینت به‌روزرسانی.
-- **داشبورد و گزارش:** آمار کوئری‌ها، لاگ کوئری، لاگ ممیزی (Audit)،
-  ابزار Lookup در پنل.
-- **پشتیبان‌گیری:** اکسپورت/ری‌استور کامل به‌صورت JSON.
-- **بازنویسی DNS و سیاست هر مشترک (v0.4.0):** پاسخ مستقیم دلخواه برای
-  دامنه‌ها (Rewrite)، و برای هر مشترک: بلاک دسته‌ای (تبلیغات، قمار،
-  بزرگسال، اجتماعی، گیمینگ، استریم)، جستجوی امن (Safe Search)، لیست
-  بلاک/مجاز اختصاصی؛ نام دوستانه برای کلاینت‌ها، آمار منابع سیستم و
-  بررسی آپدیت، هشدار وب‌هوک (فیل‌اور و خطای بلاک‌لیست)، نگهداری لاگ
-  بر اساس روز و تاریخچهٔ ساعتی، و آمار مصرف در پورتال مشترک.
-- **API:** REST کامل زیر `/api/v1` — مرجع در [docs/API.md](docs/API.md).
+## دستور `giksdns` توی ترمینال
 
-> اسکرین‌شات: به‌زودی اضافه می‌شود. (تصویر ساختگی در این مخزن قرار نمی‌گیرد.)
+از نسخه 0.5.0 روی خود سرور هم یه منوی ترمینالی هست. کافیه بزنی:
 
-## معماری
-
-```
-                        ┌──────────────────────── سرور ────────────────────────┐
-  مرورگر ──HTTPS:443──▶ │  Caddy (TLS خودکار Let's Encrypt)                    │
-                        │      │ reverse_proxy                                │
-  کلاینت DNS ──53/udp─▶ │      ▼                                              │
-             ──53/tcp─▶ │  GiksDNS (Python, فقط کتابخانهٔ استاندارد)          │
-                        │    ├─ پنل وب + API        :8080 (فقط داخلی)         │
-                        │    ├─ DNS معتبر + ریزالور  :53/udp, :53/tcp          │
-                        │    └─ SQLite در Volume داکر (giksdns-data)          │
-                        └─────────────────────────────────────────────────────┘
+```bash
+sudo giksdns
 ```
 
-پورت پنل (8080) به بیرون منتشر نمی‌شود؛ فقط Caddy از شبکهٔ داخلی Compose
-به آن دسترسی دارد.
+یه منوی ساده باز می‌شه که از توش می‌تونی وضعیت سرویس‌ها رو ببینی، یوزر و
+پسورد ادمین رو عوض کنی، سرویس‌ها رو ری‌استارت کنی، لاگ‌ها رو ببینی، آپدیت
+کنی و بکاپ بگیری. برای وقتی خوبه که پسورد پنل رو یادت رفته یا پنل بالا
+نمیاد و نمی‌خوای درگیر دستورهای داکر بشی.
 
-## نکات امنیتی
+بدون منو هم کار می‌کنه:
 
-- **ریزالور عمومی با محافظ ضدسوءاستفاده:** به‌صورت پیش‌فرض همه می‌توانند
-  از DNS این سرور استفاده کنند، اما با محدودیت نرخ به‌ازای هر IP
-  (پیش‌فرض ۵۰ کوئری/ثانیه)، رد کوئری ANY، برش پاسخ‌های بزرگ UDP
-  (ضد Amplification)، بلاک‌لیست و سقف هم‌زمانی. با این حال هر ریزالور
-  عمومی ممکن است هدف سوءاستفاده شود؛ اگر عمومی بودن لازم نیست،
-  CIDRهای مجاز را در تنظیمات محدود کنید.
-- **HTTPS خودکار:** Caddy گواهی Let's Encrypt را برای دامنهٔ پنل صادر و
-  پیش از انقضا تمدید می‌کند. حالت HTTP بدون دامنه فقط برای راه‌اندازی
-  اولیه است.
-- **اسرار:** رمز ادمین و `GIKSDNS_SECRET` فقط در فایل `.env` با دسترسی
-  `600` نگهداری می‌شوند و هرگز نباید وارد گیت شوند.
-- بعد از اولین ورود، احراز هویت دومرحله‌ای را فعال کنید و از داده‌ها
-  (اکسپورت پشتیبان در پنل) نسخهٔ پشتیبان بگیرید.
+```bash
+sudo giksdns status     # وضعیت کانتینرها و سلامت پنل
+sudo giksdns logs       # لاگ زنده سرویس‌ها
+sudo giksdns restart    # ری‌استارت
+sudo giksdns update     # آپدیت به آخرین نسخه
+giksdns --help          # راهنما
+```
 
-## API (خلاصه)
+وقتی با SSH وارد سرور می‌شی هم یه بنر کوچیک می‌بینی که نسخه، آدرس پنل و آی‌پی
+DNS رو نشون می‌ده تا لازم نباشه هر بار یادت بیاری چی به چیه.
 
-| بخش | اندپوینت‌ها |
+## چی داره
+
+**خود سرور DNS.** هم authoritative ـه (زون و رکوردهای A و AAAA و CNAME و MX و
+TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت و اکسپورت فایل زون) هم ریزالور.
+به‌صورت پیش‌فرض عمومی کار می‌کنه، یعنی هر کسی می‌تونه DNSش رو بذاره روی آی‌پی
+سرور تو. برای اینکه سوءاستفاده نشه محدودیت نرخ به‌ازای هر آی‌پی داره (پیش‌فرض
+۵۰ درخواست در ثانیه)، کوئری ANY رو رد می‌کنه و جواب‌های بزرگ UDP رو می‌بره.
+کش داره، از جمله کش منفی و serve-stale، و بین آپ‌استریم‌ها سریع‌ترین رو
+انتخاب می‌کنه. پیش‌فرض آپ‌استریم‌ها 1.1.1.1 و 8.8.8.8 هستن و از پنل عوض می‌شن.
+
+**وایت‌لیست و پورتال کاربر.** اگه عمومی بودن رو نمی‌خوای، حالت وایت‌لیست رو
+روشن کن. اون‌وقت فقط آی‌پی‌هایی که کاربرا توی پورتال ثبت کردن (و CIDRهایی که
+خودت مجاز کردی) می‌تونن ریزالو کنن؛ بقیه جواب REFUSED می‌گیرن. زون‌های خودت
+همچنان برای همه جواب داده می‌شن. هر کاربر سقف تعداد آی‌پی و تاریخ انقضا داره
+و مصرفش رو توی پورتال می‌بینه.
+
+**SmartDNS.** این بخش اصلی ماجراست. یه سری دسته آماده هست: گیمینگ،
+پلی‌استیشن و ایکس‌باکس، دیسکورد و توییچ، موزیک و ویدیو، هوش مصنوعی،
+برنامه‌نویسی، شبکه‌های اجتماعی، سرویس‌های گوگل و دانلود بازی. هر دسته رو
+خودت روشن و خاموش می‌کنی و دامنه دلخواه هم می‌تونی اضافه کنی. وقتی یه کاربر
+مجاز دامنه هوشمند رو صدا می‌زنه، جواب DNS آی‌پی سرور توئه و اتصالش روی
+پورت 80 یا 443 از سرور تو رد می‌شه و می‌رسه به سرور اصلی. دانلود بازی جدا
+گیت داره و پیش‌فرض خاموشه، چون دانلود سنگین ترافیک سرورت رو می‌خوره.
+
+**لاگ زنده.** توی پنل می‌بینی هر کاربر چی درخواست زده و چی شده: معمولی،
+بلاک‌شده، ردشده، هوشمند یا از کش. همه صفحه‌های پنل هم زنده به‌روز می‌شن و
+لازم نیست رفرش کنی.
+
+**قانون برای هر کاربر.** برای هر مشترک جدا می‌تونی دسته‌هایی رو ببندی
+(تبلیغات، قمار، بزرگسال، اجتماعی، گیمینگ، استریم)، جستجوی امن روشن کنی و
+لیست بلاک و مجاز دستی بدی. لیست مجاز همیشه برنده‌ست.
+
+**بازنویسی DNS.** یه دامنه رو مستقیم به آی‌پی یا دامنه‌ای که می‌خوای وصل کن،
+بدون اینکه زون بسازی.
+
+**بلاک‌لیست.** لیست تبلیغات و دامنه‌های مخرب از اینترنت گرفته و خودکار
+به‌روز می‌شه (پیش‌فرض StevenBlack). لیست دستی خودت رو هم داری.
+
+**DoH و DoT.** روی `/dns-query` و پورت 853، با همون گواهی دامنه پنل.
+پیش‌فرض عمومین و مثل بقیه مسیرها تابع وایت‌لیست و محدودیت نرخن.
+
+**سرورهای بازی.** سرور بازی تعریف می‌کنی، سلامتش دوره‌ای چک می‌شه و اگه
+افتاد، رکوردش خودکار می‌ره روی آی‌پی پشتیبان و وقتی برگشت، برمی‌گرده.
+
+**بقیه‌اش.** DDNS با توکن، اسم‌گذاری دستگاه‌ها تا توی لاگ معلوم باشه کیه،
+آمار و نمودار، مصرف CPU و رم و دیسک سرور توی داشبورد، هشدار وب‌هوک برای
+فیل‌اور و خطای بلاک‌لیست، بکاپ و ری‌استور JSON، کاربران پنل با نقش‌های
+admin و operator و viewer، کلید API و یه REST API کامل زیر `/api/v1`
+(مستنداتش توی [docs/API.md](docs/API.md) هست). پنل فارسی و انگلیسی داره،
+دارک و لایت، و با Ctrl+K می‌تونی سریع بین صفحه‌ها بپری.
+
+## SmartDNS و وایت‌لیست دقیقاً چطور کار می‌کنن
+
+راستش رو بگم که بعداً غافلگیر نشی:
+
+- رله فقط اتصال‌های TCP روی پورت 80 و 443 رو رد می‌کنه. مقصد رو از SNI
+  (توی TLS) یا هدر Host (توی HTTP) می‌فهمه و ترافیک رو همون‌طور که هست
+  می‌فرسته جلو؛ TLS رو باز نمی‌کنه و نمی‌تونه هم ببینه توش چیه.
+- ترافیک UDP بازی از سرور تو رد نمی‌شه و مستقیم می‌ره. یعنی SmartDNS برای
+  لاگین، استور، چت و دانلود و این‌جور چیزهاست، نه برای خود گیم‌پلی.
+- جواب هوشمند فقط به کلاینت مجاز داده می‌شه. بقیه جواب عادی می‌گیرن یا توی
+  حالت وایت‌لیست اصلاً رد می‌شن.
+- برای اینکه جواب هوشمند درست باشه، آی‌پی عمومی سرور باید درست ثبت شده
+  باشه. نصاب خودش پیداش می‌کنه و توی `.env` می‌نویسه (`GIKSDNS_PUBLIC_IP`).
+- از وقتی برنامه پورت 443 رو گرفته، HTTP/3 نداریم و پنل با HTTP/2 کار می‌کنه.
+  عملاً فرقی حس نمی‌کنی، ولی گفتم بدونی.
+- DNSSEC و کلاستر چندسروره هنوز نیستن. توی نقشه راهن، ولی قول تاریخ نمی‌دم.
+
+## آپدیت، حذف و بکاپ
+
+آپدیت از پنل خبرش میاد؛ خودش رو این‌طوری می‌زنی:
+
+```bash
+sudo giksdns update
+# یا دستی:
+cd /opt/giksdns && sudo bash update.sh
+```
+
+داده‌ها توی ولیوم داکر (`giksdns-data`) می‌مونن و `.env` دست نمی‌خوره.
+
+حذف:
+
+```bash
+cd /opt/giksdns && sudo bash uninstall.sh          # کانتینرها می‌رن، داده می‌مونه
+cd /opt/giksdns && sudo bash uninstall.sh --purge  # همه‌چیز پاک می‌شه
+```
+
+بکاپ از داخل پنل گرفته می‌شه (خروجی JSON) و همون‌جا هم برمی‌گرده. قبل از
+آپدیت‌های بزرگ یه دونه بگیر، ضرر نداره.
+
+## تنظیمات محیطی
+
+بیشتر چیزا از پنل تنظیم می‌شن. فایل `/opt/giksdns/.env` فقط اینای اصلی رو داره:
+
+| متغیر | چیه |
 |---|---|
-| احراز هویت | `POST /api/v1/auth/login` · `POST /api/v1/auth/logout` · `GET /api/v1/auth/me` |
-| داشبورد | `GET /api/v1/dashboard` · `GET /api/v1/analytics` · `GET /api/v1/system` · `GET /metrics` |
-| Zone و رکورد | `GET/POST /api/v1/zones` · `…/zones/{id}/records` · ایمپورت/اکسپورت · قالب‌ها |
-| سرور گیمینگ | `GET/POST /api/v1/game-servers` · `POST …/{id}/check` |
-| ریزالور | `profiles` · `resolver-clients` · `blocklist` · `settings` |
-| مشترکان و هوشمند | `subscribers` · `portal/*` · `smart` · `smart/settings` · `smart/domains` |
-| DDNS | `ddns-hosts` · `GET /ddns/update?host=&token=&ip=` |
-| کاربران و امنیت | `users` · `auth/totp/*` · `api-keys` |
-| گزارش و ابزار | `queries` · `audit` · `tools/lookup` |
-| پشتیبان | `backup/export` · `backup/restore` |
-| DoH | `GET/POST /dns-query` (عمومی به‌صورت پیش‌فرض) · DoT روی پورت 853 |
+| `PANEL_DOMAIN` | دامنه پنل، مثل `panel.example.com` |
+| `ACME_EMAIL` | ایمیل اطلاع‌رسانی Let's Encrypt، اختیاری |
+| `GIKSDNS_ADMIN_USERNAME` | یوزر ادمین اولیه |
+| `GIKSDNS_ADMIN_PASSWORD` | پسورد ادمین اولیه؛ فقط موقع ساخت حساب اول استفاده می‌شه |
+| `GIKSDNS_SECRET` | کلید امضای سشن‌ها؛ عوضش کنی همه لاگین‌ها می‌پرن |
+| `GIKSDNS_PUBLIC_IP` | آی‌پی عمومی سرور، نصاب خودش پرش می‌کنه |
+| `GIKSDNS_INSTALL_DIR` | مسیر نصب، پیش‌فرض `/opt/giksdns` |
 
-مرجع کامل: [docs/API.md](docs/API.md)
+`.env` رو هیچ‌وقت کامیت نکن. دسترسیش 600 ـه و دلیلی داره.
+
+## سؤال‌های پرتکرار
+
+**نصب روی پورت 53 گیر کرد.** معمولاً کار systemd-resolved ـه که روی
+`127.0.0.53` گوش می‌ده. نصاب خودش فقط همون stub listener رو خاموش می‌کنه و
+ریزالور خود سرور سالم می‌مونه. اگه باز هم گیر کرد، ببین کی پورت رو گرفته:
+`sudo ss -lunp | grep :53`. اگه نمی‌خوای نصاب دست به resolved بزنه، با
+`GIKSDNS_SKIP_RESOLVED_FIX=1` اجراش کن و خودت درستش کن.
+
+**پنل بالا میاد ولی HTTPS نمی‌گیره.** تقریباً همیشه دامنه به سرور اشاره
+نمی‌کنه. رکورد A رو چک کن و صبر کن پخش بشه. پورت‌های 80 و 443 هم باید از
+بیرون باز باشن، وگرنه Let's Encrypt نمی‌تونه دامنه رو تأیید کنه.
+
+**پسورد ادمین رو یادم رفته.** روی سرور بزن `sudo giksdns` و از منو پسورد رو
+عوض کن. لازم نیست دیتابیس رو دست بزنی.
+
+**وایت‌لیست رو روشن کردم و همه بیرون موندن.** یعنی کاربرا آی‌پی‌شون رو ثبت
+نکردن، یا آی‌پی‌شون عوض شده. از پنل خاموشش کن، بذار ثبت کنن، بعد دوباره
+روشن کن. خودت هم قبلش آی‌پی‌ت رو ثبت کن.
+
+**DNS جواب نمی‌ده ولی پنل کار می‌کنه.** اول پورت 53 رو توی فایروال ارائه‌دهنده
+چک کن؛ خیلی وقتا اونجا بسته‌ست و روی خود سرور همه‌چی درسته. بعد ببین وایت‌لیست
+روشن نیست و آی‌پی‌ت ثبت شده. لاگ زنده پنل دقیقاً می‌گه درخواستت رسیده و
+رد شده یا اصلاً نرسیده.
+
+**سرورم کوچیکه، می‌کشه؟** خود برنامه سبکه و فقط با کتابخانه استاندارد پایتون
+نوشته شده. روی سرور ۱ گیگ رم هم راحت کار می‌کنه. چیزی که ترافیک می‌خوره
+رله SmartDNS ـه، مخصوصاً اگه دانلود رو از پروکسی رد کنی.
+
+## امنیت
+
+چند تا نکته که بهتره بدونی:
+
+- ریزالور عمومی یعنی هر کسی می‌تونه از DNS سرورت استفاده کنه. محدودیت نرخ و
+  بقیه محافظ‌ها هستن، ولی اگه لازمش نداری وایت‌لیست رو روشن کن و خیال خودت
+  رو راحت کن.
+- پنل رو بدون دامنه و با HTTP نذار بمونه؛ اون حالت فقط برای راه‌اندازی اولیه‌ست.
+- پسورد ادمین قوی بذار و دومرحله‌ای رو روشن کن. کلیدهای API رو هم مثل پسورد
+  نگه دار؛ موقع ساخت فقط یه بار نشون داده می‌شن.
+- بکاپ پنل رو جایی نگه دار که دست بقیه بهش نرسه. توش تنظیمات و کاربراته.
 
 ## توسعه
 
-فقط Python 3.12+ لازم است (بدون هیچ وابستگی خارجی):
+فقط Python 3.12 به بالا لازم داری، هیچ وابستگی خارجی نداره:
 
 ```bash
 GIKSDNS_ADMIN_USERNAME=admin \
@@ -168,180 +246,265 @@ GIKSDNS_DNS_PORT=5353 \
 python3 -m app.main
 ```
 
-اجرای تست‌ها:
+تست‌ها:
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-## نقشهٔ راه (صادقانه)
-
-محدودیت‌های صادقانهٔ SmartDNS: فقط اتصال‌های TCP روی پورت‌های 80/443 با
-SNI یا Host رله می‌شوند؛ ترافیک UDP بازی مستقیم می‌رود و از این سرور رد
-نمی‌شود. رله TLS را رمزگشایی نمی‌کند.
-
-موارد زیر **در نسخهٔ فعلی وجود ندارند** و برای آینده برنامه‌ریزی شده‌اند:
-
-- DNSSEC (امضا و اعتبارسنجی)
-- کلاسترینگ / همگام‌سازی چند سرور
-- Anycast
-
 ## مجوز
 
-MIT — فایل [LICENSE](LICENSE) را ببینید.
+MIT. فایل [LICENSE](LICENSE) رو ببین.
 
 ---
 
 # GiksDNS (English)
 
-A complete, polished DNS panel for a Linux server: authoritative DNS,
-a public recursive resolver (the server you install on becomes everyone
-else's DNS server by default) with profiles and an auto-updating
-blocklist, DNS-over-HTTPS and DNS-over-TLS, gaming
-server health checks with automatic failover, DDNS, and a full REST API —
-in one web panel with one-command install and automatic HTTPS.
+Your own DNS server on a Linux box, with a web panel to run it.
 
-## Quick install (one command)
+I built this for gaming first. I wanted a DNS I control, where some traffic
+goes through my own server and only people I know can use it. Then it grew:
+ad blocking, a live log, a portal for users, game servers, that sort of
+thing. Current version is 0.5.0 and I'm still working on it.
 
-On an Ubuntu/Debian server with root access:
+## Install
+
+On an Ubuntu or Debian server where you have root:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh | sudo bash
 ```
 
-The installer installs Docker if missing, clones the project to
-`/opt/giksdns`, asks for the panel domain, Let's Encrypt email and admin
-credentials (the domain may be left empty, in which case the panel is
-temporarily served over plain HTTP on the server IP), writes a
-`chmod 600` `.env` with a generated secret, and starts everything with
-Docker Compose. Caddy obtains and renews the Let's Encrypt certificate
-for the panel domain automatically.
+The installer puts Docker on the box if it's missing, clones the project
+into `/opt/giksdns` and asks a few questions: panel domain, an email for
+Let's Encrypt (optional), and the admin username and password. You can
+leave the domain empty and the panel comes up over plain HTTP on the server
+IP, but for real use give it a domain. The HTTPS certificate is issued and
+renewed on its own, and DoH and DoT use the same cert.
 
-Non-interactive install:
+Before you run it, check two things:
+
+- The panel domain's A record points at this server, or the certificate
+  won't be issued.
+- These ports are open in the server firewall and in your provider's panel:
+
+| Port | What for |
+|---|---|
+| `53/udp` and `53/tcp` | DNS itself |
+| `80/tcp` and `443/tcp` | panel, certificate issuance, SmartDNS relay |
+| `853/tcp` | DNS-over-TLS |
+
+Running the installer again updates in place. Your settings and data stay,
+and `.env` is left alone unless you pass `--force`.
+
+Non-interactive install works too:
 
 ```bash
 PANEL_DOMAIN=panel.example.com ACME_EMAIL=you@example.com \
-ADMIN_USERNAME=admin ADMIN_PASSWORD='a-strong-password' \
+ADMIN_USERNAME=admin ADMIN_PASSWORD='a-proper-password' \
   bash -c "$(curl -fsSL https://raw.githubusercontent.com/rayangiks54/GiksDNS/main/install.sh)"
 ```
 
-Update: `sudo bash update.sh` · Uninstall: `sudo bash uninstall.sh`
-(data volume is preserved; `--purge` deletes everything).
+## First login
 
-## Requirements
+Open the panel address and sign in with the admin account you just made.
+A few things worth doing right away:
 
-- Ubuntu/Debian server with root access;
-- For automatic HTTPS: a domain (e.g. `panel.example.com`) whose A record
-  points at the server;
-- Open ports: `53/udp` + `53/tcp` (public DNS), `853/tcp`
-  (DNS-over-TLS), `80/tcp` + `443/tcp` (+ `443/udp` for HTTP/3) for the
-  panel and certificate issuance;
-- If `systemd-resolved` holds port 53 (stub listener on `127.0.0.53`),
-  the installer frees it automatically (only the stub listener is
-  disabled; the server's own resolver keeps working).
+1. Turn on two-factor auth in your profile.
+2. If you don't want a public resolver, create a user and register your
+   own IP first, then switch whitelist mode on. Order matters, otherwise
+   you lock yourself out too.
+3. Take a backup from the panel and keep it somewhere safe.
 
-## Features
+The addresses you hand out: the server IP for plain DNS,
+`https://your-panel-domain/dns-query` for DoH and `your-panel-domain:853`
+for DoT. Users sign in at `/portal`, register their IP in one click, and
+find setup guides for Windows, phones and consoles there.
 
-- **Auth & access:** username/password login, TOTP two-factor auth,
-  users with admin / operator / viewer roles, API keys.
-- **Authoritative DNS:** zones and A, AAAA, CNAME, MX, TXT, NS, SRV, CAA,
-  PTR, SOA records; BIND-style zone import/export; record templates.
-- **Public recursive resolver:** anyone can point their DNS at this
-  server by default; per-client profiles, auto-refreshing remote
-  blocklist (StevenBlack by default), response cache with negative
-  caching and serve-stale, fastest-upstream racing for low gaming
-  latency, allowed-CIDR access control (make it private in Settings).
-- **DNS-over-HTTPS:** `/dns-query` with RFC 8484 wire format and JSON,
-  public by default (`doh_public`), rate-limited.
-- **DNS-over-TLS:** port `853`, reusing the panel domain's Let's Encrypt
-  certificate; activates automatically once the cert is issued.
-- **Subscribers & portal (v0.3.0):** the owner creates subscriber
-  accounts (separate from panel users) with username/password, an IP
-  limit and optional expiry. Subscribers sign in at `/portal`, register
-  their current IP in one click, and see the DNS addresses (IP, DoH,
-  DoT) plus connection tutorials.
-- **Whitelist mode:** with `access_mode=whitelist` only registered
-  subscriber IPs, enabled resolver-client CIDRs and localhost may
-  resolve (UDP/TCP/DoH/DoT); authoritative zones still answer everyone.
-  Public remains the default.
-- **SmartDNS & SNI proxy:** preset categories (gaming, PlayStation/Xbox,
-  Discord/Twitch, music/video, AI, developer, social, Google, game
-  downloads) plus custom domains, each toggleable by the owner to decide
-  which traffic routes through this server. Authorized clients get this
-  server's public IP for smart domains, and TCP 80/443 connections are
-  relayed to the real origin by SNI/Host (TLS is never terminated).
-  Downloads only route via the proxy when their separate toggle is on.
-- **Analytics & monitoring:** analytics API (protocol/result/qtype/
-  hourly/p95 latency), system + upstream stats, upstream tester and a
-  Prometheus `/metrics` endpoint.
-- **Gaming servers:** health checks with automatic failover between
-  backend IPs.
-- **DDNS:** dynamic hosts with token update endpoint.
-- **Dashboard & logs:** query statistics, query log, audit log, in-panel
-  lookup tool.
-- **Backup:** full JSON export/restore.
-- **DNS rewrites & per-subscriber policy (v0.4.0):** direct custom
-  answers for domains, and per subscriber: category blocking
-  (ads/gambling/adult/social/gaming/streaming), safe search, custom
-  block/allow lists; named clients, system resources + update check,
-  alert webhook (failover/blocklist failure), day-based log retention
-  with hourly history, and portal usage stats.
-- **API:** complete REST API under `/api/v1` — see [docs/API.md](docs/API.md).
+## The `giksdns` command
 
-> Screenshots: coming soon. (No fake images are shipped in this repo.)
+Since 0.5.0 there's a small terminal menu on the server itself:
 
-## Architecture
-
-```
-                        ┌──────────────────────── server ─────────────────────┐
-  browser ──HTTPS:443─▶ │  Caddy (automatic Let's Encrypt TLS)                │
-                        │      │ reverse_proxy                                │
-  DNS client ─53/udp──▶ │      ▼                                              │
-             ─53/tcp──▶ │  GiksDNS (Python, standard library only)            │
-                        │    ├─ web panel + API      :8080 (internal only)    │
-                        │    ├─ authoritative+resolver :53/udp, :53/tcp       │
-                        │    └─ SQLite in Docker volume (giksdns-data)        │
-                        └─────────────────────────────────────────────────────┘
+```bash
+sudo giksdns
 ```
 
-The panel port (8080) is never published; only Caddy reaches it over the
-internal Compose network.
+From there you can check service status, change the admin username and
+password, restart things, watch the logs, update and take a backup. Handy
+when you've forgotten the panel password or the panel won't come up and you
+don't feel like poking at Docker commands.
+
+It also works without the menu:
+
+```bash
+sudo giksdns status     # container status and panel health
+sudo giksdns logs       # live service logs
+sudo giksdns restart    # restart everything
+sudo giksdns update     # update to the latest version
+giksdns --help          # help
+```
+
+When you SSH into the server you also get a short banner with the version,
+panel address and DNS IP, so you don't have to remember any of it.
+
+## What's in it
+
+**The DNS server itself.** It's authoritative (zones with A, AAAA, CNAME,
+MX, TXT, NS, SRV, CAA, PTR and SOA records, zone import/export) and a
+recursive resolver. By default it's public, meaning anyone can point their
+DNS at your server IP. To keep that from being abused there's a per-IP rate
+limit (50 queries a second by default), ANY queries are refused and big
+UDP answers get truncated. There's a cache, including negative caching and
+serve-stale, and it races the upstreams and uses the fastest. Upstreams
+default to 1.1.1.1 and 8.8.8.8 and can be changed in the panel.
+
+**Whitelist and the user portal.** If you don't want it public, turn on
+whitelist mode. Then only IPs users registered in the portal (plus CIDRs
+you allow yourself) can resolve; everyone else gets REFUSED. Your own zones
+still answer for everybody. Each user has an IP limit and an optional
+expiry date, and can see their usage in the portal.
+
+**SmartDNS.** This is the main thing. There are preset categories: gaming,
+PlayStation/Xbox, Discord/Twitch, music/video, AI, developer tools, social,
+Google services and game downloads. You toggle each one and can add your
+own domains. When an authorized user looks up a smart domain, the DNS
+answer is your server's IP and their connection on port 80 or 443 goes
+through your server to the real origin. Game downloads have their own
+toggle and it's off by default, because downloads eat your traffic.
+
+**Live log.** The panel shows what each user asked for and what happened:
+normal, blocked, refused, smart or from cache. Every page updates live, no
+refreshing needed.
+
+**Rules per user.** For each subscriber you can block categories (ads,
+gambling, adult, social, gaming, streaming), turn on safe search, and keep
+your own block and allow lists. The allow list always wins.
+
+**DNS rewrites.** Point a domain straight at an IP or another domain,
+without creating a zone.
+
+**Blocklist.** Ad and malware domains are fetched from the internet and
+refreshed automatically (StevenBlack by default). You also have your own
+manual list.
+
+**DoH and DoT.** On `/dns-query` and port 853, using the panel domain's
+certificate. Public by default, and whitelist and rate limits apply the
+same as everywhere else.
+
+**Game servers.** Define a game server, it gets health-checked regularly,
+and if it goes down its record moves to a backup IP and comes back when it
+recovers.
+
+**The rest.** DDNS with tokens, naming devices so the log tells you who is
+who, stats and charts, server CPU/RAM/disk in the dashboard, a webhook for
+failover and blocklist errors, JSON backup and restore, panel users with
+admin/operator/viewer roles, API keys and a full REST API under `/api/v1`
+(docs in [docs/API.md](docs/API.md)). The panel is in Persian and English,
+dark and light, and Ctrl+K jumps between pages.
+
+## How SmartDNS and whitelist actually work
+
+Being straight about the limits so nothing surprises you later:
+
+- The relay only handles TCP connections on ports 80 and 443. It reads the
+  destination from SNI (TLS) or the Host header (HTTP) and passes the
+  traffic through as-is. It never decrypts TLS and can't see inside it.
+- Game UDP traffic doesn't go through your server; it goes direct. So
+  SmartDNS helps with logins, stores, chat and downloads, not gameplay
+  itself.
+- Smart answers only go to authorized clients. Everyone else gets a normal
+  answer, or is refused outright in whitelist mode.
+- Smart answers need the server's public IP recorded correctly. The
+  installer detects it and writes it to `.env` (`GIKSDNS_PUBLIC_IP`).
+- Since the app took over port 443 there's no HTTP/3; the panel runs on
+  HTTP/2. You won't feel a difference, just so you know.
+- No DNSSEC and no multi-server clustering yet. They're on the list, but
+  I'm not promising dates.
+
+## Update, uninstall, backup
+
+The panel tells you when a new version is out. Updating is:
+
+```bash
+sudo giksdns update
+# or by hand:
+cd /opt/giksdns && sudo bash update.sh
+```
+
+Data lives in the Docker volume (`giksdns-data`) and `.env` is untouched.
+
+Uninstall:
+
+```bash
+cd /opt/giksdns && sudo bash uninstall.sh          # containers go, data stays
+cd /opt/giksdns && sudo bash uninstall.sh --purge  # deletes everything
+```
+
+Backups are taken from the panel as a JSON export and restored the same
+way. Grab one before big updates; it costs nothing.
+
+## Environment settings
+
+Most things are set in the panel. `/opt/giksdns/.env` only holds the basics:
+
+| Variable | What it is |
+|---|---|
+| `PANEL_DOMAIN` | panel domain, e.g. `panel.example.com` |
+| `ACME_EMAIL` | Let's Encrypt notice email, optional |
+| `GIKSDNS_ADMIN_USERNAME` | initial admin username |
+| `GIKSDNS_ADMIN_PASSWORD` | initial admin password, only used when the account is first created |
+| `GIKSDNS_SECRET` | session signing key; changing it logs everyone out |
+| `GIKSDNS_PUBLIC_IP` | the server's public IP, filled in by the installer |
+| `GIKSDNS_INSTALL_DIR` | install path, default `/opt/giksdns` |
+
+Never commit `.env`. It's chmod 600 for a reason.
+
+## FAQ
+
+**Install got stuck on port 53.** Usually that's systemd-resolved listening
+on `127.0.0.53`. The installer disables just that stub listener and leaves
+the server's own resolver working. If it still fails, see who's holding the
+port: `sudo ss -lunp | grep :53`. If you don't want the installer touching
+resolved at all, run it with `GIKSDNS_SKIP_RESOLVED_FIX=1` and sort it out
+yourself.
+
+**Panel loads but HTTPS never comes up.** Almost always the domain doesn't
+point at the server yet. Check the A record and give it time to propagate.
+Ports 80 and 443 also need to be reachable from outside, or Let's Encrypt
+can't verify the domain.
+
+**I forgot the admin password.** Run `sudo giksdns` on the server and change
+it from the menu. No need to touch the database.
+
+**I turned on whitelist and locked everyone out.** That means users haven't
+registered their IPs, or their IPs changed. Turn it off in the panel, let
+them register, then turn it back on. Register your own IP first.
+
+**DNS doesn't answer but the panel works.** Check port 53 in your provider's
+firewall first; it's often closed there while everything on the server
+looks fine. Then check whitelist mode and whether your IP is registered.
+The live log tells you whether your query arrived and was refused, or never
+arrived at all.
+
+**My server is small. Will it cope?** The app itself is light and written
+with only the Python standard library. It runs fine on a 1 GB RAM box. What
+eats traffic is the SmartDNS relay, especially if you route downloads
+through it.
 
 ## Security notes
 
-- **Public resolver with anti-abuse guards:** by default anyone may use
-  this server's DNS, contained by per-IP rate limits (50 qps default),
-  ANY refusal, UDP response truncation (anti-amplification), blocklist
-  and concurrency caps. Any public resolver can still attract abuse; if
-  you don't need it public, restrict allowed CIDRs in Settings.
-- **Automatic HTTPS:** Caddy issues the Let's Encrypt certificate for the
-  panel domain and renews it before expiry. The no-domain HTTP mode is
-  for first setup only.
-- **Secrets:** the admin password and `GIKSDNS_SECRET` live only in
-  `.env` (`chmod 600`) and must never be committed to git.
-- Enable two-factor authentication after first login and keep backups
-  (panel backup export).
-
-## API summary
-
-| Area | Endpoints |
-|---|---|
-| Auth | `POST /api/v1/auth/login` · `POST /api/v1/auth/logout` · `GET /api/v1/auth/me` |
-| Dashboard | `GET /api/v1/dashboard` · `GET /api/v1/analytics` · `GET /api/v1/system` · `GET /metrics` |
-| Zones & records | `GET/POST /api/v1/zones` · `…/zones/{id}/records` · import/export · templates |
-| Game servers | `GET/POST /api/v1/game-servers` · `POST …/{id}/check` |
-| Resolver | `profiles` · `resolver-clients` · `blocklist` · `settings` |
-| DDNS | `ddns-hosts` · `GET /ddns/update?host=&token=&ip=` |
-| Users & security | `users` · `auth/totp/*` · `api-keys` |
-| Logs & tools | `queries` · `audit` · `tools/lookup` |
-| Backup | `backup/export` · `backup/restore` |
-| DoH | `GET/POST /dns-query` (public by default) · DoT on port 853 |
-
-Full reference: [docs/API.md](docs/API.md)
+- A public resolver means anyone can use your server's DNS. The rate limit
+  and other guards are there, but if you don't need it public, turn on
+  whitelist mode and stop thinking about it.
+- Don't leave the panel running without a domain over plain HTTP. That mode
+  is for first setup only.
+- Use a strong admin password and turn on two-factor auth. Treat API keys
+  like passwords; they're shown once when created.
+- Keep panel backups somewhere private. They contain your settings and users.
 
 ## Development
 
-Only Python 3.12+ is required (no external dependencies):
+You only need Python 3.12 or newer. No external dependencies:
 
 ```bash
 GIKSDNS_ADMIN_USERNAME=admin \
@@ -353,21 +516,12 @@ GIKSDNS_DNS_PORT=5353 \
 python3 -m app.main
 ```
 
-Run the tests:
+Tests:
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-## Roadmap (honest)
-
-The following are **not included** in the current release and are planned
-for the future:
-
-- DNSSEC (signing and validation)
-- Clustering / multi-server sync
-- Anycast
-
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

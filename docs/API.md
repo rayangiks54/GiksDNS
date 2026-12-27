@@ -1,7 +1,8 @@
 # GiksDNS API Reference
 
 Base URL: `https://<panel-domain>` (or `http://<server-ip>` in no-domain
-mode). All management endpoints live under `/api/v1` and speak JSON
+mode). This covers the HTTP API as of v0.5.0. The `giksdns` terminal menu on
+the server is a local tool and has no HTTP endpoints. All management endpoints live under `/api/v1` and speak JSON
 (`Content-Type: application/json`), except zone export, backup export and
 the DoH/DDNS endpoints noted below.
 
@@ -48,7 +49,7 @@ found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.3.0"}` — used by Docker healthcheck |
+| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.5.0"}` — used by Docker healthcheck |
 
 ## Auth
 

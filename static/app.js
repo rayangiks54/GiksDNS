@@ -154,6 +154,13 @@ fa: {
   act_flush_cache:'خالی کردن کش', act_add_sub:'افزودن کاربر جدید', act_theme:'تغییر پوسته تیره/روشن',
   act_density:'حالت فشرده جدول‌ها', accent:'رنگ پنل', collapse:'جمع کردن منو', expand:'باز کردن منو',
   categories_mix:'دسته‌بندی نتیجه‌ها', used:'مصرف‌شده', of:'از',
+  greet_morning:'صبح بخیر', greet_afternoon:'روز بخیر', greet_evening:'عصر بخیر', greet_night:'شب بخیر',
+  dash_hello_sub:'سرور DNS شما آنلاین است و دارد جواب می‌دهد.',
+  dash_hello_warn:'بعضی سرویس‌ها جواب نمی‌دهند؛ بخش سلامت را پایین صفحه ببینید.',
+  quick_actions:'دسترسی سریع', server_online:'سرور آنلاین', server_check:'نیاز به بررسی',
+  cli_title:'دستور giksdns روی سرور', cli_about:'درباره و منوی سرور',
+  cli_hint:'روی خود سرور لینوکس کافی است بنویسید giksdns تا یک منوی ساده باز شود؛ از همان‌جا می‌توانید نام کاربری و رمز مدیر را عوض کنید، وضعیت سرویس‌ها را ببینید، آپدیت کنید یا پشتیبان بگیرید — بدون باز کردن پنل.',
+  cli_copy:'کپی دستور', feat_fast:'پاسخ سریع', feat_ads:'مسدودسازی تبلیغات', feat_game:'مخصوص بازی',
 },
 en: {
   app_sub:'DNS & game-server management panel', login:'Sign in', username:'Username', password:'Password',
@@ -306,6 +313,13 @@ en: {
   act_flush_cache:'Flush cache', act_add_sub:'Add a new subscriber', act_theme:'Toggle dark/light theme',
   act_density:'Compact tables', accent:'Panel color', collapse:'Collapse menu', expand:'Expand menu',
   categories_mix:'Outcome categories', used:'used', of:'of',
+  greet_morning:'Good morning', greet_afternoon:'Good afternoon', greet_evening:'Good evening', greet_night:'Good night',
+  dash_hello_sub:'Your DNS server is online and answering.',
+  dash_hello_warn:'Some services are not answering — check the health section below.',
+  quick_actions:'Quick actions', server_online:'Server online', server_check:'Needs a look',
+  cli_title:'The giksdns command on your server', cli_about:'About & server menu',
+  cli_hint:'On the Linux server itself, just type giksdns to open a simple menu. From there you can change the admin username and password, check service status, update, or take a backup — no need to open this panel.',
+  cli_copy:'Copy command', feat_fast:'Fast answers', feat_ads:'Ad blocking', feat_game:'Built for gaming',
 }};
 
 /* ============================== state ============================== */
@@ -465,6 +479,7 @@ device_name:{fa:'اسم ساده این دستگاه، مثلاً «گوشی م�
 palette:{fa:'با Ctrl+K هر صفحه یا کاری را سریع پیدا و اجرا کنید، بدون گشتن در منو.',en:'Press Ctrl+K to quickly find any page or action without hunting in menus.'},
 accent:{fa:'رنگ اصلی پنل را عوض می‌کند؛ فقط برای همین مرورگر ذخیره می‌شود.',en:'Changes the panel accent color; saved in this browser only.'},
 queries_count:{fa:'این کاربر یا دستگاه در ۲۴ ساعت گذشته چند بار از DNS استفاده کرده است.',en:'How often this user/device used DNS in 24 hours.'},
+cli_menu:{fa:'اگر به پنل دسترسی ندارید، روی خود سرور دستور giksdns را بزنید؛ منویی باز می‌شود که از آن رمز مدیر، وضعیت سرویس و آپدیت را مدیریت می‌کنید.',en:'Locked out of the panel? Run giksdns on the server itself — a menu opens to manage the admin password, service status and updates.'},
 };
 function helpText(key) {
   const h = HELP[key];
@@ -635,6 +650,9 @@ const ICONS = {
   bell:'<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   chev:'<path d="M9 5l7 7-7 7"/>',
   layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
+  terminal:'<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12.5 15.5H17"/>',
+  user:'<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c1-3.6 4-5.4 7.5-5.4s6.5 1.8 7.5 5.4"/>',
+  spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/>',
   lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 const icon = (name) =>
@@ -648,9 +666,11 @@ const logo = () => '<div class="logo">' + logoMark() + '<span class="logo-name">
 function toast(msg, kind) {
   const el = document.createElement('div');
   el.className = 'toast' + (kind ? ' ' + kind : '');
-  el.textContent = msg;
+  el.innerHTML = '<span class="toast-ic">' + icon(kind === 'error' ? 'ban' : 'check') + '</span>' +
+    '<span class="toast-msg"></span><span class="toast-bar"></span>';
+  el.querySelector('.toast-msg').textContent = msg;
   document.getElementById('toast-root').appendChild(el);
-  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 4200);
+  setTimeout(() => { el.classList.add('leaving'); setTimeout(() => el.remove(), 300); }, 4200);
 }
 const toastErr = (e) => toast((e && e.message) || t('network_error'), 'error');
 
@@ -1369,12 +1389,17 @@ function renderLogin(errorMsg, showTotp) {
     '<p class="login-sub">' + esc(t('app_sub')) + '</p>' +
     '<div class="login-pills"><span class="badge ok">UDP/TCP 53</span><span class="badge ok">DoH</span>' +
     '<span class="badge ok">DoT 853</span><span class="badge info plain">' + esc(t('public_dns')) + '</span></div>' +
+    '<div class="login-feats"><span>' + icon('zap') + esc(t('feat_fast')) + '</span>' +
+    '<span>' + icon('ban') + esc(t('feat_ads')) + '</span>' +
+    '<span>' + icon('game') + esc(t('feat_game')) + '</span></div>' +
     '<div class="login-error' + (errorMsg ? ' show' : '') + '" id="login-error">' + esc(errorMsg || '') + '</div>' +
     '<form id="login-form">' +
     '<div class="field"><label>' + esc(t('username')) + '</label>' +
-    '<input class="input" name="username" autocomplete="username" required dir="ltr"></div>' +
+    '<span class="input-icon">' + icon('user') +
+    '<input class="input" name="username" autocomplete="username" required dir="ltr" placeholder="admin"></span></div>' +
     '<div class="field"><label>' + esc(t('password')) + '</label>' +
-    '<input class="input" name="password" type="password" autocomplete="current-password" required dir="ltr"></div>' +
+    '<span class="input-icon">' + icon('lock') +
+    '<input class="input" name="password" type="password" autocomplete="current-password" required dir="ltr" placeholder="••••••••"></span></div>' +
     '<div class="field" id="totp-field" style="display:' + (showTotp ? 'block' : 'none') + '">' +
     '<label>' + esc(t('totp')) + '</label>' +
     '<input class="input" name="totp" inputmode="numeric" autocomplete="one-time-code" dir="ltr" placeholder="123456">' +
@@ -1523,6 +1548,9 @@ function renderShell() {
       '" data-route="' + n.route + '" title="' + esc(t(n.label)) + '">' + icon(n.icon) +
       '<span class="nav-label">' + esc(t(n.label)) + '</span></button>' + help(n.route) + '</div>').join('');
   const initial = esc((state.user.username || '?').charAt(0).toUpperCase());
+  const curNav = NAV.find((n) => n.route === state.route) || {};
+  let curGroup = '';
+  for (const n of NAV) { if (n.group) curGroup = n.group; if (n.route === state.route) break; }
   document.getElementById('root').innerHTML =
     '<div class="shell' + (state.collapsed ? ' collapsed' : '') + '">' +
     '<div class="scrim" id="scrim"></div>' +
@@ -1535,7 +1563,10 @@ function renderShell() {
     icon('chev') + '<span class="nav-label">' + esc(t(state.collapsed ? 'expand' : 'collapse')) + '</span></button></div></aside>' +
     '<div class="main"><header class="topbar">' +
     '<button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="' + esc(t('menu')) + '">' + icon('menu') + '</button>' +
-    '<h1>' + esc(t((NAV.find((n) => n.route === state.route) || {}).label || 'dashboard')) + '</h1>' +
+    '<span class="page-ic" aria-hidden="true">' + icon(curNav.icon || 'grid') + '</span>' +
+    '<span class="page-title"><span class="crumb">' + esc(t(curGroup || 'nav_main')) +
+    ' <span class="crumb-sep">/</span> GiksDNS</span>' +
+    '<h1>' + esc(t(curNav.label || 'dashboard')) + '</h1></span>' +
     '<span class="live-status" data-live-status>' +
     '<span class="live-dot" aria-hidden="true"></span>' +
     '<span class="live-status-text"><b data-live-label>' + esc(t('live')) + '</b>' +
@@ -1668,9 +1699,15 @@ function sparkline(rows, key, color) {
   const w = 160, h = 30;
   const pts = vals.map((v, i) =>
     (i / (vals.length - 1) * w).toFixed(1) + ',' + (h - 3 - (v / max) * (h - 7)).toFixed(1)).join(' ');
+  const gid = 'sg' + Math.random().toString(36).slice(2, 8);
+  const last = pts.split(' ').pop().split(',');
   return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true">' +
-    '<polygon points="0,' + h + ' ' + pts + ' ' + w + ',' + h + '" fill="' + color + '" opacity="0.16"/>' +
-    '<polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round"/></svg>';
+    '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="' + color + '" stop-opacity=".38"/>' +
+    '<stop offset="1" stop-color="' + color + '" stop-opacity="0"/></linearGradient></defs>' +
+    '<polygon points="0,' + h + ' ' + pts + ' ' + w + ',' + h + '" fill="url(#' + gid + ')"/>' +
+    '<polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' +
+    '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="3" fill="' + color + '" stroke="rgba(255,255,255,.85)" stroke-width="1.4"/></svg>';
 }
 function deltaHtml(rows, key) {
   const vals = (rows || []).map((r) => Number(r[key]) || 0);
@@ -1698,13 +1735,17 @@ function drawDonut(canvas, rows) {
     return;
   }
   let ang = -Math.PI / 2;
+  const gap = rows.length > 1 ? 0.035 : 0;
   rows.forEach((r, i) => {
     const frac = (Number(r.count) || 0) / total;
     if (!frac) return;
     const end = ang + frac * Math.PI * 2;
+    const a0 = ang + gap / 2, a1 = Math.max(a0, end - gap / 2);
     ctx.beginPath();
-    ctx.arc(cx, cy, rO, ang, end); ctx.arc(cx, cy, rI, end, ang, true); ctx.closePath();
-    ctx.fillStyle = DONUT_COLORS[i % DONUT_COLORS.length]; ctx.fill();
+    ctx.arc(cx, cy, rO, a0, a1); ctx.arc(cx, cy, rI, a1, a0, true); ctx.closePath();
+    ctx.fillStyle = DONUT_COLORS[i % DONUT_COLORS.length];
+    ctx.shadowColor = DONUT_COLORS[i % DONUT_COLORS.length]; ctx.shadowBlur = 9;
+    ctx.fill(); ctx.shadowBlur = 0;
     ang = end;
   });
 }
@@ -1912,21 +1953,41 @@ VIEWS.dashboard = async (el) => {
   const catDonut = donutCard(t('categories_mix'),
     (an && (an.by_category || an.by_result)) || [], null, 'result_mix');
   const bl = sys.blocklist || {};
+  const hour = new Date().getHours();
+  const greetKey = hour < 5 ? 'greet_night' : hour < 12 ? 'greet_morning'
+    : hour < 17 ? 'greet_afternoon' : hour < 21 ? 'greet_evening' : 'greet_night';
+  const svcDown = ['dns_udp', 'dns_tcp', 'panel', 'db'].some((k) =>
+    health[k] === false || health[k] === 'down' || health[k] === 'error' || health[k] === 'offline');
   el.innerHTML =
-    '<div class="toolbar"><span class="badge ok">' + esc(t('live')) + '</span><span class="spacer"></span>' +
-    '<button type="button" class="btn sm" id="dash-refresh">' + icon('refresh') + esc(t('refresh')) + '</button></div>' +
+    '<section class="dash-hero"><div class="dash-hero-main">' +
+    '<h2>' + esc(t(greetKey)) + (state.user && state.user.username
+      ? (state.lang === 'fa' ? '، ' : ', ') + '<span class="ltr">' + esc(state.user.username) + '</span>' : '') + ' 👋</h2>' +
+    '<p>' + esc(t(svcDown ? 'dash_hello_warn' : 'dash_hello_sub')) + '</p>' +
+    '<div class="dash-chips"><span class="pill' + (svcDown ? ' off' : '') + '"><i></i>' +
+    esc(t(svcDown ? 'server_check' : 'server_online')) + '</span>' +
+    '<span class="pill"><i></i>' + esc(t(sys.access_mode === 'whitelist' ? 'access_whitelist' : 'access_public')) + '</span>' +
+    (sys.version ? '<span class="pill plain mono ltr">v' + esc(String(sys.version).replace(/^v/, '')) + '</span>' : '') +
+    '</div></div>' +
+    '<div class="dash-quick"><span class="dash-quick-label">' + esc(t('quick_actions')) + help('palette') + '</span>' +
+    '<div class="dash-quick-btns">' +
+    '<button type="button" class="btn sm primary" data-quick="livelog">' + icon('activity') + esc(t('live_log')) + '</button>' +
+    '<button type="button" class="btn sm" data-quick="subscribers">' + icon('plus') + esc(t('act_add_sub')) + '</button>' +
+    '<button type="button" class="btn sm" data-quick="smart">' + icon('zap') + esc(t('smart')) + '</button>' +
+    '<button type="button" class="btn sm" id="dash-flush">' + icon('refresh') + esc(t('act_flush_cache')) + '</button>' +
+    '<button type="button" class="btn sm" id="dash-refresh">' + icon('refresh') + esc(t('refresh')) + '</button>' +
+    '</div></div></section>' +
     updateBanner(updateInfo) + heroCard(sys, health) +
     '<div class="stats access-stats">' +
-    '<div class="stat"><div class="label">' + icon('shield') + esc(t('access_mode')) + help('access_mode') + '</div>' +
+    '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon('shield') + '</span>' + esc(t('access_mode')) + help('access_mode') + '</div>' +
     '<div class="value small-value">' + esc(t(sys.access_mode === 'whitelist' ? 'access_whitelist' : 'access_public')) + '</div></div>' +
-    '<div class="stat"><div class="label">' + icon('users') + esc(t('subscribers_count')) + help('subscribers') + '</div>' +
+    '<div class="stat"><div class="label"><span class="kpi-ic hue-1">' + icon('users') + '</span>' + esc(t('subscribers_count')) + help('subscribers') + '</div>' +
     '<div class="value">' + num(sys.subscribers_count) + '</div></div>' +
-    '<div class="stat"><div class="label">' + icon('wifi') + esc(t('registered_ips_count')) + help('registered_ips') + '</div>' +
+    '<div class="stat"><div class="label"><span class="kpi-ic hue-2">' + icon('wifi') + '</span>' + esc(t('registered_ips_count')) + help('registered_ips') + '</div>' +
     '<div class="value">' + num(sys.registered_ips_count) + '</div></div>' +
-    '<div class="stat"><div class="label">' + icon('zap') + esc(t('smart_traffic_card')) + help('sni_traffic') + '</div>' +
+    '<div class="stat"><div class="label"><span class="kpi-ic hue-3">' + icon('zap') + '</span>' + esc(t('smart_traffic_card')) + help('sni_traffic') + '</div>' +
     '<div class="value"><span data-kpi="sni_bytes">' + fmtBytes(smart && smart.stats ? smart.stats.sni_bytes_24h : null) + '</span></div></div></div>' +
-    '<div class="stats">' + kpis.map((s) =>
-      '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + help(kpiHelp[kpis.indexOf(s)]) + '</div>' +
+    '<div class="stats">' + kpis.map((s, ki) =>
+      '<div class="stat"><div class="label"><span class="kpi-ic hue-' + (ki % 6) + '">' + icon(s[0]) + '</span>' + esc(s[1]) + help(kpiHelp[ki]) + '</div>' +
       '<div class="value"><span' + (s[5] ? ' data-kpi="' + s[5] + '"' : '') + '>' + esc(s[2]) + '</span>' + s[4] + '</div>' + s[3] + '</div>').join('') + '</div>' +
     '<div class="grid cols-32">' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + help('queries_24h') + '</h2></div>' +
@@ -1972,6 +2033,10 @@ VIEWS.dashboard = async (el) => {
     esc(sys.version || '—') + '</dd><dt>' + esc(t('panel_domain')) + '</dt><dd class="mono ltr">' +
     esc(sys.panel_domain || '—') + '</dd></dl></div></div>';
   document.getElementById('dash-refresh').addEventListener('click', () => renderShell());
+  el.querySelectorAll('[data-quick]').forEach((b) =>
+    b.addEventListener('click', () => goRoute(b.dataset.quick)));
+  const dashFlush = document.getElementById('dash-flush');
+  if (dashFlush) dashFlush.addEventListener('click', () => withBusy(dashFlush, flushCache));
   wireCopyVals(el);
   proto.mount(); catDonut.mount();
   state.chartData = hourly;
@@ -1992,6 +2057,7 @@ function drawChart(rows) {
     const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v);
     return isNaN(d) ? String(v) : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   };
+  let hoverIdx = -1;
   const render = () => {
     const w = canvas.clientWidth, h = 248, dpr = window.devicePixelRatio || 1;
     if (!w) return;
@@ -2041,12 +2107,26 @@ function drawChart(rows) {
         ctx.fillStyle = stroke; ctx.fill();
       });
     };
-    area('count', cAccent, cAccent + '55');
+    area('count', cAccent, cAccent + '66');
     if (rows.some((r) => Number(r.blocked) > 0)) area('blocked', cDanger, cDanger + '44');
     const step = Math.max(1, Math.ceil(rows.length / 10));
     ctx.fillStyle = cText; ctx.textAlign = 'center';
     rows.forEach((r, i) => { if (i % step === 0) ctx.fillText(labelOf(r), X(i), h - 9); });
-    canvas._geom = { padL, iw, X };
+    if (hoverIdx >= 0 && hoverIdx < rows.length) {
+      const hx = X(hoverIdx);
+      ctx.save();
+      ctx.strokeStyle = cAccent3; ctx.globalAlpha = .55; ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + ih); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      [['count', cAccent], ['blocked', cDanger]].forEach((pair) => {
+        ctx.beginPath(); ctx.arc(hx, Y(rows[hoverIdx][pair[0]]), 5, 0, Math.PI * 2);
+        ctx.fillStyle = pair[1]; ctx.shadowColor = pair[1]; ctx.shadowBlur = 10; ctx.fill();
+        ctx.shadowBlur = 0; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      });
+      ctx.restore();
+    }
+    canvas._geom = { padL, iw, X, Y };
     canvas._accent3 = cAccent3;
   };
   render();
@@ -2057,12 +2137,14 @@ function drawChart(rows) {
     const i = Math.round(rel * (rows.length - 1));
     if (i < 0 || i >= rows.length) { tip.style.display = 'none'; return; }
     const r = rows[i];
+    if (i !== hoverIdx) { hoverIdx = i; render(); }
     tip.textContent = labelOf(r) + ' — ' + t('queries') + ': ' + num(r.count) +
       ' · ' + t('blocked') + ': ' + num(r.blocked);
     tip.style.left = canvas._geom.X(i) + 'px';
-    tip.style.top = '34px'; tip.style.display = 'block';
+    tip.style.top = Math.max(30, canvas._geom.Y(r.count) - 8) + 'px';
+    tip.style.display = 'block';
   };
-  canvas.onmouseleave = () => { tip.style.display = 'none'; };
+  canvas.onmouseleave = () => { tip.style.display = 'none'; hoverIdx = -1; render(); };
   if (!drawChart._resizeWired) {
     drawChart._resizeWired = true;
     window.addEventListener('resize', () => {
@@ -3439,6 +3521,13 @@ VIEWS.settings = async (el) => {
       '<button type="button" class="btn" id="alert-test">' + icon('bell') + esc(t('alert_test')) + '</button>' +
       '<button type="button" class="btn" id="cache-flush">' + icon('zap') + esc(t('cache_flush')) + help('cache_flush') + '</button>' +
       '</div></div></div>') +
+    '<div class="card cli-card"><div class="card-head"><h2>' + icon('terminal') + esc(t('cli_about')) + help('cli_menu') + '</h2>' +
+    '<span class="spacer"></span><span class="badge info plain mono ltr">' + esc(t('version')) + ' ' +
+    esc(String((sys && sys.version) || (updateInfo && (updateInfo.current || updateInfo.current_version)) || '0.5.0').replace(/^v/, 'v')) + '</span></div>' +
+    '<h3 class="cli-title">' + esc(t('cli_title')) + help('cli_menu') + '</h3>' +
+    '<p class="small muted" style="margin:.2rem 0 .9rem">' + esc(t('cli_hint')) + '</p>' +
+    '<div class="cli-cmd"><code class="mono ltr">$ giksdns</code>' +
+    '<button type="button" class="btn sm" data-copy-val="giksdns">' + icon('copy') + esc(t('cli_copy')) + '</button></div></div>' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('general_settings')) + help('general_settings') + '</h2>' +
     (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
     '<form id="settings-form">' + settingsFieldsHtml(settings, sys) +

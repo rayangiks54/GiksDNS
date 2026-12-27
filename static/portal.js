@@ -110,10 +110,13 @@ function usageCard() {
 }
 function toast(msg, kind) {
   const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' + kind : ''); el.textContent = msg;
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.innerHTML = '<span class="toast-msg"></span><span class="toast-bar"></span>';
+  el.querySelector('.toast-msg').textContent = msg;
   document.getElementById('toast-root').appendChild(el);
-  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 4500);
+  setTimeout(() => { el.classList.add('leaving'); setTimeout(() => el.remove(), 300); }, 4500);
 }
+const svgIc = (paths) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast(t('copied')); }
   catch (e) {
@@ -214,9 +217,11 @@ function renderLogin(errorMsg) {
   shell('<div class="card"><h2>' + esc(t('title')) + '</h2><p class="muted">' + esc(t('sub')) + '</p>' +
     '<div class="error' + (errorMsg ? ' show' : '') + '">' + esc(errorMsg || '') + '</div>' +
     '<form id="login-form"><div class="field"><label>' + esc(t('username')) + '</label>' +
-    '<input class="input" name="username" autocomplete="username" required dir="ltr"></div>' +
+    '<span class="input-icon">' + svgIc('<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c1-3.6 4-5.4 7.5-5.4s6.5 1.8 7.5 5.4"/>') +
+    '<input class="input" name="username" autocomplete="username" required dir="ltr" placeholder="username"></span></div>' +
     '<div class="field"><label>' + esc(t('password')) + '</label>' +
-    '<input class="input" name="password" type="password" autocomplete="current-password" required dir="ltr"></div>' +
+    '<span class="input-icon">' + svgIc('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>') +
+    '<input class="input" name="password" type="password" autocomplete="current-password" required dir="ltr" placeholder="••••••••"></span></div>' +
     '<button type="submit" class="btn primary big" id="login-btn">' + esc(t('login')) + '</button></form></div>');
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -248,7 +253,7 @@ function renderMe() {
     '<button type="button" class="tab' + (guideTab === k ? ' active' : '') + '" data-guide="' + k + '">' +
     esc(I18N[lang].tabs[k]) + '</button>').join('');
   shell(
-    '<div class="card status-card"><div class="status-icon">' + (me.ip_registered ? '✅' : '❌') + '</div>' +
+    '<div class="card status-card ' + (me.ip_registered ? 'is-ok' : 'is-bad') + '"><div class="status-ring"><div class="status-icon">' + (me.ip_registered ? '✅' : '❌') + '</div></div>' +
     '<div class="muted">' + esc(t('your_ip')) + '</div>' +
     '<div class="status-ip">' + esc(me.current_ip || '—') + '</div>' +
     '<span class="badge ' + (me.ip_registered ? 'ok' : 'bad') + '">' +

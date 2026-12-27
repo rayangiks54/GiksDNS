@@ -4,6 +4,7 @@ backup/migration of the new tables."""
 import http.client
 import json
 import os
+import pathlib
 import sqlite3
 import sys
 import tempfile
@@ -301,7 +302,7 @@ class TestSystem(V040Base):
                     "load_average", "version", "python", "db_size_bytes",
                     "query_log_rows", "cache_entries"):
             self.assertIn(key, data)
-        self.assertEqual(data["version"], "0.4.0")
+        self.assertEqual(data["version"], pathlib.Path("VERSION").read_text().strip())
         self.assertEqual(len(data["load_average"]), 3)
         self.assertGreater(data["memory"]["total_bytes"], 0)
         self.assertGreater(data["disk"]["total_bytes"], 0)
@@ -317,7 +318,7 @@ class TestSystem(V040Base):
             status = 200
 
             def read(self, _n=-1):
-                return b"0.5.0\n"
+                return b"9.9.9\n"
 
             def __enter__(self):
                 return self
@@ -329,7 +330,7 @@ class TestSystem(V040Base):
                         return_value=FakeResp()) as urlopen:
             status, data, _ = self.api("GET", "/api/v1/system/update-check")
             self.assertEqual(status, 200, data)
-            self.assertEqual(data, {"current": "0.4.0", "latest": "0.5.0",
+            self.assertEqual(data, {"current": pathlib.Path("VERSION").read_text().strip(), "latest": "9.9.9",
                                     "update_available": True,
                                     "error": None})
             # Second call served from the 6h cache.
