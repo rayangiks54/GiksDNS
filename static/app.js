@@ -126,6 +126,15 @@ fa: {
   smart_traffic_card:'ترافیک هوشمند ۲۴ ساعت', whitelist_on_note:'حالت «فقط کاربران مجاز» روشن است؛ فقط آی‌پی‌های ثبت‌شده جواب می‌گیرند.',
   api_unavailable:'این بخش هنوز روی سرور فعال نشده است.',
   password_keep:'رمز (خالی = بدون تغییر)', username_hint:'حروف و عدد انگلیسی',
+  live_log:'لاگ زنده', user:'کاربر', protocol:'راه اتصال',
+  cat_normal:'معمولی', cat_blocked:'بلاک‌شده', cat_refused:'ردشده', cat_smart:'هوشمند',
+  cat_cache:'کش', cat_error:'خطا', cat_sni:'عبور از سرور',
+  live_connected:'متصل', live_disconnected:'قطع', live_waiting:'در حال اتصال…',
+  live_pause:'توقف موقت', live_resume:'ادامه', live_autoscroll:'دنبال کردن خودکار',
+  live_search:'جستجو در دامنه…', live_user_filter:'نام کاربر یا آی‌پی…',
+  live_pending:'{x} رویداد جدید منتظر است', live_last_updated:'آخرین به‌روزرسانی',
+  live_offline:'آفلاین', live_all:'همه', live_empty:'هنوز درخواستی ثبت نشده است.',
+  live_no_match:'برای این فیلتر چیزی پیدا نشد.',
 },
 en: {
   app_sub:'DNS & game-server management panel', login:'Sign in', username:'Username', password:'Password',
@@ -250,6 +259,15 @@ en: {
   smart_traffic_card:'Smart traffic (24h)', whitelist_on_note:'“Subscribers only” mode is on; only registered IPs get answers.',
   api_unavailable:'This section is not enabled on the server yet.',
   password_keep:'Password (blank = unchanged)', username_hint:'English letters and numbers',
+  live_log:'Live Log', user:'User', protocol:'Connection',
+  cat_normal:'Normal', cat_blocked:'Blocked', cat_refused:'Refused', cat_smart:'Smart',
+  cat_cache:'Cache', cat_error:'Error', cat_sni:'Via server',
+  live_connected:'Connected', live_disconnected:'Disconnected', live_waiting:'Connecting…',
+  live_pause:'Pause', live_resume:'Resume', live_autoscroll:'Auto-follow',
+  live_search:'Search domain…', live_user_filter:'Username or IP…',
+  live_pending:'{x} new events waiting', live_last_updated:'Last updated',
+  live_offline:'Offline', live_all:'All', live_empty:'No requests yet.',
+  live_no_match:'Nothing matches this filter.',
 }};
 
 /* ============================== state ============================== */
@@ -264,6 +282,15 @@ const state = {
   zones: [], selectedZoneId: null, records: [],
   profiles: [], logTab: 'queries', logLimit: 100, blockFilter: 'all',
   totpSetup: null, chartData: null, analyticsHours: 24, liveTimer: null,
+  /* live layer (v0.3.2) */
+  events: null, eventsConnected: false, eventsRetry: 0, eventsReconnectTimer: null,
+  lastQueryId: null, lastSniId: null, seenQueryIds: new Set(), seenSniIds: new Set(),
+  autoTimer: null, softRefreshing: false, softRefreshFailed: false, softHadFailure: false,
+  viewSeq: 0, lastUpdatedAt: null, liveOnline: true, formBaseline: null,
+  lastToggleAt: 0, dashboardLive: null,
+  liveLog: { entries: [], pending: [], paused: false, autoScroll: true,
+    filter: 'all', search: '', userFilter: '', loaded: false,
+    counters: { all: 0, normal: 0, blocked: 0, refused: 0, smart: 0, cache: 0, error: 0, sni: 0 }, counted: new Set() },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const locale = () => (state.lang === 'fa' ? 'fa-IR' : 'en-US');
@@ -288,6 +315,14 @@ logs:{fa:'گزارش همه درخواست‌های DNS و کارهایی که �
 tools:{fa:'ابزار تست: یک دامنه را امتحان کنید ببینید DNS چه جوابی می‌دهد و پشتیبان بگیرید.',en:'Test tools: try a domain lookup and make backups.'},
 subscribers:{fa:'کاربرانی که اجازه دارند از DNS شما استفاده کنند. هر کاربر نام کاربری و رمز دارد و آی‌پی‌اش را ثبت می‌کند.',en:'People allowed to use your DNS. Each has a username/password and registers their IP.'},
 smart:{fa:'دامنه‌های انتخابی (مثل بازی‌ها یا سرویس‌های خاص) از مسیر سرور شما رد می‌شوند تا بهتر یا بدون محدودیت باز شوند؛ بقیه اینترنت عادی می‌ماند.',en:'Chosen domains route through your server so they open better; the rest stays normal.'},
+livelog:{fa:'هر درخواستی که به DNS شما می‌رسد همین لحظه اینجا دیده می‌شود: چه کاربری، چه دامنه‌ای خواسته و نتیجه‌اش معمولی، بلاک‌شده، ردشده یا هوشمند بوده است.',en:'Every request to your DNS appears here instantly: which user, which domain, and whether it was normal, blocked, refused or smart.'},
+live_log:{fa:'هر درخواستی که به DNS شما می‌رسد همین لحظه اینجا دیده می‌شود: چه کاربری، چه دامنه‌ای خواسته و نتیجه‌اش چه بوده است.',en:'Every request to your DNS appears here instantly: which user, which domain, and its outcome.'},
+live_pause:{fa:'موقتاً نمایش رویدادهای جدید را نگه می‌دارد تا راحت بخوانید؛ رویدادها گم نمی‌شوند و با «ادامه» همه با هم می‌آیند.',en:'Temporarily holds new events so you can read; nothing is lost and Resume shows them all.'},
+live_autoscroll:{fa:'روشن باشد، با آمدن درخواست جدید صفحه خودکار بالای لیست می‌ماند تا تازه‌ترین‌ها را ببینید.',en:'When on, the list stays at the top so you always see the newest requests.'},
+live_filter:{fa:'فقط یک نوع نتیجه را نشان بده: معمولی یعنی جواب عادی گرفته، بلاک‌شده یعنی تبلیغ یا خطرناک بوده، ردشده یعنی اجازه نداشته و هوشمند یعنی از سرور شما رد شده است.',en:'Show one outcome only: normal = answered, blocked = ad/dangerous, refused = not allowed, smart = routed via your server.'},
+live_status:{fa:'وضعیت اتصال زنده پنل به سرور؛ سبز یعنی رویدادها همان لحظه می‌رسند و صفحه‌ها خودکار تازه می‌شوند.',en:'Live connection status; green means events arrive instantly and pages refresh themselves.'},
+live_search:{fa:'اسم دامنه را بنویسید تا فقط درخواست‌های همان دامنه دیده شوند.',en:'Type a domain name to see only requests for it.'},
+live_user_filter:{fa:'نام کاربری اشتراک یا آی‌پی را بنویسید تا فقط درخواست‌های همان کاربر دیده شوند.',en:'Type a subscriber username or IP to see only that user’s requests.'},
 access_mode:{fa:'«عمومی» یعنی هر کسی در اینترنت می‌تواند از DNS شما استفاده کند. «فقط کاربران مجاز» یعنی فقط کسانی که ساخته‌اید و آی‌پی‌شان را ثبت کرده‌اند.',en:'Public = anyone can use your DNS. Whitelist = only subscribers who registered their IP.'},
 portal_link:{fa:'این لینک را برای کاربر بفرستید. آنجا با نام کاربری و رمزش وارد می‌شود، آی‌پی‌اش را با یک دکمه ثبت می‌کند و آموزش اتصال را می‌بیند.',en:'Send this link to a subscriber: they sign in, register their IP with one tap, and see setup guides.'},
 invite_text:{fa:'متن آماده‌ای که می‌توانید کپی کنید و برای کاربر بفرستید؛ فقط نام کاربری و رمزش را جایگزین کنید.',en:'A ready message to copy and send; just fill in their username and password.'},
@@ -317,7 +352,7 @@ result_mix:{fa:'نتیجه جواب‌ها؛ مثلاً موفق، دامنه پ
 qtype_mix:{fa:'نوع سؤال‌ها؛ A یعنی آی‌پی نسخه ۴ و AAAA یعنی نسخه ۶.',en:'Question types; A = IPv4 address, AAAA = IPv6 address.'},
 top_domains:{fa:'دامنه‌هایی که بیشتر از همه از DNS شما پرسیده شده‌اند.',en:'Domains asked about most often.'},
 top_clients:{fa:'آی‌پی‌هایی که بیشتر از همه از DNS شما استفاده کرده‌اند.',en:'IPs that used your DNS the most.'},
-live_feed:{fa:'آخرین درخواست‌های DNS به‌صورت زنده؛ هر ۵ ثانیه تازه می‌شود.',en:'Latest DNS requests, refreshed every 5 seconds.'},
+live_feed:{fa:'آخرین درخواست‌های DNS به‌صورت زنده؛ همان لحظه که درخواست برسد اینجا دیده می‌شود.',en:'Latest DNS requests, shown the moment they arrive.'},
 upstream_health:{fa:'سرورهای کمکی چقدر سریع و سالم جواب می‌دهند؛ عدد کمتر یعنی سریع‌تر.',en:'How fast and healthy the helper servers are; lower is faster.'},
 cache:{fa:'حافظه آماده جواب‌ها؛ باعث می‌شود سؤال‌های تکراری خیلی سریع جواب داده شوند.',en:'Ready memory of answers so repeated questions are answered instantly.'},
 blocklist_stats:{fa:'چند دامنه تبلیغاتی و خطرناک در لیست مسدودسازی هست و آخرین بار کی به‌روز شده.',en:'How many ad/dangerous domains are listed and when it last updated.'},
@@ -454,6 +489,7 @@ const INTRO = {
   security:{fa:'رمز دومرحله‌ای و کلید اتصال برنامه‌های دیگر.',en:'Two-factor codes and keys for other apps.'},
   logs:{fa:'گزارش درخواست‌های DNS و کارهای انجام‌شده در پنل.',en:'DNS request and panel activity logs.'},
   tools:{fa:'یک دامنه را تست کنید یا از تنظیمات پشتیبان بگیرید.',en:'Test a domain or back up your settings.'},
+  livelog:{fa:'هر کاربر همین حالا چه درخواستی زده و نتیجه‌اش چه شده؛ زنده و بدون رفرش.',en:'What each user is requesting right now and its outcome — live, no refresh.'},
 };
 function viewIntro(route) {
   const i = INTRO[route];
@@ -734,8 +770,9 @@ async function api(path, opts) {
     err = (data && data.error) || {};
   }
   if (!res.ok) {
+    if (state.softRefreshing) state.softHadFailure = true;
     if (res.status === 401 && state.user && !opts.noAuthRedirect) {
-      state.user = null; state.csrf = null; renderLogin();
+      state.user = null; state.csrf = null; stopLiveLayer(); renderLogin();
       toast(t('session_expired'), 'error');
     }
     throw new ApiError(err.code || 'http_' + res.status, err.message || ('HTTP ' + res.status), res.status);
@@ -793,6 +830,432 @@ async function readJsonFile(file) {
   return parsed;
 }
 
+
+/* ============================== live layer (SSE + auto-refresh) ============================== */
+const LIVE_CATEGORIES = ['normal', 'blocked', 'refused', 'smart', 'cache', 'error', 'sni'];
+function queryCategory(q) {
+  if (!q) return 'normal';
+  if (q.kind === 'sni' || q.category === 'sni') return 'sni';
+  const cat = String(q.category || '').toLowerCase();
+  if (LIVE_CATEGORIES.includes(cat)) return cat;
+  const result = String(q.result || '').toUpperCase();
+  if (q.blocked || result === 'BLOCKED') return 'blocked';
+  if (/REFUSED|WHITELIST/.test(result)) return 'refused';
+  if (result === 'SMART') return 'smart';
+  if (q.cache_hit || result === 'CACHE') return 'cache';
+  if (/SERVFAIL|FORMERR|ERROR|TIMEOUT/.test(result)) return 'error';
+  return 'normal';
+}
+function liveUserOf(row) {
+  return row.subscriber_name || row.username || row.client_ip || '—';
+}
+function fmtTimeOnly(v) {
+  if (!v) return '—';
+  const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v);
+  return isNaN(d) ? esc(v) : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+function categoryBadge(cat, result) {
+  const cls = { normal: 'ok', blocked: 'bad', refused: 'refused', smart: 'smart',
+    cache: 'cache', error: 'error-cat', sni: 'sni' }[cat] || 'info plain';
+  const title = result && String(result).toUpperCase() !== cat.toUpperCase()
+    ? ' title="' + esc(result) + '"' : '';
+  return '<span class="badge ' + cls + '"' + title + '>' + esc(t('cat_' + cat)) + '</span>';
+}
+function liveRowHtml(row, highlight) {
+  const cat = queryCategory(row);
+  const isSni = row.kind === 'sni' || cat === 'sni';
+  const user = liveUserOf(row);
+  const ip = row.client_ip || '';
+  const domain = isSni ? (row.domain || row.qname) : row.qname;
+  const type = isSni ? 'TCP' : (row.qtype || '—');
+  const proto = isSni ? 'SNI' : String(row.protocol || 'udp').toUpperCase();
+  const latency = isSni
+    ? fmtBytes((Number(row.bytes_up) || 0) + (Number(row.bytes_down) || 0))
+    : (row.latency_ms == null ? '—' : num(Math.round(Number(row.latency_ms) * 10) / 10) + ' ms');
+  const search = (user + ' ' + ip + ' ' + (domain || '') + ' ' + (row.result || '')).toLowerCase();
+  return '<tr class="live-row cat-' + cat + (highlight ? ' new-row' : '') + '"' +
+    ' data-live-id="' + esc((row.kind || 'query') + ':' + row.id) + '"' +
+    ' data-search="' + esc(search) + '">' +
+    '<td class="nowrap" title="' + esc(fmtDate(row.ts)) + '">' + fmtTimeOnly(row.ts) + '</td>' +
+    '<td class="live-user"><b>' + esc(user) + '</b>' +
+      (ip && ip !== user ? '<span class="mono ltr">' + esc(ip) + '</span>' : '') + '</td>' +
+    '<td class="mono ltr live-domain">' + esc(domain || '—') + '</td>' +
+    '<td><span class="tag">' + esc(type) + '</span></td>' +
+    '<td><span class="tag">' + esc(proto) + '</span></td>' +
+    '<td>' + categoryBadge(cat, row.result) + '</td>' +
+    '<td class="nowrap">' + esc(latency) + '</td></tr>';
+}
+function liveTableHead() {
+  return '<thead><tr>' + [t('time'), t('user'), t('domain'), t('type'), t('protocol'), t('status'), t('latency')]
+    .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead>';
+}
+function pruneSeen(set) {
+  while (set.size > 3000) set.delete(set.values().next().value);
+}
+function markUpdated() {
+  state.lastUpdatedAt = Date.now();
+  updateLiveStatus();
+}
+function updateLiveStatus() {
+  const online = state.eventsConnected;
+  document.querySelectorAll('[data-live-status]').forEach((el) => {
+    el.classList.toggle('online', online);
+    el.classList.toggle('offline', !online);
+    const label = el.querySelector('[data-live-label]');
+    if (label) label.textContent = online ? t('live_connected')
+      : (state.user ? t('live_disconnected') : t('live_offline'));
+    const upd = el.querySelector('[data-live-updated]');
+    if (upd) upd.textContent = state.lastUpdatedAt
+      ? t('live_last_updated') + ' ' + fmtTimeOnly(state.lastUpdatedAt / 1000) : '';
+  });
+  const badge = document.getElementById('live-badge');
+  if (badge && state.route === 'dashboard') {
+    badge.textContent = online ? t('live') : t('live_disconnected');
+    badge.className = 'badge ' + (online ? 'ok' : 'warn');
+  }
+}
+function stopLiveEvents() {
+  if (state.eventsReconnectTimer) { clearTimeout(state.eventsReconnectTimer); state.eventsReconnectTimer = null; }
+  if (state.events) { try { state.events.close(); } catch (e) { /* ignore */ } state.events = null; }
+  state.eventsConnected = false;
+  updateLiveStatus();
+}
+function stopLiveLayer() {
+  stopLiveEvents();
+  if (state.autoTimer) { clearInterval(state.autoTimer); state.autoTimer = null; }
+}
+function scheduleEventsReconnect() {
+  if (!state.user || state.eventsReconnectTimer) return;
+  const delay = Math.min(30000, 1000 * Math.pow(2, Math.min(state.eventsRetry, 5)));
+  state.eventsRetry += 1;
+  state.eventsReconnectTimer = setTimeout(() => {
+    state.eventsReconnectTimer = null;
+    startLiveEvents();
+  }, delay);
+}
+function startLiveEvents() {
+  if (!state.user || state.events || typeof EventSource === 'undefined') {
+    if (typeof EventSource === 'undefined') { state.eventsConnected = false; updateLiveStatus(); }
+    return;
+  }
+  const params = new URLSearchParams();
+  if (state.lastQueryId != null) params.set('last_query_id', state.lastQueryId);
+  if (state.lastSniId != null) params.set('last_sni_id', state.lastSniId);
+  const url = '/api/v1/events' + (params.toString() ? '?' + params.toString() : '');
+  let source;
+  try { source = new EventSource(url); } catch (e) { scheduleEventsReconnect(); return; }
+  state.events = source;
+  const parse = (e) => { try { return JSON.parse(e.data); } catch (err) { return null; } };
+  source.onopen = () => {
+    if (state.events !== source) return;
+    state.eventsConnected = true;
+    state.eventsRetry = 0;
+    state.liveOnline = true;
+    markUpdated();
+  };
+  source.addEventListener('hello', (e) => {
+    const data = parse(e) || {};
+    /* On first connect, adopt the server's cursors. On reconnect, keep ours
+       so replayed events are not skipped; dedupe handles overlap. */
+    if (state.lastQueryId == null && data.last_query_id != null) state.lastQueryId = Number(data.last_query_id);
+    if (state.lastSniId == null && data.last_sni_id != null) state.lastSniId = Number(data.last_sni_id);
+    state.eventsConnected = true;
+    state.eventsRetry = 0;
+    markUpdated();
+  });
+  source.addEventListener('query', (e) => {
+    const data = parse(e);
+    if (data) handleQueryEvent(data);
+  });
+  source.addEventListener('sni', (e) => {
+    const data = parse(e);
+    if (data) handleSniEvent(data);
+  });
+  source.onmessage = (e) => {
+    const data = parse(e);
+    if (!data) return;
+    if (data.type === 'query' || data.qname) handleQueryEvent(data);
+    else if (data.type === 'sni' || data.domain) handleSniEvent(data);
+  };
+  source.onerror = () => {
+    if (state.events !== source) return;
+    state.eventsConnected = false;
+    updateLiveStatus();
+    try { source.close(); } catch (e) { /* ignore */ }
+    if (state.events === source) state.events = null;
+    /* If the session died, stop instead of reconnect-looping. */
+    fetch('/api/v1/auth/me', { credentials: 'same-origin' }).then((res) => {
+      if (res.status === 401 && state.user) {
+        state.user = null; state.csrf = null;
+        stopLiveLayer();
+        renderLogin();
+        toast(t('session_expired'), 'error');
+      } else scheduleEventsReconnect();
+    }).catch(() => scheduleEventsReconnect());
+  };
+}
+function countLiveEntry(entry) {
+  const ll = state.liveLog;
+  const cat = queryCategory(entry);
+  ll.counters.all += 1;
+  if (ll.counters[cat] != null) ll.counters[cat] += 1;
+}
+function liveEntryMatches(entry) {
+  const ll = state.liveLog;
+  const cat = queryCategory(entry);
+  if (ll.filter !== 'all' && cat !== ll.filter) return false;
+  if (entry.kind === 'sni' && ll.filter !== 'all') return false;
+  const hay = ((entry.subscriber_name || '') + ' ' + (entry.username || '') + ' ' +
+    (entry.client_ip || '') + ' ' + (entry.qname || entry.domain || '') + ' ' +
+    (entry.result || '')).toLowerCase();
+  if (ll.search && !hay.includes(ll.search.toLowerCase())) return false;
+  if (ll.userFilter && !hay.includes(ll.userFilter.toLowerCase())) return false;
+  return true;
+}
+function sortLiveEntries() {
+  state.liveLog.entries.sort((a, b) =>
+    ((Number(b.ts) || 0) - (Number(a.ts) || 0)) || ((Number(b.id) || 0) - (Number(a.id) || 0)));
+}
+function addLiveEntry(entry, counted) {
+  const ll = state.liveLog;
+  if (counted) countLiveEntry(entry);
+  if (ll.paused && state.route === 'livelog') {
+    ll.pending.unshift(entry);
+    ll.pending = ll.pending.slice(0, 300);
+    updateLiveLogChrome();
+    return;
+  }
+  ll.entries.unshift(entry);
+  sortLiveEntries();
+  ll.entries = ll.entries.slice(0, 300);
+  if (state.route === 'livelog') prependLiveLogRow(entry);
+}
+function updateLiveLogChrome() {
+  const ll = state.liveLog;
+  document.querySelectorAll('[data-live-count]').forEach((el) => {
+    el.textContent = num(ll.counters[el.dataset.liveCount] || 0);
+  });
+  const pending = document.getElementById('live-pending');
+  if (pending) {
+    pending.textContent = ll.pending.length
+      ? t('live_pending').replace('{x}', num(ll.pending.length)) : '';
+    pending.style.display = ll.pending.length ? '' : 'none';
+  }
+  const pauseBtn = document.getElementById('live-pause-btn');
+  if (pauseBtn) pauseBtn.textContent = ll.paused ? t('live_resume') : t('live_pause');
+  updateLiveStatus();
+}
+function renderLiveLogRows() {
+  const tbody = document.getElementById('live-log-body');
+  if (!tbody) return;
+  const rows = state.liveLog.entries.filter(liveEntryMatches).slice(0, 300);
+  tbody.innerHTML = rows.length
+    ? rows.map((r) => liveRowHtml(r)).join('')
+    : '<tr><td colspan="7"><div class="empty">' + esc(state.liveLog.entries.length ? t('live_no_match') : t('live_empty')) + '</div></td></tr>';
+  updateLiveLogChrome();
+}
+function prependLiveLogRow(entry) {
+  const tbody = document.getElementById('live-log-body');
+  if (!tbody) { updateLiveLogChrome(); return; }
+  if (!liveEntryMatches(entry)) { updateLiveLogChrome(); return; }
+  const empty = tbody.querySelector('td[colspan]');
+  if (empty) tbody.innerHTML = '';
+  tbody.insertAdjacentHTML('afterbegin', liveRowHtml(entry, true));
+  while (tbody.rows.length > 300) tbody.deleteRow(-1);
+  const wrap = document.getElementById('live-log-wrap');
+  if (wrap && state.liveLog.autoScroll) wrap.scrollTop = 0;
+  updateLiveLogChrome();
+}
+function setKpi(key, text) {
+  const el = document.querySelector('[data-kpi="' + key + '"]');
+  if (el) el.textContent = text;
+}
+function handleQueryEvent(q) {
+  const id = q.id != null ? Number(q.id) : null;
+  if (id != null) {
+    if (state.seenQueryIds.has(id)) return;
+    state.seenQueryIds.add(id); pruneSeen(state.seenQueryIds);
+    if (state.lastQueryId == null || id > state.lastQueryId) state.lastQueryId = id;
+  }
+  const entry = Object.assign({ kind: 'query' }, q, { category: queryCategory(q) });
+  if (id != null) state.liveLog.counted.add('query:' + id);
+  addLiveEntry(entry, true);
+  markUpdated();
+  /* dashboard: prepend feed row + bump KPI counters, no rerender */
+  if (state.route === 'dashboard') {
+    const tbody = document.getElementById('dash-feed-body');
+    if (tbody) {
+      const empty = tbody.querySelector('td[colspan]');
+      if (empty) tbody.innerHTML = '';
+      tbody.insertAdjacentHTML('afterbegin', liveRowHtml(entry, true));
+      while (tbody.rows.length > 12) tbody.deleteRow(-1);
+    }
+    const dl = state.dashboardLive;
+    if (dl) {
+      dl.queries += 1;
+      if (entry.category === 'blocked') dl.blocked += 1;
+      dl.cacheTotal += 1;
+      if (entry.cache_hit || entry.category === 'cache') dl.cacheHits += 1;
+      if (entry.latency_ms != null && isFinite(Number(entry.latency_ms))) {
+        dl.latencySum += Number(entry.latency_ms); dl.latencyCount += 1;
+      }
+      setKpi('queries', num(dl.queries));
+      setKpi('blocked', num(dl.blocked));
+      if (dl.cacheTotal) setKpi('cache', pct(dl.cacheHits / dl.cacheTotal));
+      if (dl.latencyCount) setKpi('latency', num(Math.round(dl.latencySum / dl.latencyCount)) + ' ms');
+    }
+  }
+}
+function handleSniEvent(ev) {
+  const id = ev.id != null ? Number(ev.id) : null;
+  if (id != null) {
+    if (state.seenSniIds.has(id)) return;
+    state.seenSniIds.add(id); pruneSeen(state.seenSniIds);
+    if (state.lastSniId == null || id > state.lastSniId) state.lastSniId = id;
+  }
+  const entry = Object.assign({ kind: 'sni', category: 'sni' }, ev);
+  if (id != null) state.liveLog.counted.add('sni:' + id);
+  addLiveEntry(entry, true);
+  markUpdated();
+  if (state.route === 'dashboard' && state.dashboardLive) {
+    state.dashboardLive.sniBytes += (Number(ev.bytes_up) || 0) + (Number(ev.bytes_down) || 0);
+    setKpi('sni_bytes', fmtBytes(state.dashboardLive.sniBytes));
+  }
+}
+/* ---- soft auto-refresh: update the current view in place ---- */
+function controlKey(el, index) {
+  return el.id || ((el.name || el.type || 'control') + ':' + index);
+}
+function captureViewState(el) {
+  const controls = {};
+  el.querySelectorAll('input,select,textarea').forEach((c, i) => {
+    if (c.type === 'file' || c.readOnly) return;
+    controls[controlKey(c, i)] = {
+      value: c.value, checked: c.checked,
+      selStart: c.selectionStart, selEnd: c.selectionEnd,
+      focused: document.activeElement === c,
+    };
+  });
+  const scrolls = {};
+  el.querySelectorAll('.live-feed,.table-wrap,[data-preserve-scroll]').forEach((n, i) => {
+    scrolls[n.id || ('scroll:' + i)] = { top: n.scrollTop, left: n.scrollLeft };
+  });
+  return { controls, scrolls, winY: window.scrollY, winX: window.scrollX };
+}
+function restoreViewState(el, snap) {
+  if (!snap) return;
+  el.querySelectorAll('input,select,textarea').forEach((c, i) => {
+    const saved = snap.controls[controlKey(c, i)];
+    if (!saved || c.type === 'file' || c.readOnly) return;
+    if (c.type === 'checkbox' || c.type === 'radio') c.checked = saved.checked;
+    else if (c.value !== saved.value) {
+      c.value = saved.value;
+      /* re-apply client-side search/filter handlers */
+      if (c.type === 'search' || /search/i.test(c.id || '')) {
+        c.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    if (saved.focused && document.activeElement !== c) {
+      try {
+        c.focus({ preventScroll: true });
+        if (saved.selStart != null && c.setSelectionRange) c.setSelectionRange(saved.selStart, saved.selEnd);
+      } catch (e) { /* ignore */ }
+    }
+  });
+  el.querySelectorAll('.live-feed,.table-wrap,[data-preserve-scroll]').forEach((n, i) => {
+    const saved = snap.scrolls[n.id || ('scroll:' + i)];
+    if (saved) { n.scrollTop = saved.top; n.scrollLeft = saved.left; }
+  });
+  window.scrollTo(snap.winX, snap.winY);
+}
+function captureFormBaseline(el) {
+  const base = {};
+  el.querySelectorAll('form input,form select,form textarea').forEach((c, i) => {
+    if (c.type === 'file' || c.readOnly) return;
+    base[controlKey(c, i)] = (c.type === 'checkbox' || c.type === 'radio') ? c.checked : c.value;
+  });
+  state.formBaseline = base;
+}
+function formIsDirty(el) {
+  if (!state.formBaseline) return false;
+  let dirty = false;
+  el.querySelectorAll('form input,form select,form textarea').forEach((c, i) => {
+    if (dirty || c.type === 'file' || c.readOnly) return;
+    const key = controlKey(c, i);
+    if (!(key in state.formBaseline)) return;
+    const now = (c.type === 'checkbox' || c.type === 'radio') ? c.checked : c.value;
+    if (String(now) !== String(state.formBaseline[key])) dirty = true;
+  });
+  return dirty;
+}
+function softRefreshBlocked(el) {
+  if (!state.user || document.hidden || state.softRefreshing) return true;
+  if (state.route === 'livelog') return true; /* SSE-driven, never rerender */
+  const modal = document.getElementById('modal-root');
+  if (modal && modal.children.length) return true;
+  const active = document.activeElement;
+  if (active && el.contains(active) &&
+      /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return true;
+  if (el.querySelector('[data-busy],.busy')) return true;
+  if (Date.now() - state.lastToggleAt < 2500) return true;
+  if (formIsDirty(el)) return true;
+  return false;
+}
+async function softRefreshView() {
+  const el = document.getElementById('view');
+  if (!el || softRefreshBlocked(el)) return;
+  const route = state.route;
+  const snap = captureViewState(el);
+  state.softRefreshing = true;
+  state.softRefreshFailed = false;
+  state.softHadFailure = false;
+  try {
+    await (VIEWS[route] || VIEWS.dashboard)(el);
+    if (!el.isConnected || state.route !== route) return;
+    if (state.softRefreshFailed) {
+      /* viewError kept the old DOM; just flag offline */
+      state.liveOnline = false;
+      updateLiveStatus();
+      return;
+    }
+    restoreViewState(el, snap);
+    captureFormBaseline(el);
+    state.liveOnline = !state.softHadFailure;
+    markUpdated();
+  } catch (e) {
+    state.liveOnline = false;
+    updateLiveStatus();
+  } finally {
+    state.softRefreshing = false;
+  }
+}
+function startAutoRefresh() {
+  if (state.autoTimer || !state.user) return;
+  state.autoTimer = setInterval(() => { softRefreshView(); }, 8000);
+}
+document.addEventListener('change', (e) => {
+  const c = e.target;
+  if (c && c.type === 'checkbox') {
+    state.lastToggleAt = Date.now();
+    /* standalone toggles (smart/subscriber) save immediately: not "dirty" */
+    if (!c.closest('form') && state.formBaseline) {
+      const el = document.getElementById('view');
+      if (el) {
+        el.querySelectorAll('form input').forEach((x, i) => {
+          if (x === c) state.formBaseline[controlKey(x, i)] = c.checked;
+        });
+      }
+    }
+  }
+}, true);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.user) {
+    startLiveEvents();
+    softRefreshView();
+  }
+  updateLiveStatus();
+});
+
 /* ============================== theme / language ============================== */
 function applyPrefs() {
   document.documentElement.dataset.theme = state.theme;
@@ -819,6 +1282,7 @@ const prefButtons = () =>
 
 /* ============================== login ============================== */
 function renderLogin(errorMsg, showTotp) {
+  stopLiveLayer();
   document.getElementById('root').innerHTML =
     '<div class="login-wrap"><div class="radar" aria-hidden="true"><span class="sweep"></span>' +
     '<span class="ring"></span><span class="ring"></span><span class="ring"></span><span class="ring"></span></div>' +
@@ -883,6 +1347,7 @@ const NAV = [
   { group: 'nav_overview' },
   { route: 'dashboard', icon: 'grid', label: 'dashboard' },
   { route: 'analytics', icon: 'chart', label: 'analytics' },
+  { route: 'livelog', icon: 'activity', label: 'live_log' },
   { group: 'nav_dns' },
   { route: 'zones', icon: 'globe', label: 'zones' },
   { route: 'games', icon: 'game', label: 'games' },
@@ -904,7 +1369,6 @@ const VIEWS = {}; /* filled below */
 function renderShell() {
   if (!state.user) return renderLogin();
   if (state.route === 'users' && !isAdmin()) state.route = 'dashboard';
-  if (state.liveTimer) { clearInterval(state.liveTimer); state.liveTimer = null; }
   const nav = NAV.filter((n) => !n.admin || isAdmin()).map((n) => n.group
     ? '<div class="nav-group">' + esc(t(n.group)) + '</div>'
     : '<div class="nav-row"><button type="button" class="nav-item' + (state.route === n.route ? ' active' : '') +
@@ -920,8 +1384,11 @@ function renderShell() {
     '<button type="button" class="nav-item" id="logout-btn">' + icon('logout') + esc(t('logout')) + '</button></div></aside>' +
     '<div class="main"><header class="topbar">' +
     '<button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="' + esc(t('menu')) + '">' + icon('menu') + '</button>' +
-    '<span class="live-dot" aria-hidden="true"></span>' +
     '<h1>' + esc(t((NAV.find((n) => n.route === state.route) || {}).label || 'dashboard')) + '</h1>' +
+    '<span class="live-status" data-live-status>' +
+    '<span class="live-dot" aria-hidden="true"></span>' +
+    '<span class="live-status-text"><b data-live-label>' + esc(t('live')) + '</b>' +
+    '<span class="live-updated" data-live-updated></span></span>' + help('live_status') + '</span>' +
     '<span class="spacer"></span>' +
     (canWrite() ? '' : '<span class="badge warn plain">' + esc(t('role_viewer')) + '</span>') +
     prefButtons() + '</header>' +
@@ -941,13 +1408,27 @@ function renderShell() {
   document.getElementById('logout-btn').addEventListener('click', async () => {
     try { await api('/api/v1/auth/logout', { method: 'POST', body: {} }); } catch (e) { /* still log out locally */ }
     state.user = null; state.csrf = null; state.totpSetup = null;
-    if (state.liveTimer) { clearInterval(state.liveTimer); state.liveTimer = null; }
+    stopLiveLayer();
     renderLogin();
   });
+  startLiveEvents();
+  startAutoRefresh();
+  updateLiveStatus();
   const view = VIEWS[state.route] || VIEWS.dashboard;
-  view(document.getElementById('view')).catch(toastErr);
+  const viewEl = document.getElementById('view');
+  const seq = ++state.viewSeq;
+  const route = state.route;
+  view(viewEl).then(() => {
+    if (seq !== state.viewSeq || state.route !== route || !viewEl.isConnected) return;
+    captureFormBaseline(viewEl);
+    markUpdated();
+  }).catch(toastErr);
 }
 const viewError = (el, e) => {
+  if (state.softRefreshing && el.innerHTML && !el.querySelector('.spinner')) {
+    state.softRefreshFailed = true; /* keep previous data + listeners */
+    return;
+  }
   el.innerHTML = '<div class="card"><div class="empty">' + icon('ban') + '<div>' + esc(e.message || t('network_error')) + '</div></div></div>';
 };
 const emptyHtml = (msg) => '<div class="empty">' + icon('inbox') + '<div>' + esc(msg || t('empty')) + '</div></div>';
@@ -981,19 +1462,8 @@ function statusBadge(v) {
 }
 function queriesTable(rows) {
   if (!rows || !rows.length) return emptyHtml();
-  return '<div class="table-wrap"><table><thead><tr>' +
-    [t('time'), t('client'), t('domain'), t('type'), t('result'), t('cache'), t('latency')]
-      .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
-    rows.map((q) => '<tr>' +
-      '<td class="nowrap">' + fmtDate(q.ts) + '</td>' +
-      '<td class="mono ltr">' + esc(q.client_ip) + '</td>' +
-      '<td class="mono ltr">' + esc(q.qname) + '</td>' +
-      '<td><span class="tag">' + esc(q.qtype) + '</span></td>' +
-      '<td>' + (q.blocked
-        ? '<span class="badge bad">' + esc(t('blocked')) + '</span>'
-        : '<span class="badge info plain">' + esc(q.result || '—') + '</span>') + '</td>' +
-      '<td>' + (q.cache_hit ? '<span class="badge ok">' + esc(t('hit')) + '</span>' : '<span class="muted">' + esc(t('miss')) + '</span>') + '</td>' +
-      '<td class="nowrap">' + (q.latency_ms == null ? '—' : num(q.latency_ms) + ' ms') + '</td></tr>').join('') +
+  return '<div class="table-wrap"><table>' + liveTableHead() + '<tbody>' +
+    rows.map((q) => liveRowHtml(Object.assign({ kind: 'query' }, q))).join('') +
     '</tbody></table></div>';
 }
 function rankList(rows, keyName) {
@@ -1174,18 +1644,33 @@ VIEWS.dashboard = async (el) => {
   const kpiHelp = ['queries_24','blocked_24','cache_hit','avg_latency','unique_clients','zones_total','game_servers','uptime'];
   const kpis = [
     ['activity', t('queries_24'), num(aTot.queries != null ? aTot.queries : tot.queries_today),
-      sparkline(hourly, 'count', '#5865f2'), deltaHtml(hourly, 'count')],
+      sparkline(hourly, 'count', '#5865f2'), deltaHtml(hourly, 'count'), 'queries'],
     ['ban', t('blocked_24'), num(aTot.blocked != null ? aTot.blocked : tot.blocked_today),
-      sparkline(hourly, 'blocked', '#f08a6b'), deltaHtml(hourly, 'blocked')],
-    ['zap', t('cache_hit'), pct(hitRate), '', ''],
+      sparkline(hourly, 'blocked', '#f08a6b'), deltaHtml(hourly, 'blocked'), 'blocked'],
+    ['zap', t('cache_hit'), pct(hitRate), '', '', 'cache'],
     ['gauge', t('avg_latency'),
-      (aTot.avg_latency_ms != null ? num(Math.round(aTot.avg_latency_ms)) + ' ms' : '—'), '', ''],
-    ['users', t('unique_clients'), num(aTot.unique_clients), '', ''],
+      (aTot.avg_latency_ms != null ? num(Math.round(aTot.avg_latency_ms)) + ' ms' : '—'), '', '', 'latency'],
+    ['users', t('unique_clients'), num(aTot.unique_clients), '', '', 'unique'],
     ['globe', t('zones_total') + ' / ' + t('records_total'),
-      num(tot.zones) + ' / ' + num(tot.records), '', ''],
-    ['game', t('game_servers'), num(tot.game_servers), '', ''],
-    ['refresh', t('uptime'), fmtUptime(sys.uptime_s != null ? sys.uptime_s : sys.uptime_seconds), '', ''],
+      num(tot.zones) + ' / ' + num(tot.records), '', '', ''],
+    ['game', t('game_servers'), num(tot.game_servers), '', '', ''],
+    ['refresh', t('uptime'), fmtUptime(sys.uptime_s != null ? sys.uptime_s : sys.uptime_seconds), '', '', ''],
   ];
+  /* base counters that SSE events bump in place between soft refreshes */
+  const baseQueries = Number(aTot.queries != null ? aTot.queries : tot.queries_today) || 0;
+  const hitRatio = hitRate == null ? null : (Number(hitRate) <= 1 ? Number(hitRate) : Number(hitRate) / 100);
+  state.dashboardLive = {
+    queries: baseQueries,
+    blocked: Number(aTot.blocked != null ? aTot.blocked : tot.blocked_today) || 0,
+    cacheTotal: baseQueries,
+    cacheHits: hitRatio == null ? 0 : Math.round(hitRatio * baseQueries),
+    latencySum: (Number(aTot.avg_latency_ms) || 0) * baseQueries,
+    latencyCount: aTot.avg_latency_ms != null ? baseQueries : 0,
+    sniBytes: Number(smart && smart.stats ? smart.stats.sni_bytes_24h : 0) || 0,
+  };
+  (d.recent_queries || []).forEach((q) => {
+    if (q && q.id != null) state.seenQueryIds.add(Number(q.id));
+  });
   const proto = donutCard(t('protocol_mix'), an && an.by_protocol, null, 'protocol_mix');
   const bl = sys.blocklist || {};
   el.innerHTML =
@@ -1200,10 +1685,10 @@ VIEWS.dashboard = async (el) => {
     '<div class="stat"><div class="label">' + icon('wifi') + esc(t('registered_ips_count')) + help('registered_ips') + '</div>' +
     '<div class="value">' + num(sys.registered_ips_count) + '</div></div>' +
     '<div class="stat"><div class="label">' + icon('zap') + esc(t('smart_traffic_card')) + help('sni_traffic') + '</div>' +
-    '<div class="value">' + fmtBytes(smart && smart.stats ? smart.stats.sni_bytes_24h : null) + '</div></div></div>' +
+    '<div class="value"><span data-kpi="sni_bytes">' + fmtBytes(smart && smart.stats ? smart.stats.sni_bytes_24h : null) + '</span></div></div></div>' +
     '<div class="stats">' + kpis.map((s) =>
       '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + help(kpiHelp[kpis.indexOf(s)]) + '</div>' +
-      '<div class="value">' + esc(s[2]) + s[4] + '</div>' + s[3] + '</div>').join('') + '</div>' +
+      '<div class="value"><span' + (s[5] ? ' data-kpi="' + s[5] + '"' : '') + '>' + esc(s[2]) + '</span>' + s[4] + '</div>' + s[3] + '</div>').join('') + '</div>' +
     '<div class="grid cols-32">' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + help('queries_24h') + '</h2></div>' +
     '<div class="chart-box"><canvas id="qchart" height="248"></canvas><div class="chart-tip" id="chart-tip"></div></div>' +
@@ -1221,7 +1706,12 @@ VIEWS.dashboard = async (el) => {
     rankList((an && an.top_clients) || d.top_clients, 'client_ip') + '</div></div>' +
     '<div class="section-title">' + icon('activity') + esc(t('live_feed')) +
     '<span class="badge ok" id="live-badge">' + esc(t('live')) + '</span></div>' +
-    '<div class="card"><div class="live-feed" id="live-feed">' + queriesTable(d.recent_queries) + '</div></div>' +
+    '<div class="card"><div class="live-feed" id="live-feed" data-preserve-scroll>' +
+    '<div class="table-wrap"><table>' + liveTableHead() + '<tbody id="dash-feed-body">' +
+    ((d.recent_queries || []).length
+      ? d.recent_queries.slice(0, 12).map((q) => liveRowHtml(Object.assign({ kind: 'query' }, q))).join('')
+      : '<tr><td colspan="7"><div class="empty">' + esc(t('live_empty')) + '</div></td></tr>') +
+    '</tbody></table></div></div></div>' +
     '<div class="section-title">' + icon('server') + esc(t('upstream_health')) + help('upstream_health') + '</div>' +
     '<div class="card">' + upstreamCards(sys.upstreams) + '</div>' +
     '<div class="grid cols-3">' +
@@ -1246,30 +1736,6 @@ VIEWS.dashboard = async (el) => {
   proto.mount();
   state.chartData = hourly;
   drawChart(hourly);
-  /* live feed: refresh every 5s, pause while tab hidden */
-  let lastTop = d.recent_queries && d.recent_queries[0]
-    ? JSON.stringify(d.recent_queries[0]) : '';
-  if (state.liveTimer) clearInterval(state.liveTimer);
-  state.liveTimer = setInterval(async () => {
-    const badge = document.getElementById('live-badge');
-    if (document.hidden) {
-      if (badge) { badge.textContent = t('paused'); badge.className = 'badge warn'; }
-      return;
-    }
-    if (badge) { badge.textContent = t('live'); badge.className = 'badge ok'; }
-    try {
-      const rows = items(await api('/api/v1/queries?limit=12'));
-      const feed = document.getElementById('live-feed');
-      if (!feed || state.route !== 'dashboard') return;
-      const top = rows[0] ? JSON.stringify(rows[0]) : '';
-      if (top !== lastTop) {
-        lastTop = top;
-        feed.innerHTML = queriesTable(rows);
-        const first = feed.querySelector('tbody tr');
-        if (first) first.classList.add('new-row');
-      }
-    } catch (e) { /* keep last feed */ }
-  }, 5000);
 };
 function drawChart(rows) {
   const canvas = document.getElementById('qchart');
@@ -2044,6 +2510,128 @@ VIEWS.security = async (el) => {
   });
 };
 
+
+/* ============================== live log ============================== */
+VIEWS.livelog = async (el) => {
+  const ll = state.liveLog;
+  const filters = ['all', 'normal', 'blocked', 'refused', 'smart'];
+  const counterCats = ['all', 'normal', 'blocked', 'refused', 'smart', 'cache', 'error', 'sni'];
+  el.innerHTML =
+    '<div class="card live-log-card"><div class="card-head"><h2>' + esc(t('live_log')) + help('live_log') + '</h2>' +
+    '<span class="live-status" data-live-status><span class="live-dot" aria-hidden="true"></span>' +
+    '<span class="live-status-text"><b data-live-label>' + esc(t('live_waiting')) + '</b>' +
+    '<span class="live-updated" data-live-updated></span></span>' + help('live_status') + '</span>' +
+    '<span class="spacer"></span>' +
+    '<span class="badge warn" id="live-pending" style="display:none"></span>' +
+    '<button type="button" class="btn sm" id="live-pause-btn">' +
+    esc(ll.paused ? t('live_resume') : t('live_pause')) + '</button>' + help('live_pause') +
+    '<label class="check live-autoscroll"><input type="checkbox" id="live-autoscroll"' +
+    (ll.autoScroll ? ' checked' : '') + '> ' + esc(t('live_autoscroll')) + '</label>' + help('live_autoscroll') +
+    '</div>' +
+    '<div class="live-counters">' + counterCats.map((cat) =>
+      '<button type="button" class="live-counter cat-' + cat +
+      (ll.filter === cat || (cat === 'all' && ll.filter === 'all') ? ' active' : '') +
+      '" data-live-filter="' + cat + '"><span>' +
+      esc(cat === 'all' ? t('live_all') : t('cat_' + cat)) + '</span>' +
+      '<b data-live-count="' + cat + '">' + num(ll.counters[cat] || 0) + '</b></button>').join('') +
+    help('live_filter') + '</div>' +
+    '<div class="toolbar live-toolbar"><span class="tabs">' + filters.map((f) =>
+      '<button type="button" class="tab' + (ll.filter === f ? ' active' : '') +
+      '" data-live-filter="' + f + '">' + esc(f === 'all' ? t('live_all') : t('cat_' + f)) + '</button>').join('') +
+    '</span>' +
+    '<input class="input" id="live-search" type="search" placeholder="' + esc(t('live_search')) +
+    '" value="' + esc(ll.search) + '">' + help('live_search') +
+    '<input class="input" id="live-user-filter" type="search" placeholder="' + esc(t('live_user_filter')) +
+    '" value="' + esc(ll.userFilter) + '">' + help('live_user_filter') +
+    '</div>' +
+    '<div class="table-wrap live-log-wrap" id="live-log-wrap"><table>' + liveTableHead() +
+    '<tbody id="live-log-body"></tbody></table></div></div>';
+  renderLiveLogRows();
+  updateLiveStatus();
+
+  let fetchSeq = 0;
+  const loadInitial = async () => {
+    const seq = ++fetchSeq;
+    const params = new URLSearchParams({ limit: '100' });
+    if (ll.filter !== 'all') params.set('category', ll.filter);
+    if (ll.search) params.set('q', ll.search);
+    const cursorBefore = state.lastQueryId;
+    try {
+      const rows = items(await api('/api/v1/queries?' + params.toString()));
+      if (seq !== fetchSeq || state.route !== 'livelog') return;
+      const existing = new Set(ll.entries.map((e) => (e.kind || 'query') + ':' + e.id));
+      rows.forEach((q) => {
+        const entry = Object.assign({ kind: 'query' }, q, { category: queryCategory(q) });
+        const key = 'query:' + entry.id;
+        if (entry.id != null && state.lastQueryId == null) state.lastQueryId = Number(entry.id);
+        if (!existing.has(key)) {
+          ll.entries.push(entry);
+          existing.add(key);
+          /* Count first-load rows and genuinely new rows; older rows pulled
+             in by a category/search filter do not inflate the counters. */
+          if (!ll.counted.has(key) &&
+              (!ll.loaded || cursorBefore == null || Number(entry.id) > cursorBefore)) {
+            ll.counted.add(key);
+            countLiveEntry(entry);
+          }
+        }
+        if (entry.id != null) state.seenQueryIds.add(Number(entry.id));
+      });
+      sortLiveEntries();
+      ll.entries = ll.entries.slice(0, 300);
+      ll.loaded = true;
+      renderLiveLogRows();
+      markUpdated();
+    } catch (e) {
+      if (state.route === 'livelog') { state.liveOnline = false; updateLiveStatus(); }
+    }
+  };
+  let searchTimer = null;
+  const queueLoad = () => {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadInitial, 400);
+  };
+  el.querySelectorAll('[data-live-filter]').forEach((b) => b.addEventListener('click', () => {
+    ll.filter = b.dataset.liveFilter;
+    el.querySelectorAll('[data-live-filter]').forEach((x) =>
+      x.classList.toggle('active', x.dataset.liveFilter === ll.filter));
+    renderLiveLogRows();
+    loadInitial();
+  }));
+  const search = document.getElementById('live-search');
+  search.addEventListener('input', () => {
+    ll.search = search.value.trim();
+    renderLiveLogRows();
+    queueLoad();
+  });
+  const userFilter = document.getElementById('live-user-filter');
+  userFilter.addEventListener('input', () => {
+    ll.userFilter = userFilter.value.trim();
+    renderLiveLogRows();
+  });
+  document.getElementById('live-pause-btn').addEventListener('click', () => {
+    ll.paused = !ll.paused;
+    if (!ll.paused && ll.pending.length) {
+      ll.entries = ll.pending.concat(ll.entries);
+      ll.pending = [];
+      sortLiveEntries();
+      ll.entries = ll.entries.slice(0, 300);
+      renderLiveLogRows();
+      const wrap = document.getElementById('live-log-wrap');
+      if (wrap && ll.autoScroll) wrap.scrollTop = 0;
+    }
+    updateLiveLogChrome();
+  });
+  document.getElementById('live-autoscroll').addEventListener('change', (e) => {
+    ll.autoScroll = e.target.checked;
+    if (ll.autoScroll) {
+      const wrap = document.getElementById('live-log-wrap');
+      if (wrap) wrap.scrollTop = 0;
+    }
+  });
+  await loadInitial();
+};
+
 /* ============================== logs ============================== */
 VIEWS.logs = async (el) => {
   const tab = state.logTab;
@@ -2162,6 +2750,7 @@ VIEWS.analytics = async (el) => {
     ]);
   } catch (e) { return viewError(el, e); }
   if (!an) {
+    if (state.softRefreshing) return viewError(el, new Error(t('network_error')));
     el.innerHTML = '<div class="card">' + emptyHtml(t('no_data')) + '</div>';
     return;
   }
@@ -2599,7 +3188,10 @@ VIEWS.subscribers = async (el) => {
   try { sys = await api('/api/v1/system'); } catch (e) { sys = {}; }
   try { smart = await api('/api/v1/smart'); } catch (e) { smart = null; }
   try { subs = items(await api('/api/v1/subscribers')); }
-  catch (e) { subs = null; }
+  catch (e) {
+    if (state.softRefreshing) return viewError(el, e);
+    subs = null;
+  }
   const mode = (smart && smart.settings && smart.settings.access_mode) || sys.access_mode || 'public';
   const portalUrl = portalUrlOf(sys);
   const modeCard = (value, title, desc) =>
@@ -2721,7 +3313,10 @@ VIEWS.subscribers = async (el) => {
 VIEWS.smart = async (el) => {
   let data = null;
   try { data = await api('/api/v1/smart'); } catch (e) { data = null; }
-  if (!data) { el.innerHTML = '<div class="card">' + emptyHtml(t('api_unavailable')) + '</div>'; return; }
+  if (!data) {
+    if (state.softRefreshing) return viewError(el, new Error(t('api_unavailable')));
+    el.innerHTML = '<div class="card">' + emptyHtml(t('api_unavailable')) + '</div>'; return;
+  }
   const st = data.settings || {};
   const cats = data.categories || [];
   const custom = data.custom_domains || [];

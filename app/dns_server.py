@@ -161,9 +161,14 @@ class DNSEngine:
                 limit = max(512, min(query.edns_bufsize, 4096))
             response = dns_wire.truncate_udp(response, limit)
         latency = round((time.time() - started) * 1000, 2)
-        if qname:
-            self.db.log_query(client_ip, qname, qtype, result, latency,
-                              blocked, cache_hit, protocol)
+        # Log EVERY handled query exactly once -- including rate-limited,
+        # ANY/whitelist refusals, blocked, FORMERR (no question / parse
+        # error) and SERVFAIL -- so the live log faithfully shows
+        # blocked vs refused vs normal. qname/qtype stay empty when the
+        # packet carried no readable question. (Packets too short to
+        # answer are dropped above and never reach here.)
+        self.db.log_query(client_ip, qname, qtype, result, latency,
+                          blocked, cache_hit, protocol)
         return response
 
 

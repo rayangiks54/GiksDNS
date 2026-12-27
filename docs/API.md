@@ -135,7 +135,7 @@ The owner creates them in the panel; they sign in at the portal page
 | POST | `/api/v1/portal/login` | Public, rate-limited. Body `{username,password}` → httpOnly `giksdns_portal` cookie. Errors: `401 unauthorized`, `403 subscriber_disabled`, `403 subscriber_expired`, `429 rate_limited` |
 | POST | `/api/v1/portal/logout` | Ends the portal session |
 | GET | `/api/v1/portal/me` | `{subscriber:{username,name,enabled,expires_at,max_ips}, current_ip, ip_registered, ips, dns:{ipv4,doh_url,dot_host}, access_mode, smartdns_enabled, sni_proxy_enabled}`. `current_ip` is the real client IP (first `X-Forwarded-For` hop; Caddy overwrites it from PROXY protocol) |
-| GET | `/api/v1/portal/status` | `{current_ip, registered, ip_registered, recent_queries:[{qname,qtype,ts,result}], recent_queries_count, smart_test_domain, access_mode, smartdns_enabled}` |
+| GET | `/api/v1/portal/status` | `{current_ip, registered, ip_registered, recent_queries:[enriched query rows incl. qname,qtype,ts,result,username,category], recent_queries_count, smart_test_domain, access_mode, smartdns_enabled}` |
 | POST | `/api/v1/portal/register-ip` | Register the caller's current IP, body `{label?}`. `409 ip_bound_conflict` if bound to another subscriber, `409 max_ips` at the limit, `403` disabled/expired |
 | DELETE | `/api/v1/portal/ips/{id}` | Delete one of your own registered IPs |
 | GET | `/api/v1/smart` | `{settings:{access_mode,smartdns_enabled,sni_proxy_enabled,downloads_via_proxy}, categories:[{key,name_fa,name_en,enabled,domain_count,sample_domains}], custom_domains, stats:{sni_connections_24h,sni_bytes_24h,top_sni_domains}}` |
@@ -194,7 +194,8 @@ curl "https://panel.example.com/ddns/update?host=home.example.com&token=YOUR_TOK
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/queries` | Recent DNS queries (`?limit=&search=&blocked=1`) |
+| GET | `/api/v1/queries` | DNS query log, newest first. Rows are enriched with `username`/`subscriber_name` (subscriber who registered `client_ip`, else `null`) and `category`: `blocked`\|`refused`\|`smart`\|`cache`\|`error`\|`normal`. Filters: `?limit=` (≤1000), `?category=`, `?q=`/`?search=` (qname, client IP, username), `?client_ip=`, `?blocked=1`. Live-tail mode: `?after_id=<id>` returns rows with `id > after_id` in ascending order (limit ≤500) plus `last_id` |
+| GET | `/api/v1/events` | **Live log (Server-Sent Events)**, session or API-key auth. Sends `hello` `{server_time,last_query_id,last_sni_id}`, then `query` events (enriched rows as above, `id: q-<id>`) and `sni` events `{id,ts,client_ip,username,subscriber_name,domain,bytes_up,bytes_down,duration_ms,result}` (`id: s-<id>`), heartbeat comment every 15 s. Resume without duplicates via `?after_id=&after_sni_id=` or the `Last-Event-ID` header; without a cursor only new rows stream. Max 20 concurrent streams (503 beyond) |
 | GET | `/api/v1/audit` | Audit log of panel/API actions (admin) |
 | POST | `/api/v1/tools/lookup` | DNS lookup `{"name":"example.com","type":"A","server"?:"8.8.8.8"}` → answers with TTLs |
 

@@ -4,6 +4,27 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-12-27
+
+### Added
+- **Live log backend:** query rows everywhere (`/queries`, dashboard
+  `recent_queries`, portal status, SSE) are enriched with the
+  subscriber `username`/`subscriber_name` resolved from the registered
+  client IP and a `category` (`blocked`, `refused`, `smart`, `cache`,
+  `error`, `normal`) so the panel can show who asked for what and how
+  it ended.
+- `GET /api/v1/queries` filters: `after_id` live-tail (ascending,
+  limit ≤500, `last_id` in the response), `category`, `q`/`search`
+  (qname, client IP, username), `client_ip`, `blocked=1`.
+- `GET /api/v1/events`: Server-Sent Events stream (`hello`, then
+  `query` and `sni` events with resumable `q-<id>`/`s-<id>` ids,
+  15 s heartbeat, 20-stream cap) so pages update live without refresh.
+
+### Fixed
+- Every handled DNS query is now logged exactly once — including
+  rate-limited, ANY/whitelist refusals and FORMERR packets with no
+  readable question, which previously never reached the log.
+
 ## [0.3.1] - 2026-12-27
 
 ### Fixed

@@ -10,6 +10,7 @@ import re
 import secrets
 import socket
 import struct
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -22,7 +23,7 @@ from .validation import (
     validate_username,
 )
 
-VERSION_FALLBACK = "0.3.1"
+VERSION_FALLBACK = "0.3.2"
 MAX_BODY_BYTES = 5 * 1024 * 1024
 SESSION_TTL = 7 * 24 * 3600
 PORTAL_SESSION_TTL = 30 * 24 * 3600
@@ -37,6 +38,69 @@ def load_version():
         except OSError:
             continue
     return VERSION_FALLBACK
+
+
+
+# -- live log enrichment (v0.3.2) -------------------------------------------
+# One classification for every query row, shared by /queries, the
+# dashboard feed, portal status and the SSE stream, so the panel can
+# colour blocked / refused / smart / cache / error / normal consistently.
+QUERY_CATEGORIES = ("blocked", "refused", "smart", "cache", "error", "normal")
+
+_CATEGORY_SQL = (
+    "CASE WHEN q.blocked=1 OR q.result='BLOCKED' THEN 'blocked'"
+    " WHEN q.result IN ('REFUSED','WHITELIST_REFUSED','RATE_LIMITED')"
+    " THEN 'refused'"
+    " WHEN q.result='SMART' THEN 'smart'"
+    " WHEN q.result IN ('CACHE','STALE') THEN 'cache'"
+    " WHEN q.result IN ('SERVFAIL','FORMERR') THEN 'error'"
+    " ELSE 'normal' END")
+
+# Username resolved from the registered subscriber IP in ONE join (the
+# MIN(id) subquery keeps exactly one row even if an IP was registered
+# twice); idx_subscriber_ips_ip makes it cheap. No N+1.
+_QUERY_SELECT = (
+    "SELECT q.*, s.username AS username, s.name AS subscriber_name"
+    " FROM query_log q"
+    " LEFT JOIN subscriber_ips si ON si.id = ("
+    "   SELECT MIN(si2.id) FROM subscriber_ips si2 WHERE si2.ip = q.client_ip)"
+    " LEFT JOIN subscribers s ON s.id = si.subscriber_id")
+_SNI_SELECT = (
+    "SELECT n.*, s.username AS username, s.name AS subscriber_name"
+    " FROM sni_log n"
+    " LEFT JOIN subscriber_ips si ON si.id = ("
+    "   SELECT MIN(si2.id) FROM subscriber_ips si2 WHERE si2.ip = n.client_ip)"
+    " LEFT JOIN subscribers s ON s.id = si.subscriber_id")
+
+
+def classify_query(row):
+    result = (row.get("result") or "").upper()
+    if row.get("blocked") or result == "BLOCKED":
+        return "blocked"
+    if result in ("REFUSED", "WHITELIST_REFUSED", "RATE_LIMITED"):
+        return "refused"
+    if result == "SMART":
+        return "smart"
+    if result in ("CACHE", "STALE"):
+        return "cache"
+    if result in ("SERVFAIL", "FORMERR"):
+        return "error"
+    return "normal"
+
+
+def enrich_query(row):
+    row = dict(row)
+    row.setdefault("username", None)
+    row.setdefault("subscriber_name", None)
+    row["category"] = classify_query(row)
+    return row
+
+
+def enrich_sni(row):
+    row = dict(row)
+    row.setdefault("username", None)
+    row.setdefault("subscriber_name", None)
+    return row
 
 
 class ApiError(Exception):
@@ -57,6 +121,8 @@ class App:
         self.version = load_version()
         self.login_failures = {}  # (ip, username) -> [timestamps]
         self.portal_login_failures = {}
+        # Cap concurrent SSE live-log streams; each polls the DB.
+        self.sse_semaphore = threading.BoundedSemaphore(20)
 
     # -- auth helpers ---------------------------------------------------------
     def csrf_for(self, session_token):
@@ -504,10 +570,10 @@ def make_handler(app):
                     validate_ip(up)
                 return self._send(200, {
                     "results": app.engine.resolver.test_upstreams(ups)})
+            if path == "/events" and method == "GET":
+                return self._events(query)
             if path == "/queries" and method == "GET":
-                limit = self._safe_int(query.get("limit", 100), 100, 1, 1000)
-                return self._send(200, {"items": db.query(
-                    "SELECT * FROM query_log ORDER BY id DESC LIMIT ?", (limit,))})
+                return self._queries(query)
             if path == "/audit" and method == "GET":
                 require_role(user, "admin", "operator")
                 limit = self._safe_int(query.get("limit", 100), 100, 1, 1000)
@@ -599,6 +665,158 @@ def make_handler(app):
                     f" Max-Age={SESSION_TTL}{secure}",
                     self._csrf_cookie_header(token)]})
 
+        # -- live log: queries + SSE stream (v0.3.2) --------------------------
+        def _queries(self, query):
+            db = app.db
+            after_id = query.get("after_id")
+            if after_id is not None:
+                after_id = self._safe_int(after_id, 0, 0)
+                limit = self._safe_int(query.get("limit", 100), 100, 1, 500)
+            else:
+                limit = self._safe_int(query.get("limit", 100), 100, 1, 1000)
+            where, params = [], []
+            if after_id is not None:
+                where.append("q.id > ?")
+                params.append(after_id)
+            category = (query.get("category") or "").strip().lower()
+            if category:
+                if category not in QUERY_CATEGORIES:
+                    raise ApiError(422, "validation",
+                                   "category must be one of: "
+                                   + ", ".join(QUERY_CATEGORIES))
+                where.append(f"({_CATEGORY_SQL}) = ?")
+                params.append(category)
+            if query.get("blocked") in ("1", "true", "yes"):
+                where.append("(q.blocked=1 OR q.result='BLOCKED')")
+            client_ip = (query.get("client_ip") or "").strip()
+            if client_ip:
+                where.append("q.client_ip = ?")
+                params.append(client_ip)
+            search = (query.get("q") or query.get("search") or "").strip()
+            if search:
+                like = "%" + search.replace("\\", "\\\\") \
+                    .replace("%", "\\%").replace("_", "\\_") + "%"
+                where.append("(q.qname LIKE ? ESCAPE '\\'"
+                             " OR q.client_ip LIKE ? ESCAPE '\\'"
+                             " OR s.username LIKE ? ESCAPE '\\'"
+                             " OR s.name LIKE ? ESCAPE '\\')")
+                params += [like, like, like, like]
+            sql = _QUERY_SELECT
+            if where:
+                sql += " WHERE " + " AND ".join(where)
+            # after_id = live-tail mode: ascending so the client can
+            # append in order and advance its cursor. Default stays
+            # newest-first, as before.
+            sql += " ORDER BY q.id " + ("ASC" if after_id is not None
+                                         else "DESC") + " LIMIT ?"
+            params.append(limit)
+            items = [enrich_query(r) for r in db.query(sql, params)]
+            last_id = items[-1]["id"] if items else (after_id or 0)
+            return self._send(200, {"items": items, "last_id": last_id})
+
+        def _events(self, query):
+            """Server-Sent Events live log: new query + SNI rows.
+
+            Auth is the normal session/API-key check done in _api (GET,
+            so no CSRF). Resume with ?after_id=<last query id>
+            (&after_sni_id=) or the Last-Event-ID header the browser
+            sends automatically on reconnect (ids are 'q-<id>'/'s-<id>').
+            Without a cursor only NEW rows stream; 'hello' carries the
+            current cursors so the page can seed from /queries first.
+            """
+            db = app.db
+            if not app.sse_semaphore.acquire(blocking=False):
+                raise ApiError(503, "busy",
+                               "too many live-log streams; retry shortly")
+            try:
+                last_query = db.query_one(
+                    "SELECT COALESCE(MAX(id),0) m FROM query_log")["m"]
+                last_sni = db.query_one(
+                    "SELECT COALESCE(MAX(id),0) m FROM sni_log")["m"]
+                cursor_q, cursor_s = last_query, last_sni
+                _aq = query.get("after_id") or query.get("last_query_id")
+                _as = query.get("after_sni_id") or query.get("last_sni_id")
+                if _aq is not None:
+                    cursor_q = self._safe_int(_aq, 0, 0)
+                if _as is not None:
+                    cursor_s = self._safe_int(_as, 0, 0)
+                last_event = (self.headers.get("Last-Event-ID") or "").strip()
+                if last_event.startswith("q-"):
+                    cursor_q = self._safe_int(last_event[2:], cursor_q, 0)
+                elif last_event.startswith("s-"):
+                    cursor_s = self._safe_int(last_event[2:], cursor_s, 0)
+                elif last_event.isdigit() and query.get("after_id") is None:
+                    cursor_q = int(last_event)
+
+                self.close_connection = True  # body ends when stream ends
+                self.send_response(200)
+                self.send_header("Content-Type",
+                                 "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                if self.command == "HEAD":
+                    return
+                try:
+                    self.connection.settimeout(60)
+                except OSError:
+                    pass
+                token = self._session_token()
+                last_heartbeat = last_auth_check = time.time()
+
+                def emit(event, data, event_id=None):
+                    lines = []
+                    if event_id is not None:
+                        lines.append(f"id: {event_id}")
+                    if event:
+                        lines.append(f"event: {event}")
+                    lines.append("data: " + json.dumps(
+                        data, ensure_ascii=False))
+                    self.wfile.write(("\n".join(lines) + "\n\n").encode())
+                    self.wfile.flush()
+
+                emit("hello", {"server_time": time.time(),
+                               "last_query_id": last_query,
+                               "last_sni_id": last_sni})
+                while True:
+                    sent = False
+                    rows = db.query(
+                        _QUERY_SELECT + " WHERE q.id > ?"
+                        " ORDER BY q.id ASC LIMIT 200", (cursor_q,))
+                    for row in rows:
+                        cursor_q = row["id"]
+                        emit("query", enrich_query(row), f"q-{row['id']}")
+                        sent = True
+                    rows = db.query(
+                        _SNI_SELECT + " WHERE n.id > ?"
+                        " ORDER BY n.id ASC LIMIT 200", (cursor_s,))
+                    for row in rows:
+                        cursor_s = row["id"]
+                        emit("sni", enrich_sni(row), f"s-{row['id']}")
+                        sent = True
+                    now = time.time()
+                    if now - last_heartbeat >= 15:
+                        self.wfile.write(b": heartbeat\n\n")
+                        self.wfile.flush()
+                        last_heartbeat = now
+                        sent = True
+                    # A logged-out / expired session ends the stream
+                    # (API-key streams have no session token to check).
+                    if token and now - last_auth_check >= 60:
+                        last_auth_check = now
+                        if not app.user_from_session(token):
+                            break
+                    if not sent:
+                        time.sleep(0.7)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError,
+                    OSError):
+                pass  # client went away; nothing to clean up but the cap
+            finally:
+                app.sse_semaphore.release()
+                self.close_connection = True
+
         # -- dashboard ----------------------------------------------------------
         def _dashboard(self):
             db = app.db
@@ -634,8 +852,8 @@ def make_handler(app):
                 "top_clients": db.query(
                     "SELECT client_ip, COUNT(*) count FROM query_log WHERE ts>?"
                     " GROUP BY client_ip ORDER BY count DESC LIMIT 10", (day_ago,)),
-                "recent_queries": db.query(
-                    "SELECT * FROM query_log ORDER BY id DESC LIMIT 20"),
+                "recent_queries": [enrich_query(r) for r in db.query(
+                    _QUERY_SELECT + " ORDER BY q.id DESC LIMIT 20")],
                 "health": {"dns_udp": True, "dns_tcp": True, "panel": True, "db": True},
                 "system": dict(self._system_info(),
                                uptime_seconds=int(time.time() - app.started_at)),
@@ -1723,11 +1941,11 @@ def make_handler(app):
                     "sni_proxy_enabled": smart.sni_proxy_enabled(),
                 })
             if len(seg) == 2 and seg[1] == "status" and method == "GET":
-                recent_rows = db.query(
-                    "SELECT qname, qtype, ts, result FROM query_log"
-                    " WHERE client_ip=? AND ts>?"
-                    " ORDER BY id DESC LIMIT 20",
-                    (current_ip, time.time() - 3600))
+                recent_rows = [enrich_query(r) for r in db.query(
+                    _QUERY_SELECT +
+                    " WHERE q.client_ip=? AND q.ts>?"
+                    " ORDER BY q.id DESC LIMIT 20",
+                    (current_ip, time.time() - 3600))]
                 recent = db.query_one(
                     "SELECT COUNT(*) c FROM query_log WHERE client_ip=?"
                     " AND ts>?", (current_ip, time.time() - 3600))["c"]
