@@ -29,7 +29,7 @@ from .validation import (
     validate_username,
 )
 
-VERSION_FALLBACK = "0.6.2"
+VERSION_FALLBACK = "0.6.3"
 MAX_BODY_BYTES = 5 * 1024 * 1024
 SESSION_TTL = 7 * 24 * 3600
 PORTAL_SESSION_TTL = 30 * 24 * 3600

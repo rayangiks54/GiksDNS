@@ -6,7 +6,7 @@
 بعضی ترافیک‌ها رو از سرور خودم رد کنه و فقط آدم‌هایی که می‌شناسم بتونن ازش
 استفاده کنن. بعد کم‌کم چیزای دیگه هم بهش اضافه شد: بلاک تبلیغات، لاگ زنده،
 پورتال برای کاربرا، سرور بازی، سقف حجم برای هر کاربر و بقیه. الان نسخه
-0.6.2 ـه و هنوز دارم روش کار می‌کنم.
+0.6.3 ـه و هنوز دارم روش کار می‌کنم.
 
 > English version is further down.
 
@@ -305,7 +305,7 @@ Your own DNS server on a Linux box, with a web panel to run it.
 I built this for gaming first. I wanted a DNS I control, where some traffic
 goes through my own server and only people I know can use it. Then it grew:
 ad blocking, a live log, a portal for users, game servers, that sort of
-thing, per-user traffic limits included. Current version is 0.6.2 and
+thing, per-user traffic limits included. Current version is 0.6.3 and
 I'm still working on it.
 
 ## Install

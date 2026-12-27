@@ -1,7 +1,7 @@
 # GiksDNS API Reference
 
 Base URL: `https://<panel-domain>` (or `http://<server-ip>` in no-domain
-mode). This covers the HTTP API as of v0.6.2. The `giksdns` terminal menu on
+mode). This covers the HTTP API as of v0.6.3. The `giksdns` terminal menu on
 the server is a local tool and has no HTTP endpoints. (The terminal side is
 English-only since v0.6.0; that doesn't affect the API.) All management endpoints live under `/api/v1` and speak JSON
 (`Content-Type: application/json`), except zone export, backup export and
@@ -58,7 +58,7 @@ duplicate zone/record), `413` body too large, `422` validation error,
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.6.2"}` — used by Docker healthcheck |
+| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.6.3"}` — used by Docker healthcheck |
 
 ## Auth
 

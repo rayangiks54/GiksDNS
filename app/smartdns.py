@@ -36,6 +36,10 @@ CATEGORIES = [
         "roblox.com", "rbxcdn.com", "fortnite.com", "pubg.com",
         "pubgmobile.com", "activision.com", "callofduty.com",
         "rockstargames.com", "gog.com", "faceit.com", "esea.net",
+        # Dead by Daylight (Behaviour Interactive): game backend API,
+        # site/store, BHVR account, anti-cheat.
+        "bhvrdbd.com", "deadbydaylight.com", "bhvr.com",
+        "behaviourinteractive.com", "easyanticheat.net",
     )),
     ("playstation_xbox", "پلی‌استیشن و ایکس‌باکس", "PlayStation & Xbox", True, (
         "playstation.com", "playstation.net", "playstationnetwork.com",

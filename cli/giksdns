@@ -15,7 +15,7 @@
 
 set -o pipefail
 
-CLI_VERSION="0.6.2"
+CLI_VERSION="0.6.3"
 SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
 
 # ------------------------------------------------------------------ colors --
