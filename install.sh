@@ -329,7 +329,7 @@ if ! docker compose ps --status running </dev/null 2>/dev/null | grep -q giksdns
   check_port 80 tcp
   check_port 443 tcp
   check_port 853 tcp
-  ok "Ports 53, 80, 443 and 853 (DNS-over-TLS) are free."
+  ok "Ports 53, 80, 443 (panel + SmartDNS SNI relay) and 853 (DoT) are free."
 fi
 
 # Open firewall ports if ufw is active.
@@ -375,6 +375,7 @@ printf '\033[1;32m│\033[0m  DNS server for others: \033[1;36m%s\033[0m  (port 
 if [ -n "${PANEL_DOMAIN:-}" ]; then
   printf '\033[1;32m│\033[0m  DNS-over-HTTPS: \033[1;36mhttps://%s/dns-query\033[0m\n' "$PANEL_DOMAIN"
   printf '\033[1;32m│\033[0m  DNS-over-TLS:   \033[1;36m%s\033[0m  (port 853)\n' "$PANEL_DOMAIN"
+  printf '\033[1;32m│\033[0m  Subscriber portal: \033[1;36mhttps://%s/portal\033[0m\n' "$PANEL_DOMAIN"
 fi
 if [ -n "$GENERATED_PASSWORD" ]; then
   printf '\033[1;32m│\033[0m  Password: %s   \033[1;33m<-- save it now, not shown again\033[0m\n' "$GENERATED_PASSWORD"
@@ -389,7 +390,9 @@ Next steps:
      your registrar).
   3. This server is now a PUBLIC DNS server by default: anyone can point
      their DNS at the IP above (also DoH/DoT). Anti-abuse is built in
-     (per-IP rate limits, ANY refusal, UDP truncation, blocklist). To make
-     it private again, restrict allowed CIDRs in Settings.
+     (per-IP rate limits, ANY refusal, UDP truncation, blocklist).
+     In the panel you can switch to whitelist mode (only subscribers who
+     registered their IP in the portal may resolve) and toggle SmartDNS
+     categories deciding which traffic routes through this server.
   4. Update later with:  sudo bash update.sh   (in the install directory)
 EOF

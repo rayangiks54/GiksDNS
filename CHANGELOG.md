@@ -4,6 +4,40 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-27
+
+### Added
+- Subscribers (portal users separate from panel users) with
+  username/password, enable/expiry, per-subscriber IP limit, registered
+  IPs with last-seen, 24h query/traffic counters, admin CRUD +
+  reset-password, and a public portal API (`/api/v1/portal/*`, page at
+  `/portal`): login (rate-limited, httpOnly cookie), me/status,
+  one-click current-IP registration (409 on IP bound to another
+  subscriber or when the IP limit is reached), delete own IPs.
+- Access mode setting: `public` (default, v0.2.0 behaviour) or
+  `whitelist` — only registered subscriber IPs, enabled resolver-client
+  CIDRs and localhost may resolve over UDP/TCP/DoH/DoT; authoritative
+  zones still answer everyone.
+- SmartDNS: preset categories (gaming, PlayStation/Xbox, Discord/Twitch,
+  music/video, AI, developer, social, Google services, game downloads)
+  with per-category toggles, custom smart domains, and a separate
+  downloads-via-proxy gate. Authorized clients receive this server's
+  public IP (TTL 60, AAAA NODATA) for enabled smart domains.
+- SNI/Host relay proxy: the app now owns host 80/443, forwards panel
+  traffic to internal Caddy with PROXY protocol (real client IP in
+  X-Forwarded-For; ACME HTTP-01/TLS-ALPN pass through), and relays
+  authorized smart-domain TCP connections to the real origin resolved
+  via upstream DNS. TLS is never terminated; relay log + stats API.
+  Caddy no longer publishes host ports (HTTP/3/UDP 443 dropped).
+- `GET /api/v1/smart`, `PUT /api/v1/smart/settings`, smart-domain CRUD;
+  `/system` gains access/smart/subscriber/portal fields; settings accept
+  the new keys; backups include subscribers, subscriber IPs and smart
+  domains (not portal sessions).
+
+### Honest limits
+- Only TCP 80/443 SNI/Host traffic is relayed; game UDP goes direct.
+- DNSSEC signing and clustering remain roadmap.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

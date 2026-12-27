@@ -6,6 +6,22 @@
 # Certificates are stored in the caddy-data volume and renewed automatically.
 # {$PANEL_DOMAIN} comes from .env (see .env.example). If an ACME email is
 # configured, install.sh selects this file; {$ACME_EMAIL} must be non-empty.
+# v0.3.0: the app's SNI relay owns host 80/443 and forwards panel traffic
+# to Caddy with a PROXY-protocol v1 header, so Caddy (and, via
+# X-Forwarded-For, the panel/portal) sees the real client IP. Only the
+# app container can reach Caddy, hence allow 0.0.0.0/0 ::/0 here.
+{
+	servers {
+		listener_wrappers {
+			proxy_protocol {
+				allow 0.0.0.0/0 ::/0
+			}
+			tls
+		}
+		trusted_proxies static private_ranges
+	}
+}
+
 {$PANEL_DOMAIN} {
 	tls {$ACME_EMAIL}
 
@@ -22,5 +38,10 @@
 		-Server
 	}
 
-	reverse_proxy app:8080
+	reverse_proxy app:8080 {
+		# Real client IP (from PROXY protocol), never a spoofed
+		# incoming X-Forwarded-For chain.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
 }

@@ -48,7 +48,7 @@ found, `409` conflict (e.g. duplicate zone/record), `429` rate limited,
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.2.0"}` — used by Docker healthcheck |
+| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.3.0"}` — used by Docker healthcheck |
 
 ## Auth
 
@@ -118,6 +118,53 @@ address, CNAME cannot coexist with other types at the same name).
 | POST | `/api/v1/blocklist` | Add domain `{"domain":"ads.example.com"}` |
 | DELETE | `/api/v1/blocklist/{id}` | Remove entry |
 | POST | `/api/v1/blocklist/refresh` | Fetch `blocklist_urls` now (admin) → `{count, remote_count, errors, updated}`; failures are reported, previous list kept. Auto-refresh runs in the background every `blocklist_refresh_hours`. |
+
+## Subscribers, portal & SmartDNS (v0.3.0)
+
+Subscribers are end users of the DNS service, separate from panel users.
+The owner creates them in the panel; they sign in at the portal page
+(`GET /portal`) and register their current IP.
+
+| Method | Path | Description |
+|---|---|---|
+| GET/POST | `/api/v1/subscribers` | List / create (admin). Body `{username,password,name?,enabled?,expires_at?|expires?,max_ips?,note?}`. Rows: `{id,username,name,enabled,expires_at,expires,max_ips,note,ips:[{id,ip,label,created_at,last_seen}],query_count_24h,queries_24h,sni_bytes_24h,traffic_bytes_24h}` (never the password hash) |
+| GET/PUT/DELETE | `/api/v1/subscribers/{id}` | Details / partial update (admin; `{enabled}` alone works, blank/omitted password keeps the old one) / delete |
+| POST | `/api/v1/subscribers/{id}/reset-password` | Body `{password}` (admin); also ends portal sessions |
+| GET | `/api/v1/subscribers/{id}/ips` | Registered IPs |
+| DELETE | `/api/v1/subscribers/{id}/ips/{ip_id}` | Remove a registered IP |
+| POST | `/api/v1/portal/login` | Public, rate-limited. Body `{username,password}` → httpOnly `giksdns_portal` cookie. Errors: `401 unauthorized`, `403 subscriber_disabled`, `403 subscriber_expired`, `429 rate_limited` |
+| POST | `/api/v1/portal/logout` | Ends the portal session |
+| GET | `/api/v1/portal/me` | `{subscriber:{username,name,enabled,expires_at,max_ips}, current_ip, ip_registered, ips, dns:{ipv4,doh_url,dot_host}, access_mode, smartdns_enabled, sni_proxy_enabled}`. `current_ip` is the real client IP (first `X-Forwarded-For` hop; Caddy overwrites it from PROXY protocol) |
+| GET | `/api/v1/portal/status` | `{current_ip, registered, ip_registered, recent_queries:[{qname,qtype,ts,result}], recent_queries_count, smart_test_domain, access_mode, smartdns_enabled}` |
+| POST | `/api/v1/portal/register-ip` | Register the caller's current IP, body `{label?}`. `409 ip_bound_conflict` if bound to another subscriber, `409 max_ips` at the limit, `403` disabled/expired |
+| DELETE | `/api/v1/portal/ips/{id}` | Delete one of your own registered IPs |
+| GET | `/api/v1/smart` | `{settings:{access_mode,smartdns_enabled,sni_proxy_enabled,downloads_via_proxy}, categories:[{key,name_fa,name_en,enabled,domain_count,sample_domains}], custom_domains, stats:{sni_connections_24h,sni_bytes_24h,top_sni_domains}}` |
+| PUT | `/api/v1/smart/settings` | Admin. Body any of `{access_mode:"public"|"whitelist", smartdns_enabled, sni_proxy_enabled, downloads_via_proxy, categories:{key:bool}}` |
+| POST | `/api/v1/smart/domains` | Admin. Body `{domain,enabled?,note?}` |
+| PUT/DELETE | `/api/v1/smart/domains/{id}` | Admin. Partial PUT (`{enabled}` alone works) / delete |
+
+Behaviour notes:
+
+- `access_mode=public` (default) keeps v0.2.0 behaviour. In
+  `whitelist` mode only registered subscriber IPs (enabled, unexpired),
+  enabled resolver-client CIDRs and localhost may resolve over
+  UDP/TCP/DoH/DoT (`WHITELIST_REFUSED` otherwise); authoritative zones
+  still answer everyone.
+- SmartDNS: authorized clients (registered IP / resolver-client /
+  localhost) receive this server's public IP (A, TTL 60; AAAA NODATA)
+  for enabled smart categories/custom domains; everyone else gets
+  ordinary answers. Downloads domains additionally require
+  `downloads_via_proxy` and the downloads category.
+- The app owns host 80/443 (SNI/Host relay): panel traffic is forwarded
+  to internal Caddy with PROXY protocol (ACME challenges included),
+  authorized smart traffic is relayed to the real origin. TLS is never
+  terminated. Only TCP 80/443 is relayed; game UDP goes direct.
+- `/api/v1/system` additionally returns `access_mode`,
+  `smartdns_enabled`, `sni_proxy_enabled`, `downloads_via_proxy`,
+  `subscribers_count`, `registered_ips_count`, `portal_url`.
+  `/api/v1/settings` GET/PUT accept the same smart keys plus
+  `smart_categories` / `smart_cat_<key>`.
+
 
 ## DDNS
 

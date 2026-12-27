@@ -104,6 +104,48 @@ CREATE TABLE IF NOT EXISTS blocklist_custom (
     domain TEXT NOT NULL, list_type TEXT NOT NULL DEFAULT 'deny',
     UNIQUE(domain, list_type)
 );
+-- v0.3.0: subscribers (portal users, separate from panel users),
+-- their registered IPs, portal sessions, smart domains, SNI relay log.
+CREATE TABLE IF NOT EXISTS subscribers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    name TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    expires_at REAL,
+    max_ips INTEGER NOT NULL DEFAULT 3,
+    note TEXT,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subscriber_ips (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subscriber_id INTEGER NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+    ip TEXT NOT NULL,
+    label TEXT,
+    created_at REAL NOT NULL,
+    last_seen REAL,
+    UNIQUE(subscriber_id, ip)
+);
+CREATE INDEX IF NOT EXISTS idx_subscriber_ips_ip ON subscriber_ips(ip);
+CREATE TABLE IF NOT EXISTS portal_sessions (
+    token_hash TEXT PRIMARY KEY,
+    subscriber_id INTEGER NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+    expires_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS smart_domains (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    domain TEXT UNIQUE NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    note TEXT
+);
+CREATE TABLE IF NOT EXISTS sni_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL, client_ip TEXT, domain TEXT,
+    bytes_up INTEGER NOT NULL DEFAULT 0,
+    bytes_down INTEGER NOT NULL DEFAULT 0,
+    duration_ms REAL, result TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sni_ts ON sni_log(ts);
 """
 
 OLD_PRIVATE_CIDRS = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
@@ -132,6 +174,13 @@ DEFAULT_SETTINGS = {
     "blocklist_urls": DEFAULT_BLOCKLIST_URL,
     "blocklist_refresh_hours": "24",
     "blocklist_last_update": "",
+    # v0.3.0: access mode + SmartDNS/SNI toggles. Default stays public
+    # (v0.2.0 behaviour); the owner can switch to whitelist in the panel.
+    # smart_cat_<key> defaults live in app/smartdns.py CATEGORIES.
+    "access_mode": "public",
+    "smartdns_enabled": "1",
+    "sni_proxy_enabled": "1",
+    "downloads_via_proxy": "0",
 }
 
 DEFAULT_PROFILES = [
@@ -262,6 +311,7 @@ class Database:
     BACKUP_TABLES = [
         "users", "zones", "records", "settings", "game_servers", "ddns_hosts",
         "profiles", "resolver_clients", "blocklist_custom", "api_keys",
+        "subscribers", "subscriber_ips", "smart_domains",
     ]
 
     def export_backup(self):

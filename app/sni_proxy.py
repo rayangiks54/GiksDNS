@@ -1,0 +1,442 @@
+"""SNI / Host relay proxy (v0.3.0). Stdlib only, never terminates TLS.
+
+The app owns host ports 443 and 80:
+
+- 443: peek at the TLS ClientHello SNI. Panel domain (or no SNI) is
+  forwarded raw to Caddy (which terminates TLS for the panel) with a
+  PROXY-protocol v1 line prepended so Caddy sees the real client IP.
+  Authorized clients asking for an enabled smart domain are relayed to
+  the real origin (resolved directly via upstream DNS, bypassing our own
+  smart answers). Everything else is closed.
+- 80: same idea with the HTTP Host header. This also carries the ACME
+  HTTP-01 challenge for the panel domain through to Caddy untouched.
+
+Relayed TLS is opaque bytes end to end; we only read the plaintext SNI /
+Host routing hints. Game traffic on UDP is NOT proxied (it goes direct).
+"""
+import os
+import secrets
+import select
+import socket
+import struct
+import threading
+import time
+
+from . import dns_wire
+from .smartdns import SmartDNS
+
+MAX_PEEK = 65536
+RELAY_IDLE_TIMEOUT = 180
+
+
+# --------------------------------------------------------------------------
+# ClientHello / HTTP Host parsing (pure functions, unit-tested)
+# --------------------------------------------------------------------------
+def parse_client_hello_sni(data):
+    """Return (status, sni): status in ok/incomplete/invalid/no_sni.
+
+    `ok` means an SNI hostname was found; `no_sni` a well-formed
+    ClientHello without server_name; `incomplete` needs more bytes;
+    `invalid` is not a TLS ClientHello at all.
+    """
+    if len(data) < 5:
+        return "incomplete", None
+    if data[0] != 0x16:  # TLS handshake record
+        return "invalid", None
+    record_len = struct.unpack(">H", data[3:5])[0]
+    if len(data) < 5 + record_len:
+        # A single record can be fragmented across TCP segments; also a
+        # ClientHello may span records, but in practice one record holds
+        # it. Wait for the full first record before deciding.
+        if len(data) >= MAX_PEEK:
+            return "invalid", None
+        return "incomplete", None
+    body = data[5:5 + record_len]
+    if len(body) < 4 or body[0] != 0x01:  # ClientHello
+        return "invalid", None
+    hs_len = int.from_bytes(body[1:4], "big")
+    body = body[4:4 + hs_len]
+    try:
+        pos = 2 + 32  # client_version + random
+        if pos >= len(body):
+            return "invalid", None
+        pos += 1 + body[pos]  # session id
+        if pos + 2 > len(body):
+            return "invalid", None
+        pos += 2 + struct.unpack(">H", body[pos:pos + 2])[0]  # cipher suites
+        if pos >= len(body):
+            return "invalid", None
+        pos += 1 + body[pos]  # compression methods
+        if pos + 2 > len(body):
+            return "no_sni", None  # no extensions
+        ext_total = struct.unpack(">H", body[pos:pos + 2])[0]
+        pos += 2
+        end = min(len(body), pos + ext_total)
+        while pos + 4 <= end:
+            ext_type, ext_len = struct.unpack(">HH", body[pos:pos + 4])
+            pos += 4
+            ext = body[pos:pos + ext_len]
+            if ext_type == 0x0000:  # server_name
+                return _parse_server_name(ext)
+            pos += ext_len
+        return "no_sni", None
+    except (IndexError, struct.error):
+        return "invalid", None
+
+
+def _parse_server_name(ext):
+    try:
+        if len(ext) < 2:
+            return "no_sni", None
+        pos = 2  # server_name_list length
+        while pos + 3 <= len(ext):
+            name_type = ext[pos]
+            name_len = struct.unpack(">H", ext[pos + 1:pos + 3])[0]
+            pos += 3
+            name = ext[pos:pos + name_len]
+            if name_type == 0 and name:
+                try:
+                    decoded = name.decode("idna")
+                except UnicodeError:
+                    decoded = name.decode("ascii", "replace")
+                return "ok", decoded.rstrip(".").lower()
+            pos += name_len
+        return "no_sni", None
+    except (IndexError, struct.error, UnicodeError):
+        return "invalid", None
+
+
+def parse_http_host(data):
+    """Return (status, host): ok/incomplete/invalid/no_host."""
+    head_end = data.find(b"\r\n\r\n")
+    if head_end < 0:
+        if len(data) >= MAX_PEEK:
+            return "invalid", None
+        # A request line alone may already prove it is not HTTP.
+        first = data.split(b"\r\n", 1)[0]
+        if b"\r\n" in data and b" HTTP/" not in first:
+            return "invalid", None
+        return "incomplete", None
+    head = data[:head_end].decode("iso-8859-1", "replace")
+    lines = head.split("\r\n")
+    if not lines or " HTTP/" not in lines[0]:
+        return "invalid", None
+    for line in lines[1:]:
+        if line.lower().startswith("host:"):
+            host = line[5:].strip().lower()
+            if host.startswith("["):  # [::1]:8080
+                host = host[1:].split("]", 1)[0]
+            else:
+                host = host.split(":", 1)[0]
+            return ("ok", host.rstrip(".")) if host else ("no_host", None)
+    return "no_host", None
+
+
+def proxy_protocol_line(client_addr, local_addr):
+    """PROXY protocol v1 line so Caddy learns the real client IP."""
+    src_ip, src_port = client_addr[0], client_addr[1]
+    dst_ip, dst_port = local_addr[0], local_addr[1]
+    family = "TCP6" if ":" in src_ip else "TCP4"
+    return f"PROXY {family} {src_ip} {dst_ip} {src_port} {dst_port}\r\n".encode()
+
+
+# --------------------------------------------------------------------------
+# Relay
+# --------------------------------------------------------------------------
+def relay(client, origin, initial=b"", idle_timeout=RELAY_IDLE_TIMEOUT):
+    """Bidirectional byte relay. Returns (bytes_up, bytes_down).
+
+    bytes_up counts client->origin (including `initial`, already read
+    from the client), bytes_down origin->client.
+    """
+    bytes_up = 0
+    bytes_down = 0
+    if initial:
+        origin.sendall(initial)
+        bytes_up += len(initial)
+    client.setblocking(False)
+    origin.setblocking(False)
+    open_sides = {client: origin, origin: client}
+    last_activity = time.monotonic()
+    while open_sides:
+        timeout = idle_timeout - (time.monotonic() - last_activity)
+        if timeout <= 0:
+            break
+        try:
+            readable, _, _ = select.select(list(open_sides), [], [], timeout)
+        except (OSError, ValueError):
+            break
+        if not readable:
+            break
+        for src in readable:
+            dst = open_sides.get(src)
+            if dst is None:
+                continue
+            try:
+                chunk = src.recv(65536)
+            except (BlockingIOError, InterruptedError):
+                continue
+            except OSError:
+                chunk = b""
+            if not chunk:
+                # Half-close: tell the peer no more data is coming, keep
+                # draining the other direction until it closes too.
+                try:
+                    dst.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+                del open_sides[src]
+                continue
+            last_activity = time.monotonic()
+            try:
+                dst.setblocking(True)
+                dst.sendall(chunk)
+                dst.setblocking(False)
+            except OSError:
+                return bytes_up, bytes_down
+            if src is client:
+                bytes_up += len(chunk)
+            else:
+                bytes_down += len(chunk)
+    return bytes_up, bytes_down
+
+
+class SNIProxy:
+    """TCP 80/443 front door: panel -> Caddy, smart domains -> origin."""
+
+    def __init__(self, db, resolver=None, panel_domain=None,
+                 caddy_host=None, caddy_https_port=443, caddy_http_port=80,
+                 host="0.0.0.0", https_port=443, http_port=80,
+                 origin_https_port=443, origin_http_port=80,
+                 origin_resolver=None, max_concurrent=512):
+        self.db = db
+        self.resolver = resolver
+        self.smart = resolver.smart if resolver is not None else SmartDNS(db)
+        self.panel_domain = (panel_domain
+                             or os.environ.get("GIKSDNS_PANEL_DOMAIN")
+                             or os.environ.get("PANEL_DOMAIN")
+                             or "").strip().lower()
+        self.caddy_host = caddy_host or os.environ.get("GIKSDNS_CADDY_HOST", "caddy")
+        self.caddy_https_port = caddy_https_port
+        self.caddy_http_port = caddy_http_port
+        self.host = host
+        self.https_port = https_port
+        self.http_port = http_port
+        self.origin_https_port = origin_https_port
+        self.origin_http_port = origin_http_port
+        self.origin_resolver = origin_resolver  # callable(domain)->ip|None
+        self._semaphore = threading.BoundedSemaphore(max_concurrent)
+        self._stop = threading.Event()
+        self._sockets = []
+        self._origin_cache = {}  # domain -> (expiry, ip)
+        self._origin_lock = threading.Lock()
+        self.running = {"https": False, "http": False}
+
+    # -- lifecycle -------------------------------------------------------------
+    def start(self):
+        for kind, port, handler in (
+                ("https", self.https_port, self._handle_https),
+                ("http", self.http_port, self._handle_http)):
+            try:
+                family = socket.AF_INET6 if ":" in self.host else socket.AF_INET
+                sock = socket.socket(family, socket.SOCK_STREAM)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind((self.host, port))
+                sock.listen(256)
+                sock.settimeout(0.5)
+            except OSError as err:
+                # Never crash panel/DNS because 80/443 are taken (local dev).
+                print(f"[GiksDNS] SNI proxy {kind} port {port} not started: {err}")
+                continue
+            if kind == "https":
+                self.https_port = sock.getsockname()[1]
+            else:
+                self.http_port = sock.getsockname()[1]
+            self._sockets.append(sock)
+            self.running[kind] = True
+            print(f"[GiksDNS] SNI proxy listening on {self.host}:"
+                  f"{sock.getsockname()[1]} ({kind})")
+            threading.Thread(target=self._accept_loop, args=(sock, handler),
+                             daemon=True, name=f"sni-{kind}").start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+        for sock in self._sockets:
+            try:
+                sock.close()
+            except OSError:
+                pass
+        self._sockets = []
+        self.running = {"https": False, "http": False}
+
+    def _accept_loop(self, sock, handler):
+        while not self._stop.is_set():
+            try:
+                conn, addr = sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if not self._semaphore.acquire(blocking=False):
+                conn.close()
+                continue
+            threading.Thread(target=self._guarded, args=(handler, conn, addr),
+                             daemon=True).start()
+
+    def _guarded(self, handler, conn, addr):
+        try:
+            handler(conn, addr)
+        except Exception:
+            pass  # a bad connection must never take the proxy down
+        finally:
+            self._semaphore.release()
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    # -- origin resolution -------------------------------------------------------
+    def resolve_origin(self, domain):
+        """Real A record via upstream DNS (never our own smart answer)."""
+        if self.origin_resolver is not None:
+            return self.origin_resolver(domain)
+        with self._origin_lock:
+            cached = self._origin_cache.get(domain)
+            if cached and cached[0] > time.time():
+                return cached[1]
+        ip = None
+        if self.resolver is not None:
+            packet = dns_wire.build_query_packet(
+                domain, "A", txid=secrets.randbelow(65536))
+            upstreams = (self.db.get_setting("upstreams", "1.1.1.1")
+                         or "1.1.1.1").split(",")
+            response = self.resolver.forward(packet, upstreams)
+            if response:
+                try:
+                    _rcode, _an, _ttl, answers = dns_wire.parse_response_meta(response)
+                    for answer in answers:
+                        if answer["type"] == "A":
+                            ip = answer["content"]
+                            break
+                except dns_wire.DNSFormatError:
+                    ip = None
+        if ip and ip == self.smart.public_ip():
+            ip = None  # would loop back into ourselves
+        with self._origin_lock:
+            self._origin_cache[domain] = (time.time() + 60, ip)
+        return ip
+
+    # -- logging -------------------------------------------------------------------
+    def _log(self, client_ip, domain, bytes_up, bytes_down, started, result):
+        try:
+            self.db.execute(
+                "INSERT INTO sni_log(ts,client_ip,domain,bytes_up,bytes_down,"
+                "duration_ms,result) VALUES(?,?,?,?,?,?,?)",
+                (time.time(), client_ip, domain, bytes_up, bytes_down,
+                 round((time.monotonic() - started) * 1000, 2), result))
+        except Exception:
+            pass  # logging must never break relaying
+
+    # -- connection handling ---------------------------------------------------------
+    def _peek(self, conn, parser):
+        """Read until parser decides or limits hit. Returns (status, name, buf)."""
+        conn.settimeout(10)
+        buf = b""
+        while len(buf) < MAX_PEEK:
+            status, name = parser(buf) if buf else ("incomplete", None)
+            if status != "incomplete":
+                return status, name, buf
+            try:
+                chunk = conn.recv(16384)
+            except OSError:
+                return "invalid", None, buf
+            if not chunk:
+                return "invalid", None, buf
+            buf += chunk
+        status, name = parser(buf)
+        return status, name, buf
+
+    def _forward_to_caddy(self, conn, addr, buf, port):
+        try:
+            upstream = socket.create_connection((self.caddy_host, port), timeout=10)
+        except OSError:
+            return
+        try:
+            header = proxy_protocol_line(addr, conn.getsockname())
+            relay(conn, upstream, header + buf)
+        except OSError:
+            pass
+        finally:
+            upstream.close()
+
+    def _relay_to_origin(self, conn, addr, buf, domain, port):
+        started = time.monotonic()
+        origin_ip = self.resolve_origin(domain)
+        if not origin_ip:
+            self._log(addr[0], domain, 0, 0, started, "no_origin")
+            return
+        try:
+            upstream = socket.create_connection((origin_ip, port), timeout=10)
+        except OSError:
+            self._log(addr[0], domain, 0, 0, started, "connect_failed")
+            return
+        try:
+            bytes_up, bytes_down = relay(conn, upstream, buf)
+            self._log(addr[0], domain, bytes_up, bytes_down, started, "relayed")
+        except OSError:
+            self._log(addr[0], domain, 0, 0, started, "relay_error")
+        finally:
+            upstream.close()
+
+    def _smart_allowed(self, client_ip, domain):
+        return (self.smart.sni_proxy_enabled()
+                and self.smart.smartdns_enabled()
+                and self.smart.is_authorized_client(client_ip)
+                and self.smart.is_smart_domain(domain))
+
+    def _handle_https(self, conn, addr):
+        status, sni, buf = self._peek(conn, parse_client_hello_sni)
+        if status == "invalid":
+            return
+        if status == "no_sni" or not sni or sni == self.panel_domain:
+            self._forward_to_caddy(conn, addr, buf, self.caddy_https_port)
+            return
+        if self._smart_allowed(addr[0], sni):
+            self._relay_to_origin(conn, addr, buf, sni, self.origin_https_port)
+            return
+        self._log(addr[0], sni, 0, 0, time.monotonic(), "refused")
+
+    def _handle_http(self, conn, addr):
+        status, host, buf = self._peek(conn, parse_http_host)
+        if status == "invalid":
+            return
+        if status == "no_host" or not host or host == self.panel_domain:
+            # Includes ACME HTTP-01 for the panel domain.
+            self._forward_to_caddy(conn, addr, buf, self.caddy_http_port)
+            return
+        if self._smart_allowed(addr[0], host):
+            self._relay_to_origin(conn, addr, buf, host, self.origin_http_port)
+            return
+        self._log(addr[0], host, 0, 0, time.monotonic(), "refused")
+        try:
+            conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n"
+                         b"Connection: close\r\n\r\n")
+        except OSError:
+            pass
+
+
+def start_from_env(db, resolver):
+    """Start the SNI proxy unless GIKSDNS_SNI_ENABLED=0. Never raises."""
+    if os.environ.get("GIKSDNS_SNI_ENABLED", "1") == "0":
+        print("[GiksDNS] SNI proxy disabled (GIKSDNS_SNI_ENABLED=0)")
+        return None
+    try:
+        proxy = SNIProxy(
+            db, resolver=resolver,
+            https_port=int(os.environ.get("GIKSDNS_HTTPS_PORT", "443")),
+            http_port=int(os.environ.get("GIKSDNS_HTTP_PROXY_PORT", "80")))
+        return proxy.start()
+    except Exception as err:  # bind errors are handled inside start()
+        print(f"[GiksDNS] SNI proxy not started: {err}")
+        return None

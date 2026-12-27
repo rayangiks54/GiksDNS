@@ -37,6 +37,9 @@ if [ -f .env ] && ! grep -q '^GIKSDNS_PUBLIC_IP=.' .env; then
 fi
 echo "==> Note: v0.2.0 also publishes DNS-over-TLS on 853/tcp — open it in"
 echo "    your provider firewall if you want DoT clients to reach it."
+echo "==> Note: v0.3.0 moves host 80/443 to the app (SmartDNS SNI relay);"
+echo "    Caddy becomes internal-only. Panel HTTPS/ACME keep working via"
+echo "    the relay. Keep 80/tcp and 443/tcp open in your provider firewall."
 
 echo "==> Rebuilding and restarting ..."
 docker compose up -d --build

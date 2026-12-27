@@ -4,6 +4,21 @@
 # cookies and API keys travel unencrypted. Use this only for first setup or
 # on a trusted network, then set a panel domain (PANEL_DOMAIN in .env) and
 # switch CADDYFILE back to ./Caddyfile to get automatic HTTPS.
+# v0.3.0: the app's SNI relay owns host 80/443 and forwards panel traffic
+# to Caddy with a PROXY-protocol v1 header, so Caddy (and, via
+# X-Forwarded-For, the panel/portal) sees the real client IP. Only the
+# app container can reach Caddy, hence allow 0.0.0.0/0 ::/0 here.
+{
+	servers {
+		listener_wrappers {
+			proxy_protocol {
+				allow 0.0.0.0/0 ::/0
+			}
+		}
+		trusted_proxies static private_ranges
+	}
+}
+
 :80 {
 	encode gzip
 
@@ -14,5 +29,8 @@
 		-Server
 	}
 
-	reverse_proxy app:8080
+	reverse_proxy app:8080 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
 }

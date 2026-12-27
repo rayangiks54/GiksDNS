@@ -1,9 +1,13 @@
-# GiksDNS — app (panel + DNS) behind Caddy (automatic HTTPS).
+# GiksDNS — app (panel + DNS + SNI relay) with Caddy (automatic HTTPS).
 #
-# The panel port (8080) is NOT published to the host; only Caddy can reach
-# it, over the internal Compose network. DNS is published directly:
-# 53/udp + 53/tcp (plain DNS, public by default since v0.2.0) and 853/tcp
-# (DNS-over-TLS). Copy .env.example to .env and fill it in, or run install.sh.
+# Since v0.3.0 the APP owns host ports 80/443: its SNI/Host relay forwards
+# panel traffic to Caddy (internal only, PROXY protocol preserves the real
+# client IP) and authorized smart-domain traffic to the real origin.
+# Caddy still obtains/renews the Let's Encrypt certificate; ACME HTTP-01
+# and TLS-ALPN for the panel domain are forwarded through the relay.
+# The panel port (8080) is NOT published to the host. DNS is published
+# directly: 53/udp + 53/tcp (public by default) and 853/tcp (DoT).
+# Copy .env.example to .env and fill it in, or run install.sh.
 services:
   app:
     build: .
@@ -16,6 +20,8 @@ services:
       - "53:53/udp"
       - "53:53/tcp"
       - "853:853/tcp" # DNS-over-TLS
+      - "80:80/tcp"   # SNI/Host relay (panel -> Caddy, smart -> origin)
+      - "443:443/tcp" # SNI relay (panel -> Caddy, smart -> origin)
     expose:
       - "8080"
     env_file:
@@ -33,6 +39,8 @@ services:
       PANEL_DOMAIN: ${PANEL_DOMAIN:-}
       GIKSDNS_PUBLIC_IP: ${GIKSDNS_PUBLIC_IP:-}
       GIKSDNS_DOT_PORT: "853"
+      GIKSDNS_CADDY_HOST: caddy
+      GIKSDNS_SNI_ENABLED: ${GIKSDNS_SNI_ENABLED:-1}
     volumes:
       - giksdns-data:/data
       # Read-only: DoT reuses the Let's Encrypt cert Caddy issued for the
@@ -43,10 +51,12 @@ services:
     image: caddy:2-alpine
     container_name: giksdns-caddy
     restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp" # HTTP/3
+    # Internal only since v0.3.0: the app's SNI relay owns host 80/443 and
+    # forwards panel traffic here with a PROXY-protocol header. (HTTP/3
+    # over UDP 443 is therefore not offered; panel uses HTTP/2 over TCP.)
+    expose:
+      - "80"
+      - "443"
     env_file:
       - .env
     environment:

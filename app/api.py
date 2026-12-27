@@ -15,14 +15,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import auth, dns_wire, health
+from .smartdns import CATEGORY_KEYS
 from .validation import (
     ValidationError, validate_cidr, validate_domain, validate_hostname,
     validate_ip, validate_password, validate_record, validate_record_name,
     validate_username,
 )
 
-VERSION_FALLBACK = "0.2.0"
+VERSION_FALLBACK = "0.3.0"
 SESSION_TTL = 7 * 24 * 3600
+PORTAL_SESSION_TTL = 30 * 24 * 3600
 ROLES = ("admin", "operator", "viewer")
 
 
@@ -53,6 +55,7 @@ class App:
         self.started_at = started_at or time.time()
         self.version = load_version()
         self.login_failures = {}  # (ip, username) -> [timestamps]
+        self.portal_login_failures = {}
 
     # -- auth helpers ---------------------------------------------------------
     def csrf_for(self, session_token):
@@ -190,7 +193,7 @@ def make_handler(app):
             path = parsed.path.rstrip("/") or "/"
             query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
             try:
-                if path == "/" or path.startswith("/static/") or path in ("/app.js", "/app.css"):
+                if path in ("/", "/portal") or path.startswith("/static/") or path in ("/app.js", "/app.css"):
                     return self._static(path)
                 if path == "/ddns/update":
                     return self._ddns_update(query)
@@ -211,7 +214,9 @@ def make_handler(app):
                 self._error(ApiError(500, "internal", f"internal error: {err}"))
 
         def _static(self, path):
-            name = "index.html" if path == "/" else path.lstrip("/").removeprefix("static/")
+            name = ("index.html" if path == "/" else
+                    "portal.html" if path == "/portal" else
+                    path.lstrip("/").removeprefix("static/"))
             if ".." in name or name.startswith("/"):
                 raise ApiError(404, "not_found", "not found")
             full = os.path.join(app.static_dir, name)
@@ -239,9 +244,11 @@ def make_handler(app):
                 return self._send(200, {"ok": True}, headers={
                     "Set-Cookie": "giksdns_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
 
+            seg = [s for s in path.split("/") if s]
+            if seg and seg[0] == "portal":
+                return self._portal(method, seg)
             user = self._authenticate()
             body = self._body_json() if method in ("POST", "PUT") else {}
-            seg = [s for s in path.split("/") if s]
 
             if path == "/auth/me" and method == "GET":
                 token = self._session_token()
@@ -309,6 +316,10 @@ def make_handler(app):
                 return self._resolver_clients(method, seg, body, user)
             if seg and seg[0] == "blocklist":
                 return self._blocklist(method, seg, body, user)
+            if seg and seg[0] == "subscribers":
+                return self._subscribers(method, seg, body, user)
+            if seg and seg[0] == "smart":
+                return self._smart(method, seg, body, user)
             if path == "/settings" and method == "GET":
                 return self._send(200, self._settings_view())
             if path == "/settings" and method == "PUT":
@@ -860,7 +871,16 @@ def make_handler(app):
                 "cache_max_ttl": int(num("cache_max_ttl", 3600)),
                 "blocklist_urls": s.get("blocklist_urls", ""),
                 "blocklist_refresh_hours": num("blocklist_refresh_hours", 24),
+                "access_mode": app.engine.resolver.smart.access_mode(),
+                "smartdns_enabled": app.engine.resolver.smart.smartdns_enabled(),
+                "sni_proxy_enabled": app.engine.resolver.smart.sni_proxy_enabled(),
+                "downloads_via_proxy": app.engine.resolver.smart.downloads_via_proxy(),
+                "smart_categories": {
+                    key: app.engine.resolver.smart.category_enabled(key)
+                    for key in CATEGORY_KEYS},
             })
+            for key in CATEGORY_KEYS:
+                view[f"smart_cat_{key}"] = view["smart_categories"][key]
             return view
 
         @staticmethod
@@ -929,6 +949,24 @@ def make_handler(app):
                     if not url.startswith(("http://", "https://")):
                         raise ValidationError("blocklist_urls must be http(s) URLs")
                 db.set_setting("blocklist_urls", ",".join(urls))
+            if body.get("access_mode") is not None:
+                if body["access_mode"] not in ("public", "whitelist"):
+                    raise ValidationError("access_mode must be public or whitelist")
+                db.set_setting("access_mode", body["access_mode"])
+            for key in ("smartdns_enabled", "sni_proxy_enabled",
+                        "downloads_via_proxy"):
+                if body.get(key) is not None:
+                    db.set_setting(key, "1" if body[key] else "0")
+            categories = body.get("smart_categories") or body.get("categories")
+            if isinstance(categories, dict):
+                for key, value in categories.items():
+                    if key not in CATEGORY_KEYS:
+                        raise ValidationError(f"unknown smart category: {key}")
+                    db.set_setting(f"smart_cat_{key}", "1" if value else "0")
+            for key in CATEGORY_KEYS:
+                if body.get(f"smart_cat_{key}") is not None:
+                    db.set_setting(f"smart_cat_{key}",
+                                   "1" if body[f"smart_cat_{key}"] else "0")
             db.audit(user, "settings.update", "", self.client_ip)
             return self._send(200, self._settings_view())
 
@@ -1147,6 +1185,16 @@ def make_handler(app):
                     (db.get_setting("upstreams", "") or "").split(",")),
                 "rate_limited": resolver.rate_limited,
                 "blocklist": resolver.blocklist_info(),
+                "access_mode": resolver.smart.access_mode(),
+                "smartdns_enabled": resolver.smart.smartdns_enabled(),
+                "sni_proxy_enabled": resolver.smart.sni_proxy_enabled(),
+                "downloads_via_proxy": resolver.smart.downloads_via_proxy(),
+                "subscribers_count": db.query_one(
+                    "SELECT COUNT(*) c FROM subscribers")["c"],
+                "registered_ips_count": db.query_one(
+                    "SELECT COUNT(*) c FROM subscriber_ips")["c"],
+                "portal_url": (f"https://{panel_domain}/portal"
+                               if panel_domain else None),
             }
 
         def _metrics(self):
@@ -1198,6 +1246,400 @@ def make_handler(app):
                     f' {up["errors"]}')
             return self._send(200, "\n".join(lines) + "\n",
                               "text/plain; version=0.0.4; charset=utf-8")
+
+        # -- subscribers (portal users) --------------------------------------
+        @staticmethod
+        def _parse_expires(value):
+            if value is None or value == "":
+                return None
+            if isinstance(value, (int, float)):
+                return float(value)
+            text = str(value).strip()
+            try:
+                return float(text)
+            except ValueError:
+                pass
+            from datetime import datetime, timezone
+            try:
+                parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            except ValueError:
+                raise ValidationError("expires_at must be a timestamp or ISO date")
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp()
+
+        def _subscriber_view(self, row):
+            db = app.db
+            day_ago = time.time() - 86400
+            ips = db.query(
+                "SELECT * FROM subscriber_ips WHERE subscriber_id=?"
+                " ORDER BY created_at", (row["id"],))
+            queries = db.query_one(
+                "SELECT COUNT(*) c FROM query_log WHERE ts>? AND client_ip IN"
+                " (SELECT ip FROM subscriber_ips WHERE subscriber_id=?)",
+                (day_ago, row["id"]))["c"]
+            sni_bytes = db.query_one(
+                "SELECT COALESCE(SUM(bytes_up+bytes_down),0) b FROM sni_log"
+                " WHERE ts>? AND client_ip IN"
+                " (SELECT ip FROM subscriber_ips WHERE subscriber_id=?)",
+                (day_ago, row["id"]))["b"]
+            return {
+                "id": row["id"], "username": row["username"],
+                "name": row.get("name"), "enabled": bool(row.get("enabled", 1)),
+                "expires_at": row.get("expires_at"),
+                "max_ips": row.get("max_ips") or 3,
+                "note": row.get("note"), "created_at": row.get("created_at"),
+                "ips": ips, "query_count_24h": queries,
+                "queries_24h": queries,
+                "sni_bytes_24h": sni_bytes,
+                "traffic_bytes_24h": sni_bytes,
+                "expires": row.get("expires_at"),
+            }
+
+        def _subscribers(self, method, seg, body, user):
+            db = app.db
+            require_role(user, "admin")
+            if len(seg) == 1 and method == "GET":
+                return self._send(200, {"items": [
+                    self._subscriber_view(r) for r in db.query(
+                        "SELECT * FROM subscribers ORDER BY username")]})
+            if len(seg) == 1 and method == "POST":
+                username = validate_username(body.get("username"))
+                password = validate_password(body.get("password"))
+                if db.query_one("SELECT id FROM subscribers WHERE username=?",
+                                (username,)):
+                    raise ApiError(409, "exists", "نام کاربری مشترک وجود دارد")
+                max_ips = body.get("max_ips") or 3
+                if not 1 <= int(max_ips) <= 100:
+                    raise ValidationError("max_ips must be between 1 and 100")
+                sub_id = db.execute(
+                    "INSERT INTO subscribers(username,password_hash,name,enabled,"
+                    "expires_at,max_ips,note,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                    (username, auth.hash_password(password),
+                     (body.get("name") or None),
+                     0 if body.get("enabled") is False else 1,
+                     self._parse_expires(body.get("expires_at", body.get("expires"))),
+                     int(max_ips), (body.get("note") or None), time.time()))
+                db.audit(user, "subscriber.create", username, self.client_ip)
+                return self._send(201, self._subscriber_view(db.query_one(
+                    "SELECT * FROM subscribers WHERE id=?", (sub_id,))))
+            if len(seg) >= 2 and seg[1].isdigit():
+                sub = db.query_one("SELECT * FROM subscribers WHERE id=?",
+                                   (int(seg[1]),))
+                if not sub:
+                    raise ApiError(404, "not_found", "subscriber not found")
+                if len(seg) == 2 and method == "GET":
+                    return self._send(200, self._subscriber_view(sub))
+                if len(seg) == 2 and method == "PUT":
+                    username = validate_username(
+                        body.get("username") or sub["username"])
+                    clash = db.query_one(
+                        "SELECT id FROM subscribers WHERE username=? AND id<>?",
+                        (username, sub["id"]))
+                    if clash:
+                        raise ApiError(409, "exists", "نام کاربری مشترک وجود دارد")
+                    max_ips = body.get("max_ips", sub["max_ips"])
+                    if not 1 <= int(max_ips) <= 100:
+                        raise ValidationError("max_ips must be between 1 and 100")
+                    expires = (self._parse_expires(
+                                   body.get("expires_at", body.get("expires")))
+                               if ("expires_at" in body or "expires" in body)
+                               else sub["expires_at"])
+                    db.execute(
+                        "UPDATE subscribers SET username=?,name=?,enabled=?,"
+                        "expires_at=?,max_ips=?,note=? WHERE id=?",
+                        (username,
+                         body.get("name", sub.get("name")),
+                         (0 if body.get("enabled") in (False, 0) else 1)
+                         if "enabled" in body else sub["enabled"],
+                         expires, int(max_ips),
+                         body.get("note", sub.get("note")), sub["id"]))
+                    if body.get("password"):
+                        db.execute(
+                            "UPDATE subscribers SET password_hash=? WHERE id=?",
+                            (auth.hash_password(
+                                validate_password(body["password"])), sub["id"]))
+                    db.audit(user, "subscriber.update", username, self.client_ip)
+                    return self._send(200, self._subscriber_view(db.query_one(
+                        "SELECT * FROM subscribers WHERE id=?", (sub["id"],))))
+                if len(seg) == 2 and method == "DELETE":
+                    db.execute("DELETE FROM subscribers WHERE id=?", (sub["id"],))
+                    db.audit(user, "subscriber.delete", sub["username"],
+                             self.client_ip)
+                    return self._send(200, {"ok": True})
+                if len(seg) == 3 and seg[2] == "reset-password" and method == "POST":
+                    password = validate_password(body.get("password"))
+                    db.execute(
+                        "UPDATE subscribers SET password_hash=? WHERE id=?",
+                        (auth.hash_password(password), sub["id"]))
+                    db.execute("DELETE FROM portal_sessions WHERE subscriber_id=?",
+                               (sub["id"],))
+                    db.audit(user, "subscriber.reset_password", sub["username"],
+                             self.client_ip)
+                    return self._send(200, {"ok": True})
+                if len(seg) == 3 and seg[2] == "ips" and method == "GET":
+                    return self._send(200, {"items": db.query(
+                        "SELECT * FROM subscriber_ips WHERE subscriber_id=?"
+                        " ORDER BY created_at", (sub["id"],))})
+                if len(seg) == 4 and seg[2] == "ips" and seg[3].isdigit() \
+                        and method == "DELETE":
+                    db.execute(
+                        "DELETE FROM subscriber_ips WHERE id=? AND subscriber_id=?",
+                        (int(seg[3]), sub["id"]))
+                    db.audit(user, "subscriber.ip_delete",
+                             f"{sub['username']} ip_id={seg[3]}", self.client_ip)
+                    return self._send(200, {"ok": True})
+            raise ApiError(404, "not_found", "endpoint not found")
+
+        # -- subscriber portal (public) ----------------------------------------
+        def _portal_cookie_token(self):
+            cookie = self.headers.get("Cookie", "")
+            for part in cookie.split(";"):
+                part = part.strip()
+                if part.startswith("giksdns_portal="):
+                    return part.split("=", 1)[1]
+            return None
+
+        def _portal_subscriber(self):
+            token = self._portal_cookie_token()
+            if not token:
+                return None
+            return app.db.query_one(
+                "SELECT s.* FROM portal_sessions ps JOIN subscribers s"
+                " ON s.id=ps.subscriber_id"
+                " WHERE ps.token_hash=? AND ps.expires_at>?",
+                (auth.hash_token(token), time.time()))
+
+        def _portal(self, method, seg):
+            db = app.db
+            smart = app.engine.resolver.smart
+            if len(seg) == 2 and seg[1] == "login" and method == "POST":
+                body = self._body_json()
+                username = (body.get("username") or "").strip()
+                password = body.get("password") or ""
+                key = (self.client_ip, username)
+                now = time.time()
+                failures = [t for t in app.portal_login_failures.get(key, [])
+                            if now - t < 300]
+                if len(failures) >= 10:
+                    raise ApiError(429, "rate_limited",
+                                   "تلاش‌های ناموفق زیاد است؛ چند دقیقه صبر کنید")
+                sub = db.query_one(
+                    "SELECT * FROM subscribers WHERE username=?", (username,))
+                if not sub or not auth.verify_password(password,
+                                                       sub["password_hash"]):
+                    failures.append(now)
+                    app.portal_login_failures[key] = failures
+                    raise ApiError(401, "unauthorized",
+                                   "نام کاربری یا رمز عبور نادرست است")
+                if not sub.get("enabled", 1):
+                    raise ApiError(403, "subscriber_disabled",
+                                   "حساب شما غیرفعال است")
+                if sub.get("expires_at") and sub["expires_at"] <= now:
+                    raise ApiError(403, "subscriber_expired",
+                                   "اشتراک شما تمام شده است")
+                app.portal_login_failures.pop(key, None)
+                token = auth.new_token()
+                db.execute(
+                    "INSERT INTO portal_sessions(token_hash,subscriber_id,expires_at)"
+                    " VALUES(?,?,?)",
+                    (auth.hash_token(token), sub["id"],
+                     now + PORTAL_SESSION_TTL))
+                secure = ("; Secure" if self.headers.get("X-Forwarded-Proto")
+                          == "https" else "")
+                db.audit({"id": None, "username": f"subscriber:{username}"},
+                         "portal.login", "", self.client_ip)
+                return self._send(200, {"ok": True, "subscriber": {
+                    "username": sub["username"], "name": sub.get("name")}},
+                    headers={"Set-Cookie":
+                             f"giksdns_portal={token}; Path=/; HttpOnly;"
+                             f" SameSite=Lax; Max-Age={PORTAL_SESSION_TTL}{secure}"})
+            if len(seg) == 2 and seg[1] == "logout" and method == "POST":
+                token = self._portal_cookie_token()
+                if token:
+                    db.execute("DELETE FROM portal_sessions WHERE token_hash=?",
+                               (auth.hash_token(token),))
+                return self._send(200, {"ok": True}, headers={
+                    "Set-Cookie": "giksdns_portal=; Path=/; Max-Age=0;"
+                                  " HttpOnly; SameSite=Lax"})
+            sub = self._portal_subscriber()
+            if not sub:
+                raise ApiError(401, "unauthorized", "portal login required")
+            current_ip = self.client_ip
+            ips = db.query(
+                "SELECT * FROM subscriber_ips WHERE subscriber_id=?"
+                " ORDER BY created_at", (sub["id"],))
+            registered = any(r["ip"] == current_ip for r in ips)
+            if len(seg) == 2 and seg[1] == "me" and method == "GET":
+                panel_domain = smart.panel_domain() or None
+                return self._send(200, {
+                    "subscriber": {
+                        "username": sub["username"], "name": sub.get("name"),
+                        "enabled": bool(sub.get("enabled", 1)),
+                        "expires_at": sub.get("expires_at"),
+                        "max_ips": sub.get("max_ips") or 3},
+                    "current_ip": current_ip,
+                    "ip_registered": registered,
+                    "ips": ips,
+                    "dns": {
+                        "ipv4": smart.public_ip(),
+                        "doh_url": (f"https://{panel_domain}/dns-query"
+                                    if panel_domain else None),
+                        "dot_host": panel_domain},
+                    "access_mode": smart.access_mode(),
+                    "smartdns_enabled": smart.smartdns_enabled(),
+                    "sni_proxy_enabled": smart.sni_proxy_enabled(),
+                })
+            if len(seg) == 2 and seg[1] == "status" and method == "GET":
+                recent_rows = db.query(
+                    "SELECT qname, qtype, ts, result FROM query_log"
+                    " WHERE client_ip=? AND ts>?"
+                    " ORDER BY id DESC LIMIT 20",
+                    (current_ip, time.time() - 3600))
+                recent = db.query_one(
+                    "SELECT COUNT(*) c FROM query_log WHERE client_ip=?"
+                    " AND ts>?", (current_ip, time.time() - 3600))["c"]
+                return self._send(200, {
+                    "current_ip": current_ip,
+                    "registered": registered,
+                    "ip_registered": registered,
+                    "recent_queries": recent_rows,
+                    "recent_queries_count": recent,
+                    "recent_queries_from_ip": recent,
+                    "smart_test_domain": smart.smart_test_domain(),
+                    "access_mode": smart.access_mode(),
+                    "smartdns_enabled": smart.smartdns_enabled(),
+                })
+            if len(seg) == 2 and seg[1] == "register-ip" and method == "POST":
+                body = self._body_json()
+                if not sub.get("enabled", 1):
+                    raise ApiError(403, "subscriber_disabled",
+                                   "حساب شما غیرفعال است")
+                if sub.get("expires_at") and sub["expires_at"] <= time.time():
+                    raise ApiError(403, "subscriber_expired",
+                                   "اشتراک شما تمام شده است")
+                ip = validate_ip(current_ip)
+                own = db.query_one(
+                    "SELECT * FROM subscriber_ips WHERE subscriber_id=? AND ip=?",
+                    (sub["id"], ip))
+                if own:
+                    db.execute(
+                        "UPDATE subscriber_ips SET last_seen=? WHERE id=?",
+                        (time.time(), own["id"]))
+                    return self._send(200, {"ok": True, "ip": ip,
+                                            "already_registered": True,
+                                            "item": own})
+                other = db.query_one(
+                    "SELECT id FROM subscriber_ips WHERE ip=?", (ip,))
+                if other:
+                    raise ApiError(409, "ip_bound_conflict",
+                                   "این IP قبلاً برای کاربر دیگری ثبت شده است")
+                if len(ips) >= (sub.get("max_ips") or 3):
+                    raise ApiError(409, "max_ips",
+                                   "به سقف تعداد IP مجاز رسیده‌اید؛"
+                                   " یکی از IPهای قبلی را حذف کنید")
+                ip_id = db.execute(
+                    "INSERT INTO subscriber_ips(subscriber_id,ip,label,"
+                    "created_at,last_seen) VALUES(?,?,?,?,?)",
+                    (sub["id"], ip, (body.get("label") or None),
+                     time.time(), time.time()))
+                db.audit({"id": None,
+                          "username": f"subscriber:{sub['username']}"},
+                         "portal.register_ip", ip, self.client_ip)
+                return self._send(201, {"ok": True, "ip": ip,
+                                        "already_registered": False,
+                                        "item": db.query_one(
+                                            "SELECT * FROM subscriber_ips"
+                                            " WHERE id=?", (ip_id,))})
+            if len(seg) == 3 and seg[1] == "ips" and seg[2].isdigit() \
+                    and method == "DELETE":
+                row = db.query_one(
+                    "SELECT * FROM subscriber_ips WHERE id=? AND subscriber_id=?",
+                    (int(seg[2]), sub["id"]))
+                if not row:
+                    raise ApiError(404, "not_found", "ip not found")
+                db.execute("DELETE FROM subscriber_ips WHERE id=?", (row["id"],))
+                db.audit({"id": None,
+                          "username": f"subscriber:{sub['username']}"},
+                         "portal.ip_delete", row["ip"], self.client_ip)
+                return self._send(200, {"ok": True})
+            raise ApiError(404, "not_found", "endpoint not found")
+
+        # -- SmartDNS categories / custom domains --------------------------------
+        def _smart(self, method, seg, body, user):
+            db = app.db
+            smart = app.engine.resolver.smart
+            if len(seg) == 1 and method == "GET":
+                return self._send(200, {
+                    "settings": smart.settings_view(),
+                    "categories": smart.categories_view(),
+                    "custom_domains": db.query(
+                        "SELECT * FROM smart_domains ORDER BY domain"),
+                    "stats": smart.stats(),
+                })
+            require_role(user, "admin")
+            if len(seg) == 2 and seg[1] == "settings" and method == "PUT":
+                if body.get("access_mode") is not None:
+                    if body["access_mode"] not in ("public", "whitelist"):
+                        raise ValidationError(
+                            "access_mode must be public or whitelist")
+                    db.set_setting("access_mode", body["access_mode"])
+                for key in ("smartdns_enabled", "sni_proxy_enabled",
+                            "downloads_via_proxy"):
+                    if body.get(key) is not None:
+                        db.set_setting(key, "1" if body[key] else "0")
+                categories = body.get("categories")
+                if isinstance(categories, dict):
+                    for key, value in categories.items():
+                        if key not in CATEGORY_KEYS:
+                            raise ValidationError(
+                                f"unknown smart category: {key}")
+                        db.set_setting(f"smart_cat_{key}",
+                                       "1" if value else "0")
+                db.audit(user, "smart.settings", "", self.client_ip)
+                return self._send(200, {
+                    "settings": smart.settings_view(),
+                    "categories": smart.categories_view()})
+            if len(seg) == 2 and seg[1] == "domains" and method == "POST":
+                domain = validate_domain(body.get("domain"))
+                try:
+                    domain_id = db.execute(
+                        "INSERT INTO smart_domains(domain,enabled,note)"
+                        " VALUES(?,?,?)",
+                        (domain, 0 if body.get("enabled") is False else 1,
+                         (body.get("note") or None)))
+                except Exception:
+                    raise ApiError(409, "exists", "این دامنه در لیست هوشمند هست")
+                smart.invalidate_custom()
+                db.audit(user, "smart.domain_create", domain, self.client_ip)
+                return self._send(201, db.query_one(
+                    "SELECT * FROM smart_domains WHERE id=?", (domain_id,)))
+            if len(seg) == 3 and seg[1] == "domains" and seg[2].isdigit():
+                row = db.query_one("SELECT * FROM smart_domains WHERE id=?",
+                                   (int(seg[2]),))
+                if not row:
+                    raise ApiError(404, "not_found", "smart domain not found")
+                if method == "PUT":
+                    domain = validate_domain(body.get("domain") or row["domain"])
+                    db.execute(
+                        "UPDATE smart_domains SET domain=?,enabled=?,note=?"
+                        " WHERE id=?",
+                        (domain,
+                         (0 if body.get("enabled") in (False, 0) else 1)
+                         if "enabled" in body else row["enabled"],
+                         body.get("note", row.get("note")), row["id"]))
+                    smart.invalidate_custom()
+                    db.audit(user, "smart.domain_update", domain, self.client_ip)
+                    return self._send(200, db.query_one(
+                        "SELECT * FROM smart_domains WHERE id=?", (row["id"],)))
+                if method == "DELETE":
+                    db.execute("DELETE FROM smart_domains WHERE id=?",
+                               (row["id"],))
+                    smart.invalidate_custom()
+                    db.audit(user, "smart.domain_delete", row["domain"],
+                             self.client_ip)
+                    return self._send(200, {"ok": True})
+            raise ApiError(404, "not_found", "endpoint not found")
 
         # -- tools / DoH --------------------------------------------------------------
         def _lookup(self, body):

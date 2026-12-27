@@ -7,6 +7,10 @@ Environment:
   GIKSDNS_ADMIN_USERNAME / GIKSDNS_ADMIN_PASSWORD  first-run admin
   GIKSDNS_SECRET         session/CSRF secret (generated+persisted if unset)
   GIKSDNS_STATIC_DIR     frontend dir (default ./static)
+  GIKSDNS_SNI_ENABLED    0 disables the 80/443 SNI relay (default on)
+  GIKSDNS_HTTPS_PORT / GIKSDNS_HTTP_PROXY_PORT  SNI relay ports (443/80)
+  GIKSDNS_CADDY_HOST     where panel traffic is forwarded (default caddy)
+  GIKSDNS_PUBLIC_IP      public IPv4 for smart answers / portal
 """
 import os
 import secrets
@@ -17,6 +21,7 @@ from .api import App, serve
 from .db import Database
 from .dns_server import DNSEngine, DNSServer, DoTServer
 from .health import HealthMonitor
+from .sni_proxy import start_from_env as start_sni_proxy
 
 
 def build_app(db_path=None, static_dir=None):
@@ -75,6 +80,12 @@ def main():
     # Remote blocklist auto-refresh (background, never fatal).
     app.engine.resolver.start_blocklist_refresher()
 
+    # SNI/Host relay on 80/443 (v0.3.0): panel traffic is forwarded to
+    # Caddy, authorized smart-domain traffic to the real origin. Bind
+    # failures (local dev) are logged, never fatal. GIKSDNS_SNI_ENABLED=0
+    # disables it (tests).
+    sni_proxy = start_sni_proxy(app.db, app.engine.resolver)
+
     monitor = HealthMonitor(app.db)
     monitor.start()
 
@@ -86,6 +97,8 @@ def main():
         pass
     finally:
         monitor.stop()
+        if sni_proxy is not None:
+            sni_proxy.stop()
         dot_server.stop()
         dns_server.stop()
         http_server.shutdown()

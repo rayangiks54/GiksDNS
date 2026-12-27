@@ -7,8 +7,8 @@ fa: {
   app_sub:'پنل مدیریت DNS و سرورهای بازی', login:'ورود', username:'نام کاربری', password:'گذرواژه',
   totp:'کد تأیید دومرحله‌ای', totp_hint:'کد ۶ رقمی برنامهٔ احراز هویت را وارد کنید.',
   have_code:'کد دومرحله‌ای دارم', signing_in:'در حال ورود…', logout:'خروج',
-  dashboard:'داشبورد', zones:'زون‌ها', games:'سرورهای بازی', resolver:'ریزالور', ddns:'DDNS',
-  users:'کاربران', security:'امنیت و کلیدها', logs:'گزارش‌ها', tools:'ابزارها',
+  dashboard:'نمای کلی', zones:'دامنه‌های من', games:'سرورهای بازی', resolver:'پاسخ‌دهی DNS', ddns:'آی‌پی متغیر (DDNS)',
+  users:'مدیران پنل', security:'امنیت ورود', logs:'گزارش‌ها', tools:'ابزار تست',
   theme:'تغییر پوسته', language:'English', menu:'منو', refresh:'تازه‌سازی',
   zones_total:'زون‌ها', records_total:'رکوردها', queries_today:'کوئری‌های امروز',
   blocked_today:'مسدودشده امروز', cache_hit:'نرخ برخورد کش', game_servers:'سرورهای بازی',
@@ -75,7 +75,7 @@ fa: {
   network_error:'خطای شبکه؛ اتصال به سرور برقرار نشد.',
   session_expired:'نشست منقضی شده است؛ دوباره وارد شوید.',
   close:'بستن', optional:'اختیاری', never:'هرگز',
-  analytics:'آنالیتیکس', clients:'کلاینت‌ها', upstreams_nav:'آپ‌استریم‌ها', blocklist_nav:'لیست مسدودسازی',
+  analytics:'آمار و گزارش', clients:'دستگاه‌ها و شبکه‌ها', upstreams_nav:'سرورهای کمکی', blocklist_nav:'مسدودسازی تبلیغات',
   settings_nav:'تنظیمات', nav_overview:'نمای کلی', nav_dns:'DNS', nav_system:'سیستم',
   public_dns:'سرور DNS عمومی شما', public_dns_sub:'این سرور همین حالا یک سرور DNS عمومی است؛ هر کسی می‌تواند با همین آدرس‌ها به آن وصل شود.',
   dns_address:'آدرس DNS (UDP/TCP)', doh_address:'DNS-over-HTTPS (DoH)', dot_address:'DNS-over-TLS (DoT)',
@@ -103,13 +103,36 @@ fa: {
   public_resolver_warn:'با فعال بودن ریزالور عمومی، هر کسی در اینترنت می‌تواند از DNS شما استفاده کند؛ محدودیت نرخ را فعال نگه دارید.',
   general_settings:'تنظیمات عمومی و عمومی‌سازی', no_data:'داده‌ای نیست', of_total:'از مجموع',
   errors:'خطاها', panel_domain:'دامنهٔ پنل',
+  subscribers:'کاربران و وایت‌لیست', smart:'دامنه‌های هوشمند',
+  access_mode:'چه کسانی می‌توانند از DNS استفاده کنند؟', access_public:'همه (عمومی)',
+  access_whitelist:'فقط کاربران مجاز', access_public_desc:'هر کسی در اینترنت می‌تواند DNS شما را روی دستگاهش بگذارد و استفاده کند.',
+  access_whitelist_desc:'فقط کاربرانی که اینجا ساخته‌اید و آی‌پی‌شان را ثبت کرده‌اند می‌توانند استفاده کنند؛ بقیه جواب نمی‌گیرند.',
+  access_warn:'توجه: با روشن کردن «فقط کاربران مجاز»، هر کس که آی‌پی‌اش ثبت نشده باشد دیگر از DNS شما جواب نمی‌گیرد.',
+  portal_link:'لینک ثبت آی‌پی کاربران', invite_text:'متن آماده برای ارسال به کاربر',
+  copy_invite:'کپی متن دعوت', new_subscriber:'کاربر جدید', edit_subscriber:'ویرایش کاربر',
+  subscriber_name:'نام کاربر (برای نمایش)', expires:'تاریخ پایان اشتراک', max_ips:'حداکثر آی‌پی',
+  registered_ips:'آی‌پی‌های ثبت‌شده', no_ips:'هنوز آی‌پی ثبت نشده', register_ip:'ثبت آی‌پی',
+  reset_password:'رمز جدید', queries_24_short:'درخواست ۲۴ ساعت', traffic:'ترافیک عبوری',
+  never_expires:'بدون انقضا', expired:'منقضی شده', remove_ip:'حذف این آی‌پی',
+  smart_master:'دامنه‌های انتخابی از سرور ما رد بشن', sni_master:'موتور عبور ترافیک روشن باشد',
+  downloads_master:'دانلودها هم از سرور ما رد بشن',
+  downloads_warn:'هشدار: دانلودهای بزرگ ترافیک سرور شما را زیاد مصرف می‌کنند؛ معمولاً خاموش بماند.',
+  smart_categories:'دسته‌های آماده', smart_custom:'دامنه‌های انتخابی خودم',
+  add_smart_domain:'افزودن دامنه هوشمند', domain_count:'دامنه', sample_domains:'نمونه دامنه‌ها',
+  smart_traffic:'ترافیک عبوری از سرور شما', sni_connections:'اتصال‌های عبوری ۲۴ ساعت',
+  sni_bytes:'حجم عبوری ۲۴ ساعت', top_relayed:'پرتکرارترین دامنه‌های عبوری',
+  smart_traffic_desc:'این ترافیک از سرور شما رد شده است.',
+  subscribers_count:'کاربران مجاز', registered_ips_count:'آی‌پی‌های ثبت‌شده',
+  smart_traffic_card:'ترافیک هوشمند ۲۴ ساعت', whitelist_on_note:'حالت «فقط کاربران مجاز» روشن است؛ فقط آی‌پی‌های ثبت‌شده جواب می‌گیرند.',
+  api_unavailable:'این بخش هنوز روی سرور فعال نشده است.',
+  password_keep:'رمز (خالی = بدون تغییر)', username_hint:'حروف و عدد انگلیسی',
 },
 en: {
   app_sub:'DNS & game-server management panel', login:'Sign in', username:'Username', password:'Password',
   totp:'Two-factor code', totp_hint:'Enter the 6-digit code from your authenticator app.',
   have_code:'I have a two-factor code', signing_in:'Signing in…', logout:'Log out',
-  dashboard:'Dashboard', zones:'Zones', games:'Game Servers', resolver:'Resolver', ddns:'DDNS',
-  users:'Users', security:'Security & Keys', logs:'Logs', tools:'Tools',
+  dashboard:'Overview', zones:'My Domains', games:'Game Servers', resolver:'DNS Answering', ddns:'Changing IP (DDNS)',
+  users:'Panel Admins', security:'Sign-in Security', logs:'Logs', tools:'Test Tools',
   theme:'Toggle theme', language:'فارسی', menu:'Menu', refresh:'Refresh',
   zones_total:'Zones', records_total:'Records', queries_today:'Queries today',
   blocked_today:'Blocked today', cache_hit:'Cache hit rate', game_servers:'Game servers',
@@ -176,7 +199,7 @@ en: {
   network_error:'Network error — could not reach the server.',
   session_expired:'Session expired — please sign in again.',
   close:'Close', optional:'optional', never:'Never',
-  analytics:'Analytics', clients:'Clients', upstreams_nav:'Upstreams', blocklist_nav:'Blocklist',
+  analytics:'Stats & Reports', clients:'Devices & Networks', upstreams_nav:'Helper Servers', blocklist_nav:'Ad Blocking',
   settings_nav:'Settings', nav_overview:'Overview', nav_dns:'DNS', nav_system:'System',
   public_dns:'Your public DNS server', public_dns_sub:'This server is already a public DNS server — anyone can connect using these addresses.',
   dns_address:'DNS address (UDP/TCP)', doh_address:'DNS-over-HTTPS (DoH)', dot_address:'DNS-over-TLS (DoT)',
@@ -204,6 +227,29 @@ en: {
   public_resolver_warn:'With the public resolver on, anyone on the internet can use your DNS — keep rate limiting enabled.',
   general_settings:'General & public access settings', no_data:'No data', of_total:'of total',
   errors:'Errors', panel_domain:'Panel domain',
+  subscribers:'Subscribers & Whitelist', smart:'Smart Domains',
+  access_mode:'Who may use this DNS?', access_public:'Everyone (public)',
+  access_whitelist:'Subscribers only', access_public_desc:'Anyone on the internet can set your DNS on their device and use it.',
+  access_whitelist_desc:'Only subscribers you created here who registered their IP can use it; everyone else gets no answer.',
+  access_warn:'Note: with “Subscribers only” on, anyone without a registered IP stops getting DNS answers.',
+  portal_link:'Subscriber IP-registration link', invite_text:'Ready message to send a subscriber',
+  copy_invite:'Copy invite text', new_subscriber:'New subscriber', edit_subscriber:'Edit subscriber',
+  subscriber_name:'Display name', expires:'Subscription end date', max_ips:'Max IPs',
+  registered_ips:'Registered IPs', no_ips:'No IP registered yet', register_ip:'Register IP',
+  reset_password:'New password', queries_24_short:'Requests (24h)', traffic:'Relayed traffic',
+  never_expires:'No expiry', expired:'Expired', remove_ip:'Remove this IP',
+  smart_master:'Route chosen domains via our server', sni_master:'Traffic relay engine on',
+  downloads_master:'Route downloads via our server too',
+  downloads_warn:'Warning: big downloads use a lot of your server traffic; usually keep this off.',
+  smart_categories:'Ready-made categories', smart_custom:'My chosen domains',
+  add_smart_domain:'Add smart domain', domain_count:'domains', sample_domains:'Sample domains',
+  smart_traffic:'Traffic relayed via your server', sni_connections:'Relayed connections (24h)',
+  sni_bytes:'Relayed volume (24h)', top_relayed:'Top relayed domains',
+  smart_traffic_desc:'This traffic passed through your server.',
+  subscribers_count:'Subscribers', registered_ips_count:'Registered IPs',
+  smart_traffic_card:'Smart traffic (24h)', whitelist_on_note:'“Subscribers only” mode is on; only registered IPs get answers.',
+  api_unavailable:'This section is not enabled on the server yet.',
+  password_keep:'Password (blank = unchanged)', username_hint:'English letters and numbers',
 }};
 
 /* ============================== state ============================== */
@@ -223,6 +269,209 @@ const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const locale = () => (state.lang === 'fa' ? 'fa-IR' : 'en-US');
 const isAdmin = () => !!state.user && state.user.role === 'admin';
 const canWrite = () => !!state.user && state.user.role !== 'viewer';
+
+/* ============================== plain-language help (?) ============================== */
+const HELP = {
+dashboard:{fa:'نمای کلی همه‌چیز: چند نفر از DNS شما استفاده کردن، چقدر تبلیغ مسدود شده و سرور سالمه یا نه.',en:'The big picture: who used your DNS, how much was blocked, and whether the server is healthy.'},
+analytics:{fa:'آمار کامل استفاده از DNS؛ مثلاً پرتکرارترین دامنه‌ها و شلوغ‌ترین ساعت‌ها.',en:'Full DNS usage statistics, like the busiest domains and hours.'},
+zones:{fa:'دامنه‌هایی که خودتان صاحبشان هستید و رکوردهایشان را اینجا مدیریت می‌کنید. اگر دامنه‌ای ندارید، لازم نیست چیزی اینجا بسازید.',en:'Domains you own and their records. If you own no domain, you can ignore this.'},
+games:{fa:'سرورهای بازی شما؛ پنل آنلاین بودنشان را چک می‌کند و اگر خاموش شوند، بازیکن‌ها را به آی‌پی پشتیبان می‌فرستد.',en:'Your game servers; the panel checks they are online and fails over to a backup IP if not.'},
+clients:{fa:'دستگاه‌ها یا شبکه‌های خاصی که قانون جدا دارند؛ مثلاً خانه‌تان تبلیغاتش مسدود شود ولی بقیه نه.',en:'Specific devices or networks with their own rules, e.g. ad-blocking only at home.'},
+upstreams_nav:{fa:'سرورهای کمکی که وقتی جواب یک دامنه را نمی‌دانیم، از آن‌ها می‌پرسیم؛ مثل 1.1.1.1 و 8.8.8.8.',en:'Helper servers we ask when we do not know an answer, like 1.1.1.1 and 8.8.8.8.'},
+blocklist_nav:{fa:'لیست دامنه‌های تبلیغاتی و خطرناک که خودکار مسدود می‌شوند تا تبلیغ و بدافزار کمتر ببینید.',en:'Lists of ad and dangerous domains blocked automatically.'},
+resolver:{fa:'تنظیمات اصلی پاسخ‌دهی DNS: از چه سرورهایی کمک بگیریم، تبلیغات مسدود شود یا نه و چه کسانی اجازه استفاده دارند.',en:'Main DNS answering settings: helpers, ad-blocking, and who may use it.'},
+ddns:{fa:'اگر آی‌پی خانه یا سرورتان مدام عوض می‌شود، این بخش آدرس دامنه را خودکار با آی‌پی جدید به‌روز می‌کند.',en:'If your IP keeps changing, this keeps your domain pointing at the new IP automatically.'},
+settings_nav:{fa:'تنظیمات کلی سرور: عمومی بودن DNS، سرعت، کش و محدودیت‌ها. اگر مطمئن نیستید، پیش‌فرض‌ها خوب‌اند.',en:'General server settings. The defaults are fine if you are unsure.'},
+users:{fa:'مدیران خود پنل؛ کسانی که می‌توانند وارد همین پنل شوند. با «کاربران DNS» فرق دارد.',en:'Panel admins who can sign in here. Different from DNS subscribers.'},
+security:{fa:'امنیت ورود به پنل: رمز دومرحله‌ای و کلیدهای اتصال برنامه‌های دیگر.',en:'Panel sign-in security: two-factor codes and API keys.'},
+logs:{fa:'گزارش همه درخواست‌های DNS و کارهایی که در پنل انجام شده؛ برای پیدا کردن مشکل.',en:'A record of DNS requests and panel actions, useful for troubleshooting.'},
+tools:{fa:'ابزار تست: یک دامنه را امتحان کنید ببینید DNS چه جوابی می‌دهد و پشتیبان بگیرید.',en:'Test tools: try a domain lookup and make backups.'},
+subscribers:{fa:'کاربرانی که اجازه دارند از DNS شما استفاده کنند. هر کاربر نام کاربری و رمز دارد و آی‌پی‌اش را ثبت می‌کند.',en:'People allowed to use your DNS. Each has a username/password and registers their IP.'},
+smart:{fa:'دامنه‌های انتخابی (مثل بازی‌ها یا سرویس‌های خاص) از مسیر سرور شما رد می‌شوند تا بهتر یا بدون محدودیت باز شوند؛ بقیه اینترنت عادی می‌ماند.',en:'Chosen domains route through your server so they open better; the rest stays normal.'},
+access_mode:{fa:'«عمومی» یعنی هر کسی در اینترنت می‌تواند از DNS شما استفاده کند. «فقط کاربران مجاز» یعنی فقط کسانی که ساخته‌اید و آی‌پی‌شان را ثبت کرده‌اند.',en:'Public = anyone can use your DNS. Whitelist = only subscribers who registered their IP.'},
+portal_link:{fa:'این لینک را برای کاربر بفرستید. آنجا با نام کاربری و رمزش وارد می‌شود، آی‌پی‌اش را با یک دکمه ثبت می‌کند و آموزش اتصال را می‌بیند.',en:'Send this link to a subscriber: they sign in, register their IP with one tap, and see setup guides.'},
+invite_text:{fa:'متن آماده‌ای که می‌توانید کپی کنید و برای کاربر بفرستید؛ فقط نام کاربری و رمزش را جایگزین کنید.',en:'A ready message to copy and send; just fill in their username and password.'},
+subscriber_enabled:{fa:'اگر خاموش باشد، این کاربر دیگر نمی‌تواند از DNS استفاده کند، حتی اگر آی‌پی‌اش ثبت شده باشد.',en:'When off, this subscriber cannot use the DNS even with a registered IP.'},
+expires:{fa:'بعد از این تاریخ اشتراک کاربر تمام می‌شود و DNS برایش کار نمی‌کند. خالی یعنی بدون تاریخ انقضا.',en:'After this date the subscription ends. Empty means no expiry.'},
+max_ips:{fa:'کاربر حداکثر چند آی‌پی (مثلاً خانه و گوشی) می‌تواند ثبت کند.',en:'How many IPs (e.g. home and phone) the subscriber may register.'},
+registered_ips:{fa:'آی‌پی‌هایی که این کاربر ثبت کرده و فقط از همان‌ها می‌تواند از DNS استفاده کند.',en:'IPs this subscriber registered; only these may use the DNS.'},
+traffic:{fa:'حجم اینترنتی که از مسیر سرور شما برای این کاربر رد شده است.',en:'Internet traffic relayed through your server for this subscriber.'},
+smartdns_enabled:{fa:'روشن باشد، دامنه‌های انتخابی پایین به آی‌پی سرور شما وصل می‌شوند تا ترافیکشان از سرور شما رد شود.',en:'When on, chosen domains point to your server so their traffic routes through it.'},
+sni_proxy_enabled:{fa:'موتور عبور ترافیک؛ بدون این، دامنه‌های هوشمند فقط آدرسشان عوض می‌شود ولی ترافیک رد نمی‌شود. برای کارکرد واقعی روشنش کنید.',en:'The traffic-relay engine. Smart domains need this on to actually pass traffic.'},
+downloads_via_proxy:{fa:'اگر روشن باشد دانلودهای بزرگ هم از سرور شما رد می‌شوند و ترافیک سرور را زیاد مصرف می‌کنند. معمولاً خاموش بهتر است.',en:'When on, big downloads also relay through your server and use lots of its traffic. Usually keep off.'},
+smart_category:{fa:'یک دسته آماده از دامنه‌ها (مثلاً یک بازی یا سرویس). روشنش کنید تا همه دامنه‌های آن دسته از سرور شما رد شوند.',en:'A ready-made group of domains. Turn it on to route all of them via your server.'},
+custom_smart_domain:{fa:'دامنه‌ای که خودتان اضافه می‌کنید تا از سرور شما رد شود؛ مثلاً example.com. زیردامنه‌هایش هم حساب می‌شوند.',en:'A domain you add yourself to route via your server; subdomains count too.'},
+sni_traffic:{fa:'این ترافیک واقعاً از سرور شما رد شده است؛ هرچه بیشتر باشد، مصرف اینترنت سرور بیشتر است.',en:'Traffic that really passed through your server; more means more server bandwidth used.'},
+queries_24:{fa:'در ۲۴ ساعت گذشته چند بار از DNS شما سؤال پرسیده شده است.',en:'How many DNS questions were asked in the last 24 hours.'},
+blocked_24:{fa:'چند درخواست تبلیغاتی یا خطرناک در ۲۴ ساعت گذشته مسدود شده است.',en:'Ad or dangerous requests blocked in the last 24 hours.'},
+cache_hit:{fa:'چند درصد جواب‌ها از حافظه آماده (کش) داده شده‌اند؛ هرچه بالاتر، DNS سریع‌تر است.',en:'Share of answers served from ready memory (cache); higher means faster.'},
+avg_latency:{fa:'میانگین زمانی که طول می‌کشد تا جواب DNS برسد؛ کمتر یعنی سریع‌تر.',en:'Average time to answer a DNS question; lower is faster.'},
+unique_clients:{fa:'چند دستگاه یا آی‌پی متفاوت در ۲۴ ساعت گذشته از DNS شما استفاده کرده‌اند.',en:'How many different devices/IPs used your DNS in 24 hours.'},
+zones_total:{fa:'دامنه‌های خودتان و رکوردهایشان که در پنل ساخته‌اید.',en:'Your own domains and their records in the panel.'},
+game_servers:{fa:'سرورهای بازی ثبت‌شده در پنل.',en:'Game servers registered in the panel.'},
+uptime:{fa:'سرور از آخرین روشن‌شدن چقدر بدون وقفه کار کرده است.',en:'How long the server has run without restarting.'},
+public_dns:{fa:'آدرس‌هایی که بقیه برای وصل شدن به DNS شما لازم دارند؛ آی‌پی برای تنظیم دستی، DoH برای مرورگر و DoT برای اندروید.',en:'Addresses others need to connect: IP for manual setup, DoH for browsers, DoT for Android.'},
+queries_24h:{fa:'نمودار درخواست‌های DNS در هر ساعت؛ خط سبز همه درخواست‌ها و خط قرمز مسدودشده‌ها.',en:'Hourly DNS requests; green = all, red = blocked.'},
+protocol_mix:{fa:'کاربران از چه راهی وصل شده‌اند: عادی (UDP/TCP)، مرورگر (DoH) یا اندروید (DoT).',en:'How users connected: plain (UDP/TCP), browser (DoH), or Android (DoT).'},
+result_mix:{fa:'نتیجه جواب‌ها؛ مثلاً موفق، دامنه پیدا نشد (NXDOMAIN) یا مسدود شد.',en:'Answer outcomes, e.g. success, not found (NXDOMAIN), or blocked.'},
+qtype_mix:{fa:'نوع سؤال‌ها؛ A یعنی آی‌پی نسخه ۴ و AAAA یعنی نسخه ۶.',en:'Question types; A = IPv4 address, AAAA = IPv6 address.'},
+top_domains:{fa:'دامنه‌هایی که بیشتر از همه از DNS شما پرسیده شده‌اند.',en:'Domains asked about most often.'},
+top_clients:{fa:'آی‌پی‌هایی که بیشتر از همه از DNS شما استفاده کرده‌اند.',en:'IPs that used your DNS the most.'},
+live_feed:{fa:'آخرین درخواست‌های DNS به‌صورت زنده؛ هر ۵ ثانیه تازه می‌شود.',en:'Latest DNS requests, refreshed every 5 seconds.'},
+upstream_health:{fa:'سرورهای کمکی چقدر سریع و سالم جواب می‌دهند؛ عدد کمتر یعنی سریع‌تر.',en:'How fast and healthy the helper servers are; lower is faster.'},
+cache:{fa:'حافظه آماده جواب‌ها؛ باعث می‌شود سؤال‌های تکراری خیلی سریع جواب داده شوند.',en:'Ready memory of answers so repeated questions are answered instantly.'},
+blocklist_stats:{fa:'چند دامنه تبلیغاتی و خطرناک در لیست مسدودسازی هست و آخرین بار کی به‌روز شده.',en:'How many ad/dangerous domains are listed and when it last updated.'},
+health:{fa:'بخش‌های اصلی سرور روشن و سالم‌اند یا نه.',en:'Whether the main server parts are up and healthy.'},
+public_resolver:{fa:'روشن باشد هر کسی در اینترنت می‌تواند از DNS شما استفاده کند. اگر فقط کاربران مجاز می‌خواهید، از صفحه «کاربران و وایت‌لیست» حالت را عوض کنید.',en:'On = anyone can use your DNS. For subscribers only, change the mode on the Whitelist page.'},
+doh_public:{fa:'DNS از راه مرورگر و برنامه‌ها (DoH) بدون ورود به پنل کار کند.',en:'Allow browser/app DNS (DoH) without panel sign-in.'},
+dot_enabled:{fa:'DNS خصوصی اندروید (DoT) روی پورت ۸۵۳ روشن باشد.',en:'Enable Android Private DNS (DoT) on port 853.'},
+blocklist_enabled:{fa:'دامنه‌های تبلیغاتی و خطرناک خودکار مسدود شوند.',en:'Automatically block ad and dangerous domains.'},
+allowed_cidrs:{fa:'بازه‌های آی‌پی که اجازه استفاده از DNS دارند؛ 0.0.0.0/0 یعنی همه. معمولاً دست نزنید و از صفحه وایت‌لیست مدیریت کنید.',en:'IP ranges allowed to use the DNS; 0.0.0.0/0 means everyone. Usually manage via the Whitelist page.'},
+upstreams:{fa:'سرورهای کمکی، هر خط یکی؛ وقتی جواب را نمی‌دانیم از آن‌ها می‌پرسیم. سریع‌ترینشان خودکار انتخاب می‌شود.',en:'Helper servers, one per line; the fastest is picked automatically.'},
+blocklist_urls:{fa:'آدرس لیست‌های آماده دامنه‌های تبلیغاتی که روزانه دانلود و به‌روز می‌شوند.',en:'Ready-made ad-domain lists downloaded and refreshed daily.'},
+rate_limit_qps:{fa:'هر آی‌پی در هر ثانیه حداکثر چند سؤال می‌تواند بپرسد؛ جلوی سوءاستفاده و حمله را می‌گیرد.',en:'Max questions per IP per second; stops abuse and attacks.'},
+rate_limit_burst:{fa:'در لحظه‌های شلوغ کوتاه، چقدر بیشتر از حد معمول اجازه داده شود تا کاربر عادی اذیت نشود.',en:'Short busy-moment allowance above the normal limit so normal users are not hurt.'},
+block_response:{fa:'وقتی دامنه‌ای مسدود است چه جوابی بدهیم: «پیدا نشد» یا آی‌پی صفر.',en:'Answer for blocked domains: “not found” or a zero IP.'},
+log_retention:{fa:'چند گزارش آخر نگه داشته شود؛ بیشتر یعنی حافظه بیشتر مصرف می‌شود.',en:'How many recent log entries to keep; more uses more storage.'},
+cache_enabled:{fa:'جواب‌ها در حافظه آماده نگه داشته شوند تا سریع‌تر جواب بدهیم.',en:'Keep answers in ready memory for faster replies.'},
+cache_max_entries:{fa:'حداکثر چند جواب در حافظه آماده نگه داشته شود.',en:'Maximum answers kept in ready memory.'},
+cache_min_ttl:{fa:'جواب‌ها دست‌کم چند ثانیه در حافظه بمانند، حتی اگر خودشان زودتر منقضی شوند.',en:'Keep answers at least this many seconds.'},
+cache_max_ttl:{fa:'جواب‌ها حداکثر چند ثانیه در حافظه بمانند تا کهنه نشوند.',en:'Keep answers at most this many seconds so they stay fresh.'},
+name:{fa:'یک نام ساده برای اینکه بعداً راحت پیداش کنید.',en:'A simple name so you can find it later.'},
+username:{fa:'نام کاربری برای ورود؛ فقط حروف و عدد انگلیسی بهتر است.',en:'Sign-in name; English letters and numbers work best.'},
+password:{fa:'رمز ورود؛ یک رمز قوی و متفاوت انتخاب کنید و به کسی ندهید.',en:'Sign-in password; pick a strong, unique one.'},
+role:{fa:'مدیر همه‌چیز را می‌تواند عوض کند، اپراتور کارهای روزمره را انجام می‌دهد و مشاهده‌گر فقط نگاه می‌کند.',en:'Admin can change everything, operator does daily work, viewer only looks.'},
+zone_name:{fa:'نام دامنه‌ای که مال خودتان است؛ مثلاً example.com.',en:'A domain you own, e.g. example.com.'},
+record_name:{fa:'بخش اول آدرس؛ @ یعنی خود دامنه و www یعنی www.example.com.',en:'The first part of the address; @ means the domain itself.'},
+type:{fa:'نوع رکورد؛ A یعنی آی‌پی سرور، CNAME یعنی نام مستعار دامنه دیگر و MX یعنی ایمیل.',en:'Record type; A = server IP, CNAME = alias, MX = email.'},
+content:{fa:'مقدار رکورد؛ مثلاً برای A آی‌پی سرور را بنویسید.',en:'The record value; for A, the server IP.'},
+ttl:{fa:'جواب تا چند ثانیه در حافظه بقیه بماند؛ ۳۶۰۰ یعنی یک ساعت.',en:'How long others may remember this answer; 3600 = one hour.'},
+priority:{fa:'برای ایمیل و بازی؛ عدد کمتر یعنی اول آن انتخاب شود.',en:'For email/game records; lower number is tried first.'},
+port:{fa:'شماره پورت سرور؛ مثلاً ماینکرفت معمولاً ۲۵۵۶۵ است.',en:'Server port number; Minecraft is usually 25565.'},
+weight:{fa:'بین چند سرور هم‌اولویت، کدام بیشتر انتخاب شود؛ عدد بزرگ‌تر یعنی سهم بیشتر.',en:'Among equal servers, bigger number gets more share.'},
+template:{fa:'قالب آماده‌ای که رکوردهای لازم را خودکار برایتان می‌سازد.',en:'A ready template that creates the needed records for you.'},
+ip:{fa:'آی‌پی سرور یا دستگاه؛ مثل 203.0.113.10.',en:'Server or device IP, e.g. 203.0.113.10.'},
+hostname:{fa:'نام زیر دامنه؛ مثلاً play یعنی play.example.com.',en:'Subdomain name; e.g. play means play.example.com.'},
+mail_host:{fa:'آدرس سرور ایمیل شما؛ مثل mail.example.com.',en:'Your mail server address, e.g. mail.example.com.'},
+file:{fa:'فایل پشتیبان یا وارد کردن که از قبل دارید را انتخاب کنید.',en:'Pick a backup/import file you already have.'},
+game_name:{fa:'نام سرور بازی برای نمایش در پنل.',en:'Game server name shown in the panel.'},
+game_type:{fa:'نوع بازی تا قالب و پورت درست انتخاب شود.',en:'Game type so the right template and port are used.'},
+zone:{fa:'دامنه‌ای که آدرس این سرور زیر آن ساخته می‌شود.',en:'Domain under which this server address is created.'},
+backup_ip:{fa:'اگر سرور اصلی خاموش شد، بازیکن‌ها موقتاً به این آی‌پی فرستاده شوند.',en:'If the main server dies, players are sent to this IP temporarily.'},
+auto_revert:{fa:'وقتی سرور اصلی دوباره روشن شد، خودکار به همان برگردیم.',en:'Automatically switch back when the main server returns.'},
+block_ads:{fa:'تبلیغات برای این گروه مسدود شود.',en:'Block ads for this group.'},
+block_malware:{fa:'سایت‌های خطرناک و بدافزار برای این گروه مسدود شوند.',en:'Block dangerous/malware sites for this group.'},
+cidr:{fa:'بازه آی‌پی؛ مثلاً 192.168.1.0/24 یعنی همه دستگاه‌های خانه. یک آی‌پی تنها را با /32 بنویسید.',en:'IP range; 192.168.1.0/24 = whole home network. Single IP uses /32.'},
+profile:{fa:'گروه قوانینی که برای این دستگاه اعمال شود؛ مثلاً خانواده یا گیمینگ.',en:'Rule group applied to this device, e.g. Family or Gaming.'},
+client_name:{fa:'نام ساده این دستگاه یا شبکه؛ مثلاً خانه.',en:'Simple name for this device/network, e.g. Home.'},
+enabled:{fa:'روشن باشد این قانون اعمال می‌شود؛ خاموش یعنی موقتاً نادیده گرفته شود.',en:'On = this rule applies; off = temporarily ignored.'},
+note:{fa:'یادداشت برای خودتان؛ روی کارکرد اثری ندارد.',en:'A note for yourself; no effect on behavior.'},
+domain:{fa:'نام دامنه؛ مثلاً ads.example.com. زیردامنه‌هایش هم حساب می‌شوند.',en:'Domain name, e.g. ads.example.com; subdomains count too.'},
+list_type:{fa:'«مسدود» یعنی این دامنه باز نشود و «مجاز» یعنی همیشه باز شود، حتی اگر در لیست تبلیغات باشد.',en:'Deny = never open; Allow = always open even if listed as ads.'},
+key_name:{fa:'نام کلید تا بدانید برای کدام برنامه ساخته‌اید.',en:'Key name so you know which app it is for.'},
+lookup_name:{fa:'دامنه‌ای که می‌خواهید امتحان کنید DNS چه جوابی برایش می‌دهد.',en:'Domain to test what answer DNS gives.'},
+source:{fa:'جواب از دامنه‌های خودتان باشد یا از سرورهای کمکی اینترنت.',en:'Answer from your own domains or from internet helpers.'},
+reset_password:{fa:'رمز جدیدی برای کاربر می‌سازید؛ رمز قبلی دیگر کار نمی‌کند.',en:'Set a new password; the old one stops working.'},
+queries_count:{fa:'این کاربر یا دستگاه در ۲۴ ساعت گذشته چند بار از DNS استفاده کرده است.',en:'How often this user/device used DNS in 24 hours.'},
+};
+function helpText(key) {
+  const h = HELP[key];
+  return h ? (h[state.lang] || h.en || '') : '';
+}
+function help(key) {
+  if (!HELP[key]) return '';
+  return '<button type="button" class="help-btn" data-help="' + esc(key) + '" aria-label="?" ' +
+    'aria-haspopup="true">?</button>';
+}
+let helpTipEl = null, helpTipFor = null;
+function hideHelp() {
+  if (helpTipEl) helpTipEl.classList.remove('show');
+  helpTipFor = null;
+}
+function showHelp(btn) {
+  const text = helpText(btn.dataset.help);
+  if (!text) return;
+  if (!helpTipEl) {
+    helpTipEl = document.createElement('div');
+    helpTipEl.className = 'help-tip';
+    helpTipEl.setAttribute('role', 'tooltip');
+    document.body.appendChild(helpTipEl);
+  }
+  helpTipEl.textContent = text;
+  helpTipEl.classList.add('show');
+  helpTipFor = btn;
+  const r = btn.getBoundingClientRect();
+  const tw = Math.min(280, window.innerWidth - 24);
+  helpTipEl.style.width = tw + 'px';
+  let left = r.left + r.width / 2 - tw / 2;
+  left = Math.max(12, Math.min(left, window.innerWidth - tw - 12));
+  helpTipEl.style.left = left + 'px';
+  const th = helpTipEl.offsetHeight;
+  let top = r.top - th - 10;
+  if (top < 10) top = r.bottom + 10;
+  helpTipEl.style.top = Math.min(top, window.innerHeight - th - 10) + 'px';
+}
+document.addEventListener('mouseover', (e) => {
+  const b = e.target.closest && e.target.closest('.help-btn');
+  if (b) showHelp(b);
+});
+document.addEventListener('mouseout', (e) => {
+  const b = e.target.closest && e.target.closest('.help-btn');
+  if (b && helpTipFor === b) hideHelp();
+});
+document.addEventListener('focusin', (e) => {
+  const b = e.target.closest && e.target.closest('.help-btn');
+  if (b) showHelp(b);
+});
+document.addEventListener('focusout', (e) => {
+  const b = e.target.closest && e.target.closest('.help-btn');
+  if (b) hideHelp();
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('.help-btn');
+  if (b) {
+    e.preventDefault(); e.stopPropagation();
+    if (helpTipFor === b && helpTipEl && helpTipEl.classList.contains('show')) hideHelp();
+    else showHelp(b);
+  } else if (!e.target.closest || !e.target.closest('.help-tip')) hideHelp();
+}, true);
+window.addEventListener('scroll', hideHelp, true);
+window.addEventListener('resize', hideHelp);
+const INTRO = {
+  dashboard:{fa:'اینجا وضعیت کلی سرور و آدرس‌های اتصال به DNS را می‌بینید.',en:'Server status and DNS connection addresses at a glance.'},
+  analytics:{fa:'آمار استفاده از DNS؛ چه دامنه‌هایی و چه کسانی بیشتر استفاده کرده‌اند.',en:'DNS usage statistics: busiest domains and users.'},
+  zones:{fa:'دامنه‌های خودتان و رکوردهایشان را اینجا مدیریت می‌کنید.',en:'Manage your own domains and their records.'},
+  games:{fa:'سرورهای بازی و آنلاین بودنشان را اینجا زیر نظر دارید.',en:'Watch your game servers and their online status.'},
+  subscribers:{fa:'کاربرانی که اجازه استفاده از DNS شما را دارند؛ لینک ثبت آی‌پی را برایشان بفرستید.',en:'People allowed to use your DNS; send them the IP-registration link.'},
+  smart:{fa:'انتخاب کنید ترافیک کدام سایت‌ها و بازی‌ها از سرور شما رد شود.',en:'Choose which sites and games route through your server.'},
+  clients:{fa:'برای دستگاه‌ها یا شبکه‌های خاص قانون جدا بگذارید.',en:'Set separate rules for specific devices or networks.'},
+  upstreams:{fa:'سرورهای کمکی که برای پیدا کردن جواب دامنه‌ها از آن‌ها می‌پرسیم.',en:'Helper servers we ask for domain answers.'},
+  blocklist:{fa:'تبلیغات و سایت‌های خطرناک اینجا مسدود می‌شوند.',en:'Ads and dangerous sites are blocked here.'},
+  resolver:{fa:'تنظیمات اصلی پاسخ‌دهی DNS و گروه‌های قانون.',en:'Main DNS answering settings and rule groups.'},
+  ddns:{fa:'اگر آی‌پی‌تان عوض می‌شود، آدرس دامنه خودکار به‌روز می‌ماند.',en:'Keep your domain updated when your IP changes.'},
+  settings:{fa:'تنظیمات کلی سرور؛ پیش‌فرض‌ها برای بیشتر افراد خوب‌اند.',en:'General settings; defaults suit most people.'},
+  users:{fa:'مدیران پنل؛ کسانی که وارد همین صفحه مدیریت می‌شوند.',en:'Panel admins who sign in to this management page.'},
+  security:{fa:'رمز دومرحله‌ای و کلید اتصال برنامه‌های دیگر.',en:'Two-factor codes and keys for other apps.'},
+  logs:{fa:'گزارش درخواست‌های DNS و کارهای انجام‌شده در پنل.',en:'DNS request and panel activity logs.'},
+  tools:{fa:'یک دامنه را تست کنید یا از تنظیمات پشتیبان بگیرید.',en:'Test a domain or back up your settings.'},
+};
+function viewIntro(route) {
+  const i = INTRO[route];
+  if (!i) return '';
+  return '<div class="view-intro">' + icon('activity') + '<span>' + esc(i[state.lang] || i.en) + '</span></div>';
+}
+const fmtBytes = (v) => {
+  v = Number(v); if (!isFinite(v) || v < 0) return '—';
+  const u = ['B','KB','MB','GB','TB']; let i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return num(Math.round(v * 10) / 10) + ' ' + u[i];
+};
+const switchHtml = (attrs, on, label) =>
+  '<label class="switch-wrap"><span class="switch"><input type="checkbox" ' + attrs +
+  (on ? ' checked' : '') + '><span class="track"></span></span>' +
+  (label ? '<span>' + esc(label) + '</span>' : '') + '</label>';
+
+
 
 /* ============================== utils ============================== */
 function esc(v) {
@@ -344,7 +593,7 @@ function fieldHtml(f) {
       ' placeholder="' + esc(f.placeholder || '') + '">' + esc(val) + '</textarea>';
   } else if (f.type === 'checkbox') {
     return '<div class="field' + (f.full ? ' full' : '') + '"><label class="check">' +
-      '<input type="checkbox" name="' + esc(f.name) + '"' + (val ? ' checked' : '') + '> ' + esc(f.label) + '</label>' +
+      '<input type="checkbox" name="' + esc(f.name) + '"' + (val ? ' checked' : '') + '> ' + esc(f.label) + '</label>' + help(f.help || f.name) +
       (f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '') + '</div>';
   } else if (f.type === 'file') {
     control = '<input class="input" type="file" name="' + esc(f.name) + '" accept="' + esc(f.accept || '') + '"' + req + '>';
@@ -356,7 +605,7 @@ function fieldHtml(f) {
       (f.autocomplete ? ' autocomplete="' + esc(f.autocomplete) + '"' : '') + '>';
   }
   return '<div class="field' + (f.full ? ' full' : '') + '"><label>' + esc(f.label) +
-    (f.required ? ' *' : '') + '</label>' + control +
+    (f.required ? ' *' : '') + help(f.help || f.name) + '</label>' + control +
     (f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '') + '</div>';
 }
 
@@ -573,6 +822,8 @@ const NAV = [
   { group: 'nav_dns' },
   { route: 'zones', icon: 'globe', label: 'zones' },
   { route: 'games', icon: 'game', label: 'games' },
+  { route: 'subscribers', icon: 'users', label: 'subscribers' },
+  { route: 'smart', icon: 'zap', label: 'smart' },
   { route: 'clients', icon: 'users', label: 'clients' },
   { route: 'upstreams', icon: 'server', label: 'upstreams_nav' },
   { route: 'blocklist', icon: 'filter', label: 'blocklist_nav' },
@@ -592,8 +843,8 @@ function renderShell() {
   if (state.liveTimer) { clearInterval(state.liveTimer); state.liveTimer = null; }
   const nav = NAV.filter((n) => !n.admin || isAdmin()).map((n) => n.group
     ? '<div class="nav-group">' + esc(t(n.group)) + '</div>'
-    : '<button type="button" class="nav-item' + (state.route === n.route ? ' active' : '') +
-      '" data-route="' + n.route + '">' + icon(n.icon) + esc(t(n.label)) + '</button>').join('');
+    : '<div class="nav-row"><button type="button" class="nav-item' + (state.route === n.route ? ' active' : '') +
+      '" data-route="' + n.route + '">' + icon(n.icon) + esc(t(n.label)) + '</button>' + help(n.route) + '</div>').join('');
   const initial = esc((state.user.username || '?').charAt(0).toUpperCase());
   document.getElementById('root').innerHTML =
     '<div class="shell">' +
@@ -610,7 +861,8 @@ function renderShell() {
     '<span class="spacer"></span>' +
     (canWrite() ? '' : '<span class="badge warn plain">' + esc(t('role_viewer')) + '</span>') +
     prefButtons() + '</header>' +
-    '<main class="content" id="view"><div class="spinner" role="status" aria-label="' + esc(t('loading')) + '"></div></main>' +
+    '<main class="content">' + viewIntro(state.route) +
+    '<div id="view"><div class="spinner" role="status" aria-label="' + esc(t('loading')) + '"></div></div></main>' +
     '</div></div>';
   wirePrefButtons();
   const sidebar = document.getElementById('sidebar');
@@ -744,11 +996,11 @@ function drawDonut(canvas, rows) {
     ang = end;
   });
 }
-function donutCard(title, rows, centerLabel) {
+function donutCard(title, rows, centerLabel, helpKey) {
   rows = (rows || []).filter((r) => Number(r.count) > 0);
   const total = rows.reduce((a, r) => a + Number(r.count), 0);
   const id = 'donut-' + Math.random().toString(36).slice(2, 8);
-  const html = '<div class="card"><div class="card-head"><h2>' + esc(title) + '</h2></div>' +
+  const html = '<div class="card"><div class="card-head"><h2>' + esc(title) + (helpKey ? help(helpKey) : '') + '</h2></div>' +
     (rows.length
       ? '<div class="donut-wrap"><div class="donut-box"><canvas id="' + id + '"></canvas>' +
         '<div class="donut-center"><b>' + num(total) + '</b><span>' + esc(centerLabel || t('total_queries')) + '</span></div></div>' +
@@ -760,10 +1012,10 @@ function donutCard(title, rows, centerLabel) {
       : emptyHtml(t('no_data'))) + '</div>';
   return { html, mount: () => drawDonut(document.getElementById(id), rows) };
 }
-function barsCard(title, rows, kindOf) {
+function barsCard(title, rows, kindOf, helpKey) {
   rows = (rows || []).slice(0, 8);
   const max = Math.max.apply(null, rows.map((r) => Number(r.count) || 0).concat([1]));
-  return '<div class="card"><div class="card-head"><h2>' + esc(title) + '</h2></div>' +
+  return '<div class="card"><div class="card-head"><h2>' + esc(title) + (helpKey ? help(helpKey) : '') + '</h2></div>' +
     (rows.length
       ? '<div class="bar-rows">' + rows.map((r) =>
           '<div class="bar-row"><span class="bar-name mono ltr">' + esc(r.name) + '</span>' +
@@ -813,8 +1065,8 @@ function heroCard(sys, health) {
     (value && value !== '—'
       ? '<button type="button" class="copy-btn" data-copy-val="' + esc(value) + '">' + icon('copy') + esc(t('copy')) + '</button>'
       : '') + '</div></div>';
-  return '<section class="hero"><h2><span class="live-dot"></span>' + esc(t('public_dns')) + '</h2>' +
-    '<p class="hero-sub">' + esc(t('public_dns_sub')) + '</p>' +
+  return '<section class="hero"><h2><span class="live-dot"></span>' + esc(t('public_dns')) + help('public_dns') + '</h2>' +
+    '<p class="hero-sub">' + esc(sys.access_mode === 'whitelist' ? t('whitelist_on_note') : t('public_dns_sub')) + '</p>' +
     '<div class="hero-grid">' +
     box('wifi', t('dns_address'), ip, true) +
     box('lock', t('doh_address'), doh, false) +
@@ -847,12 +1099,15 @@ VIEWS.dashboard = async (el) => {
   if (!an) {
     try { an = await api('/api/v1/analytics?hours=24'); } catch (e) { an = null; }
   }
+  let smart = null;
+  try { smart = await api('/api/v1/smart'); } catch (e) { smart = null; }
   const tot = d.totals || {}, health = d.health || {};
   sys = sys || {};
   const hourly = (an && an.hourly && an.hourly.length ? an.hourly : d.queries_24h) || [];
   const aTot = (an && an.totals) || {};
   const cache = sys.cache || {};
   const hitRate = cache.hit_rate != null ? cache.hit_rate : tot.cache_hit_rate;
+  const kpiHelp = ['queries_24','blocked_24','cache_hit','avg_latency','unique_clients','zones_total','game_servers','uptime'];
   const kpis = [
     ['activity', t('queries_24'), num(aTot.queries != null ? aTot.queries : tot.queries_today),
       sparkline(hourly, 'count', '#9acd32'), deltaHtml(hourly, 'count')],
@@ -867,47 +1122,56 @@ VIEWS.dashboard = async (el) => {
     ['game', t('game_servers'), num(tot.game_servers), '', ''],
     ['refresh', t('uptime'), fmtUptime(sys.uptime_s != null ? sys.uptime_s : sys.uptime_seconds), '', ''],
   ];
-  const proto = donutCard(t('protocol_mix'), an && an.by_protocol);
+  const proto = donutCard(t('protocol_mix'), an && an.by_protocol, null, 'protocol_mix');
   const bl = sys.blocklist || {};
   el.innerHTML =
     '<div class="toolbar"><span class="badge ok">' + esc(t('live')) + '</span><span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="dash-refresh">' + icon('refresh') + esc(t('refresh')) + '</button></div>' +
     heroCard(sys, health) +
+    '<div class="stats access-stats">' +
+    '<div class="stat"><div class="label">' + icon('shield') + esc(t('access_mode')) + help('access_mode') + '</div>' +
+    '<div class="value small-value">' + esc(t(sys.access_mode === 'whitelist' ? 'access_whitelist' : 'access_public')) + '</div></div>' +
+    '<div class="stat"><div class="label">' + icon('users') + esc(t('subscribers_count')) + help('subscribers') + '</div>' +
+    '<div class="value">' + num(sys.subscribers_count) + '</div></div>' +
+    '<div class="stat"><div class="label">' + icon('wifi') + esc(t('registered_ips_count')) + help('registered_ips') + '</div>' +
+    '<div class="value">' + num(sys.registered_ips_count) + '</div></div>' +
+    '<div class="stat"><div class="label">' + icon('zap') + esc(t('smart_traffic_card')) + help('sni_traffic') + '</div>' +
+    '<div class="value">' + fmtBytes(smart && smart.stats ? smart.stats.sni_bytes_24h : null) + '</div></div></div>' +
     '<div class="stats">' + kpis.map((s) =>
-      '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + '</div>' +
+      '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + help(kpiHelp[kpis.indexOf(s)]) + '</div>' +
       '<div class="value">' + esc(s[2]) + s[4] + '</div>' + s[3] + '</div>').join('') + '</div>' +
     '<div class="grid cols-32">' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + '</h2></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + help('queries_24h') + '</h2></div>' +
     '<div class="chart-box"><canvas id="qchart" height="248"></canvas><div class="chart-tip" id="chart-tip"></div></div>' +
     '<div class="legend"><span><i style="background:var(--accent);color:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
     '<span><i style="background:var(--danger);color:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>' +
     proto.html + '</div>' +
     '<div class="grid cols-2">' +
     barsCard(t('result_mix'), an && an.by_result,
-      (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '') +
-    barsCard(t('qtype_mix'), an && an.by_qtype) + '</div>' +
+      (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '', 'result_mix') +
+    barsCard(t('qtype_mix'), an && an.by_qtype, null, 'qtype_mix') + '</div>' +
     '<div class="grid cols-2">' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + '</h2></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + help('top_domains') + '</h2></div>' +
     rankList((an && an.top_domains) || d.top_domains, 'qname') + '</div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + '</h2></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + help('top_clients') + '</h2></div>' +
     rankList((an && an.top_clients) || d.top_clients, 'client_ip') + '</div></div>' +
     '<div class="section-title">' + icon('activity') + esc(t('live_feed')) +
     '<span class="badge ok" id="live-badge">' + esc(t('live')) + '</span></div>' +
     '<div class="card"><div class="live-feed" id="live-feed">' + queriesTable(d.recent_queries) + '</div></div>' +
-    '<div class="section-title">' + icon('server') + esc(t('upstream_health')) + '</div>' +
+    '<div class="section-title">' + icon('server') + esc(t('upstream_health')) + help('upstream_health') + '</div>' +
     '<div class="card">' + upstreamCards(sys.upstreams) + '</div>' +
     '<div class="grid cols-3">' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('cache')) + '</h2></div><div class="gauge">' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('cache')) + help('cache') + '</h2></div><div class="gauge">' +
     gaugeHtml(hitRate == null ? 0 : (Number(hitRate) <= 1 ? Number(hitRate) : Number(hitRate) / 100), t('cache_hit')) +
     '<dl class="kv"><dt>' + esc(t('cache_size')) + '</dt><dd>' + num(cache.size) + '</dd>' +
     '<dt>' + esc(t('cache_hits')) + '</dt><dd>' + num(cache.hits) + '</dd>' +
     '<dt>' + esc(t('cache_misses')) + '</dt><dd>' + num(cache.misses) + '</dd></dl></div></div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist_stats')) + '</h2></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist_stats')) + help('blocklist_stats') + '</h2></div>' +
     '<dl class="kv"><dt>' + esc(t('remote_domains')) + '</dt><dd>' + num(bl.remote_count) + '</dd>' +
     '<dt>' + esc(t('custom_domains')) + '</dt><dd>' + num(bl.custom_count) + '</dd>' +
     '<dt>' + esc(t('last_refresh')) + '</dt><dd>' + fmtDate(bl.last_update) + '</dd>' +
     '<dt>' + esc(t('rate_limited')) + '</dt><dd>' + num(sys.rate_limited) + '</dd></dl></div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('health')) + '</h2></div><div class="health-grid">' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('health')) + help('health') + '</h2></div><div class="health-grid">' +
     [['dns_udp', health.dns_udp], ['dns_tcp', health.dns_tcp], ['panel', health.panel], ['db', health.db]]
       .map((h) => '<div class="health-item"><div class="k">' + esc(t(h[0])) + '</div>' + statusBadge(h[1]) + '</div>').join('') +
     '</div><dl class="kv" style="margin-top:1rem"><dt>' + esc(t('version')) + '</dt><dd class="mono ltr">' +
@@ -1040,7 +1304,7 @@ VIEWS.zones = async (el) => {
     state.selectedZoneId = null;
   if (state.selectedZoneId == null && state.zones.length) state.selectedZoneId = state.zones[0].id;
   el.innerHTML =
-    '<div class="card"><div class="card-head"><h2>' + esc(t('zones')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('zones')) + help('zones') + '</h2><span class="spacer"></span>' +
     writeBtn('<button type="button" class="btn sm" id="zone-import">' + icon('upload') + esc(t('import_zone')) + '</button>' +
       '<button type="button" class="btn sm primary" id="zone-new">' + icon('plus') + esc(t('new_zone')) + '</button>') +
     '</div><div class="toolbar"><input class="input" id="zone-search" type="search" placeholder="' + esc(t('search')) + '"></div>' +
@@ -1246,7 +1510,7 @@ VIEWS.games = async (el) => {
     return '<span class="badge warn">' + esc(s.status || t('unknown')) + '</span>';
   };
   el.innerHTML =
-    '<div class="card"><div class="card-head"><h2>' + esc(t('games')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('games')) + help('games') + '</h2><span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="games-refresh">' + icon('refresh') + esc(t('refresh')) + '</button>' +
     writeBtn('<button type="button" class="btn sm primary" id="game-new">' + icon('plus') + esc(t('new_server')) + '</button>') +
     '</div><div class="toolbar"><input class="input" id="game-search" type="search" placeholder="' + esc(t('search')) + '"></div>' +
@@ -1345,14 +1609,14 @@ VIEWS.resolver = async (el) => {
 
   el.innerHTML =
     /* settings */
-    '<div class="card"><div class="card-head"><h2>' + esc(t('settings')) + '</h2>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('settings')) + help('settings') + '</h2>' +
     (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
     '<form id="settings-form">' + settingsFieldsHtml(settings, resolverSys) + (isAdmin()
       ? '<button type="submit" class="btn primary">' + icon('check') + esc(t('save')) + '</button>'
       : '<button type="submit" class="btn primary" disabled title="' + esc(t('admin_only_save')) + '">' + esc(t('save')) + '</button>') +
     '</form></div>' +
     /* profiles */
-    '<div class="card"><div class="card-head"><h2>' + esc(t('profiles')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('profiles')) + help('profiles') + '</h2><span class="spacer"></span>' +
     writeBtn('<button type="button" class="btn sm primary" id="profile-new">' + icon('plus') + esc(t('new_profile')) + '</button>') + '</div>' +
     (profiles.length
       ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('name')) + '</th><th>' + esc(t('upstreams')) + '</th><th>' +
@@ -1364,7 +1628,7 @@ VIEWS.resolver = async (el) => {
           '<td>' + actionBtns(p.id, p.name) + '</td></tr>').join('') + '</tbody></table></div>'
       : emptyHtml()) + '</div>' +
     /* clients */
-    '<div class="card"><div class="card-head"><h2>' + esc(t('resolver_clients')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('resolver_clients')) + help('resolver_clients') + '</h2><span class="spacer"></span>' +
     writeBtn('<button type="button" class="btn sm primary" id="client-new">' + icon('plus') + esc(t('new_client')) + '</button>') + '</div>' +
     (clients.length
       ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('client_name')) + '</th><th>' + esc(t('cidr')) + '</th><th>' + esc(t('profile')) + '</th><th>' + esc(t('status')) + '</th><th></th></tr></thead><tbody>' +
@@ -1374,7 +1638,7 @@ VIEWS.resolver = async (el) => {
           '</td></tr>').join('') + '</tbody></table></div>'
       : emptyHtml()) + '</div>' +
     /* blocklist */
-    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist')) + help('blocklist') + '</h2><span class="spacer"></span>' +
     '<span class="tabs">' + ['all', 'deny', 'allow'].map((f) =>
       '<button type="button" class="tab' + (state.blockFilter === f ? ' active' : '') + '" data-block-filter="' + f + '">' +
       esc(f === 'all' ? t('all') : t(f)) + '</button>').join('') + '</span>' +
@@ -1488,7 +1752,7 @@ VIEWS.ddns = async (el) => {
     return z ? z.name : (id == null ? '—' : '#' + id);
   };
   el.innerHTML =
-    '<div class="card"><div class="card-head"><h2>' + esc(t('ddns_hosts')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('ddns_hosts')) + help('ddns_hosts') + '</h2><span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="ddns-refresh">' + icon('refresh') + esc(t('refresh')) + '</button>' +
     writeBtn('<button type="button" class="btn sm primary" id="ddns-new">' + icon('plus') + esc(t('new_ddns')) + '</button>') + '</div>' +
     (hosts.length
@@ -1554,7 +1818,7 @@ VIEWS.users = async (el) => {
   let users;
   try { users = items(await api('/api/v1/users')); } catch (e) { return viewError(el, e); }
   el.innerHTML =
-    '<div class="card"><div class="card-head"><h2>' + esc(t('users')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('users')) + help('users') + '</h2><span class="spacer"></span>' +
     '<button type="button" class="btn sm primary" id="user-new">' + icon('plus') + esc(t('new_user')) + '</button></div>' +
     (users.length
       ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('username')) + '</th><th>' + esc(t('role')) + '</th><th>' +
@@ -1620,7 +1884,7 @@ VIEWS.security = async (el) => {
   try { keys = items(await api('/api/v1/api-keys')); } catch (e) { return viewError(el, e); }
   const setup = state.totpSetup;
   el.innerHTML =
-    '<div class="card"><div class="card-head"><h2>' + esc(t('api_keys')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('api_keys')) + help('api_keys') + '</h2><span class="spacer"></span>' +
     writeBtn('<button type="button" class="btn sm primary" id="key-new">' + icon('plus') + esc(t('new_key')) + '</button>') + '</div>' +
     (keys.length
       ? '<div class="table-wrap"><table><thead><tr><th>' + esc(t('key_name')) + '</th><th>' + esc(t('created_at')) + '</th><th>' +
@@ -1633,7 +1897,7 @@ VIEWS.security = async (el) => {
             ? '<div class="row-actions"><button type="button" class="icon-btn danger" data-del="' + esc(k.id) + '" title="' + esc(t('delete')) + '">' + icon('trash') + '</button></div>'
             : '') + '</td></tr>').join('') + '</tbody></table></div>'
       : emptyHtml()) + '</div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('two_factor')) + '</h2>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('two_factor')) + help('two_factor') + '</h2>' +
     (state.user.totp_enabled ? '<span class="badge ok">' + esc(t('totp_enabled')) + '</span>' : '') + '</div>' +
     (setup
       ? '<div class="info-box">' + esc(t('totp_setup_hint')) + '</div>' +
@@ -1732,7 +1996,7 @@ VIEWS.logs = async (el) => {
       : emptyHtml())
     : queriesTable(rows);
   el.innerHTML =
-    '<div class="card"><div class="card-head"><h2>' + esc(t('logs')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('logs')) + help('logs') + '</h2><span class="spacer"></span>' +
     '<span class="tabs">' +
     '<button type="button" class="tab' + (tab === 'queries' ? ' active' : '') + '" data-log-tab="queries">' + esc(t('queries_log')) + '</button>' +
     '<button type="button" class="tab' + (tab === 'audit' ? ' active' : '') + '" data-log-tab="audit">' + esc(t('audit_log')) + '</button></span>' +
@@ -1755,7 +2019,7 @@ VIEWS.logs = async (el) => {
 /* ============================== tools ============================== */
 VIEWS.tools = async (el) => {
   el.innerHTML =
-    '<div class="card"><div class="card-head"><h2>' + esc(t('lookup')) + '</h2></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('lookup')) + help('lookup') + '</h2></div>' +
     '<form id="lookup-form"><div class="form-grid">' +
     fieldHtml({ name: 'name', label: t('lookup_name'), required: true, ltr: true, placeholder: 'example.com' }) +
     fieldHtml({ name: 'type', label: t('type'), type: 'select', value: 'A', options: RECORD_TYPES.map((x) => ({ value: x, label: x })) }) +
@@ -1764,7 +2028,7 @@ VIEWS.tools = async (el) => {
     '</div><button type="submit" class="btn primary" id="lookup-btn">' + icon('search') + esc(t('run_lookup')) + '</button></form>' +
     '<div id="lookup-result" style="margin-top:1.2rem"></div></div>' +
     (isAdmin()
-      ? '<div class="card"><div class="card-head"><h2>' + esc(t('backup')) + '</h2>' +
+      ? '<div class="card"><div class="card-head"><h2>' + esc(t('backup')) + help('backup') + '</h2>' +
         '<span class="sub">' + esc(t('backup_hint')) + '</span></div>' +
         '<div class="toolbar" style="margin-bottom:0">' +
         '<button type="button" class="btn" id="backup-export">' + icon('download') + esc(t('backup_export')) + '</button>' +
@@ -1847,7 +2111,7 @@ VIEWS.analytics = async (el) => {
       : (lat.avg != null ? num(Math.round(lat.avg)) + ' ms' : '—')],
     ['gauge', t('p95_latency'), lat.p95 != null ? num(Math.round(lat.p95)) + ' ms' : '—'],
   ];
-  const proto = donutCard(t('protocol_mix'), an.by_protocol);
+  const proto = donutCard(t('protocol_mix'), an.by_protocol, null, 'protocol_mix');
   el.innerHTML =
     '<div class="toolbar"><span class="tabs">' + rangeTabs + '</span><span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="an-refresh">' + icon('refresh') + esc(t('refresh')) + '</button></div>' +
@@ -1855,7 +2119,7 @@ VIEWS.analytics = async (el) => {
       '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + '</div>' +
       '<div class="value">' + esc(s[2]) + '</div></div>').join('') + '</div>' +
     '<div class="grid cols-32">' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + '</h2></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + help('queries_24h') + '</h2></div>' +
     '<div class="chart-box"><canvas id="qchart" height="248"></canvas><div class="chart-tip" id="chart-tip"></div></div>' +
     '<div class="legend"><span><i style="background:var(--accent);color:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
     '<span><i style="background:var(--danger);color:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>' +
@@ -1863,14 +2127,14 @@ VIEWS.analytics = async (el) => {
     '<div class="grid cols-2">' +
     barsCard(t('result_mix'), an.by_result,
       (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '') +
-    barsCard(t('qtype_mix'), an.by_qtype) + '</div>' +
+    barsCard(t('qtype_mix'), an.by_qtype, null, 'qtype_mix') + '</div>' +
     '<div class="grid cols-2">' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + '</h2></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + help('top_domains') + '</h2></div>' +
     rankList(an.top_domains, 'qname') + '</div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + '</h2></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + help('top_clients') + '</h2></div>' +
     rankList(an.top_clients, 'client_ip') + '</div></div>' +
     (sys && sys.upstreams
-      ? '<div class="section-title">' + icon('server') + esc(t('upstream_health')) + '</div>' +
+      ? '<div class="section-title">' + icon('server') + esc(t('upstream_health')) + help('upstream_health') + '</div>' +
         '<div class="card">' + upstreamCards(sys.upstreams) + '</div>'
       : '');
   el.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => {
@@ -1931,7 +2195,7 @@ VIEWS.clients = async (el) => {
     return counts[ip] != null ? counts[ip] : null;
   };
   el.innerHTML =
-    '<div class="card"><div class="card-head"><h2>' + esc(t('resolver_clients')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('resolver_clients')) + help('resolver_clients') + '</h2><span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="clients-refresh">' + icon('refresh') + esc(t('refresh')) + '</button>' +
     writeBtn('<button type="button" class="btn sm primary" id="client-new">' + icon('plus') + esc(t('new_client')) + '</button>') +
     '</div><div class="toolbar"><input class="input" id="client-search" type="search" placeholder="' + esc(t('search')) + '"></div>' +
@@ -1982,9 +2246,9 @@ VIEWS.upstreams = async (el) => {
     ]);
   } catch (e) { return viewError(el, e); }
   el.innerHTML =
-    '<div class="section-title" style="margin-top:0">' + icon('server') + esc(t('upstream_health')) + '</div>' +
+    '<div class="section-title" style="margin-top:0">' + icon('server') + esc(t('upstream_health')) + help('upstream_health') + '</div>' +
     '<div class="card">' + upstreamCards(sys && sys.upstreams) + '</div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('upstreams_nav')) + '</h2>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('upstreams_nav')) + help('upstreams_nav') + '</h2>' +
     (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
     '<form id="upstreams-form"><div class="form-grid">' +
     fieldHtml({ name: 'upstreams', label: t('upstreams'), type: 'textarea', ltr: true, full: true,
@@ -2048,14 +2312,14 @@ VIEWS.blocklist = async (el) => {
      ['shield', t('blocklist_enabled'), settings.blocklist_enabled ? t('yes') : t('no')]].map((s) =>
       '<div class="stat"><div class="label">' + icon(s[0]) + esc(s[1]) + '</div>' +
       '<div class="value" style="font-size:1.35rem">' + esc(s[2]) + '</div></div>').join('') + '</div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist_stats')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist_stats')) + help('blocklist_stats') + '</h2><span class="spacer"></span>' +
     writeBtn('<button type="button" class="btn sm primary" id="block-refresh">' + icon('refresh') +
       esc(t('refresh_blocklist')) + '</button>') + '</div>' +
     (linesToArray(settings.blocklist_urls).length
       ? '<div class="bar-rows">' + linesToArray(settings.blocklist_urls).map((u) =>
           '<div class="mono ltr small" style="word-break:break-all">' + esc(u) + '</div>').join('') + '</div>'
       : '<p class="muted" style="margin:0">' + esc(t('no_data')) + '</p>') + '</div>' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist')) + '</h2><span class="spacer"></span>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('blocklist')) + help('blocklist') + '</h2><span class="spacer"></span>' +
     '<span class="tabs">' + ['all', 'deny', 'allow'].map((f) =>
       '<button type="button" class="tab' + (state.blockFilter === f ? ' active' : '') + '" data-block-filter="' + f + '">' +
       esc(f === 'all' ? t('all') : t(f)) + '</button>').join('') + '</span>' +
@@ -2185,7 +2449,7 @@ VIEWS.settings = async (el) => {
   } catch (e) { return viewError(el, e); }
   el.innerHTML =
     (sys ? heroCard(sys, {}) : '') +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('general_settings')) + '</h2>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('general_settings')) + help('general_settings') + '</h2>' +
     (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
     '<form id="settings-form">' + settingsFieldsHtml(settings, sys) +
     (isAdmin()
@@ -2202,6 +2466,284 @@ VIEWS.settings = async (el) => {
     } catch (err) { toastErr(err); }
   });
 };
+
+/* ============================== subscribers & whitelist ============================== */
+const portalUrlOf = (sys) => (sys && sys.portal_url) ||
+  (location.origin + '/portal');
+function inviteText(portalUrl, dnsIp) {
+  if (state.lang === 'en') return 'Hi! Your DNS is ready.\n1) Open this link: ' + portalUrl +
+    '\n2) Sign in — username: <username>  password: <password>' +
+    '\n3) Tap “Register my IP”.\n4) Set your device DNS to: ' + (dnsIp || '<DNS IP>') +
+    '\nSetup guides for Windows/Android/iPhone/console are inside the link.';
+  return 'سلام! DNS شما آماده است.\n۱) این لینک را باز کنید: ' + portalUrl +
+    '\n۲) وارد شوید — نام کاربری: <نام کاربری>  رمز: <رمز>' +
+    '\n۳) دکمه «ثبت آی‌پی من» را بزنید.\n۴) DNS دستگاهتان را روی این آی‌پی بگذارید: ' + (dnsIp || '<آی‌پی DNS>') +
+    '\nآموزش قدم‌به‌قدم ویندوز، اندروید، آیفون و کنسول داخل همان لینک هست.';
+}
+const subIps = (s) => (Array.isArray(s.ips) ? s.ips : (Array.isArray(s.registered_ips) ? s.registered_ips : []));
+const ipText = (x) => (typeof x === 'string' ? x : (x.ip || x.address || ''));
+const ipId = (x) => (typeof x === 'string' ? x : (x.id != null ? x.id : ipText(x)));
+function expiryHtml(s) {
+  const v = s.expires_at != null ? s.expires_at : s.expires;
+  if (!v) return '<span class="muted">' + esc(t('never_expires')) + '</span>';
+  const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v);
+  if (isNaN(d)) return esc(v);
+  const past = d.getTime() < Date.now();
+  return (past ? '<span class="badge bad">' + esc(t('expired')) + '</span> ' : '') +
+    '<span class="nowrap">' + esc(d.toLocaleDateString(locale())) + '</span>';
+}
+async function subscriberModal(s) {
+  const expVal = (() => {
+    const v = s && (s.expires_at != null ? s.expires_at : s.expires);
+    if (!v) return '';
+    const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v);
+    return isNaN(d) ? '' : d.toISOString().slice(0, 10);
+  })();
+  const v = await formModal({
+    title: s ? t('edit_subscriber') : t('new_subscriber'),
+    fields: [
+      { name: 'username', label: t('username'), required: true, ltr: true, value: s ? s.username : '', hint: t('username_hint') },
+      { name: 'password', label: s ? t('password_keep') : t('password'), type: 'password', required: !s, ltr: true, autocomplete: 'new-password' },
+      { name: 'name', label: t('subscriber_name'), value: s ? (s.name || '') : '' },
+      { name: 'expires', label: t('expires'), type: 'date', ltr: true, value: expVal },
+      { name: 'max_ips', label: t('max_ips'), type: 'number', ltr: true, min: 1, value: s && s.max_ips != null ? s.max_ips : 2 },
+      { name: 'note', label: t('note'), full: true, value: s ? (s.note || '') : '' },
+      { name: 'enabled', label: t('enabled'), type: 'checkbox', value: s ? s.enabled !== false : true, full: true },
+    ],
+  });
+  if (!v) return;
+  const body = {
+    username: v.username, name: v.name || null, enabled: !!v.enabled,
+    expires: v.expires || null, expires_at: v.expires || null,
+    max_ips: optNum(v.max_ips), note: v.note || null,
+  };
+  if (v.password) body.password = v.password;
+  try {
+    if (s) await api('/api/v1/subscribers/' + encodeURIComponent(s.id), { method: 'PUT', body });
+    else await api('/api/v1/subscribers', { method: 'POST', body });
+    toast(t('saved'), 'success'); renderShell();
+  } catch (e) { toastErr(e); }
+}
+VIEWS.subscribers = async (el) => {
+  let sys = {}, smart = null, subs;
+  try { sys = await api('/api/v1/system'); } catch (e) { sys = {}; }
+  try { smart = await api('/api/v1/smart'); } catch (e) { smart = null; }
+  try { subs = items(await api('/api/v1/subscribers')); }
+  catch (e) { subs = null; }
+  const mode = (smart && smart.settings && smart.settings.access_mode) || sys.access_mode || 'public';
+  const portalUrl = portalUrlOf(sys);
+  const modeCard = (value, title, desc) =>
+    '<button type="button" class="mode-card' + (mode === value ? ' active' : '') + '" data-mode="' + value + '"' +
+    (canWrite() ? '' : ' disabled') + '><b>' + esc(title) + '</b><span>' + esc(desc) + '</span>' +
+    (mode === value ? '<span class="badge ok">' + esc(t('enabled')) + '</span>' : '') + '</button>';
+  el.innerHTML =
+    '<div class="card"><div class="card-head"><h2>' + esc(t('access_mode')) + help('access_mode') + '</h2></div>' +
+    '<div class="mode-grid">' +
+    modeCard('public', t('access_public'), t('access_public_desc')) +
+    modeCard('whitelist', t('access_whitelist'), t('access_whitelist_desc')) +
+    '</div>' + (mode === 'whitelist' ? '<div class="warn-box" style="margin-top:1rem">' + esc(t('access_warn')) + '</div>' : '') + '</div>' +
+    '<div class="grid cols-2">' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('portal_link')) + help('portal_link') + '</h2></div>' +
+    '<div class="secret-box"><code>' + esc(portalUrl) + '</code>' +
+    '<button type="button" class="btn" data-copy-val="' + esc(portalUrl) + '">' + icon('copy') + esc(t('copy')) + '</button></div>' +
+    '<p class="small muted">' + esc(helpText('portal_link')) + '</p></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('invite_text')) + help('invite_text') + '</h2></div>' +
+    '<textarea class="input invite-box" id="invite-text" readonly>' + esc(inviteText(portalUrl, sys.public_ip)) + '</textarea>' +
+    '<div class="toolbar" style="margin:.7rem 0 0"><button type="button" class="btn primary" id="copy-invite">' +
+    icon('copy') + esc(t('copy_invite')) + '</button></div></div></div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('subscribers')) + help('subscribers') + '</h2><span class="spacer"></span>' +
+    writeBtn('<button type="button" class="btn primary sm" id="new-sub">' + icon('plus') + esc(t('new_subscriber')) + '</button>') +
+    '</div>' +
+    (subs === null
+      ? emptyHtml(t('api_unavailable'))
+      : !subs.length ? emptyHtml()
+      : '<div class="table-wrap"><table><thead><tr>' +
+        [t('username'), t('name'), t('enabled'), t('expires'), t('max_ips'), t('registered_ips'),
+         t('queries_24_short'), t('traffic'), t('actions')]
+          .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+        subs.map((s) => {
+          const ips = subIps(s);
+          return '<tr data-search="' + esc(((s.username || '') + ' ' + (s.name || '')).toLowerCase()) + '">' +
+            '<td class="mono ltr"><b>' + esc(s.username) + '</b></td>' +
+            '<td>' + esc(s.name || '—') + '</td>' +
+            '<td>' + switchHtml('data-sub-enabled="' + esc(s.id) + '"' + (canWrite() ? '' : ' disabled'), s.enabled !== false) + '</td>' +
+            '<td>' + expiryHtml(s) + '</td>' +
+            '<td>' + num(s.max_ips) + '</td>' +
+            '<td>' + (ips.length
+              ? '<span class="chip-row">' + ips.map((x) =>
+                  '<span class="ip-chip"><span class="mono ltr">' + esc(ipText(x)) + '</span>' +
+                  (canWrite() ? '<button type="button" class="chip-x" data-del-ip="' + esc(s.id) + '|' + esc(ipId(x)) +
+                    '" title="' + esc(t('remove_ip')) + '" aria-label="' + esc(t('remove_ip')) + '">×</button>' : '') +
+                  '</span>').join('') + '</span>'
+              : '<span class="muted small">' + esc(t('no_ips')) + '</span>') + '</td>' +
+            '<td>' + num(s.queries_24h != null ? s.queries_24h : s.queries) + '</td>' +
+            '<td class="nowrap">' + fmtBytes(s.traffic_bytes_24h != null ? s.traffic_bytes_24h : s.traffic_bytes) + '</td>' +
+            '<td>' + (canWrite()
+              ? '<div class="row-actions">' +
+                '<button type="button" class="icon-btn" data-reset-pw="' + esc(s.id) + '" title="' + esc(t('reset_password')) + '">' + icon('key') + '</button>' +
+                '<button type="button" class="icon-btn" data-edit="' + esc(s.id) + '" title="' + esc(t('edit')) + '">' + icon('pencil') + '</button>' +
+                '<button type="button" class="icon-btn danger" data-del="' + esc(s.id) + '" title="' + esc(t('delete')) + '">' + icon('trash') + '</button></div>'
+              : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>') +
+    '</div>';
+  wireCopyVals(el);
+  const ci = document.getElementById('copy-invite');
+  if (ci) ci.addEventListener('click', () => copyText(document.getElementById('invite-text').value));
+  el.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', async () => {
+    if (b.dataset.mode === mode) return;
+    if (b.dataset.mode === 'whitelist' &&
+        !(await confirmModal(t('access_warn'), t('access_whitelist'), t('enabled')))) return;
+    try {
+      await api('/api/v1/smart/settings', { method: 'PUT', body: { access_mode: b.dataset.mode } });
+      toast(t('saved'), 'success'); renderShell();
+    } catch (e) { toastErr(e); }
+  }));
+  const ns = document.getElementById('new-sub');
+  if (ns) ns.addEventListener('click', () => subscriberModal(null));
+  if (!subs) return;
+  el.querySelectorAll('[data-sub-enabled]').forEach((c) => c.addEventListener('change', async () => {
+    const s = subs.find((x) => sameId(x.id, c.dataset.subEnabled));
+    try {
+      await api('/api/v1/subscribers/' + encodeURIComponent(c.dataset.subEnabled),
+        { method: 'PUT', body: { enabled: c.checked } });
+      toast(t('saved'), 'success');
+    } catch (e) { c.checked = !c.checked; toastErr(e); }
+    void s;
+  }));
+  el.querySelectorAll('[data-del-ip]').forEach((b) => b.addEventListener('click', async () => {
+    const parts = b.dataset.delIp.split('|');
+    if (!(await confirmDelete(parts[1]))) return;
+    try {
+      await api('/api/v1/subscribers/' + encodeURIComponent(parts[0]) + '/ips/' + encodeURIComponent(parts[1]),
+        { method: 'DELETE' });
+      toast(t('deleted'), 'success'); renderShell();
+    } catch (e) { toastErr(e); }
+  }));
+  el.querySelectorAll('[data-reset-pw]').forEach((b) => b.addEventListener('click', async () => {
+    const s = subs.find((x) => sameId(x.id, b.dataset.resetPw));
+    const v = await formModal({
+      title: t('reset_password') + ' — ' + (s ? s.username : ''),
+      fields: [{ name: 'password', label: t('password'), type: 'password', required: true, ltr: true, autocomplete: 'new-password', full: true }],
+    });
+    if (!v) return;
+    try {
+      await api('/api/v1/subscribers/' + encodeURIComponent(b.dataset.resetPw) + '/reset-password',
+        { method: 'POST', body: { password: v.password } });
+      toast(t('saved'), 'success');
+    } catch (e) { toastErr(e); }
+  }));
+  wireRowActions(el,
+    (id) => subscriberModal(subs.find((x) => sameId(x.id, id))),
+    async (id) => {
+      const s = subs.find((x) => sameId(x.id, id));
+      if (!(await confirmDelete(s ? s.username : id))) return;
+      try {
+        await api('/api/v1/subscribers/' + encodeURIComponent(id), { method: 'DELETE' });
+        toast(t('deleted'), 'success'); renderShell();
+      } catch (e) { toastErr(e); }
+    });
+};
+
+/* ============================== smart domains ============================== */
+VIEWS.smart = async (el) => {
+  let data = null;
+  try { data = await api('/api/v1/smart'); } catch (e) { data = null; }
+  if (!data) { el.innerHTML = '<div class="card">' + emptyHtml(t('api_unavailable')) + '</div>'; return; }
+  const st = data.settings || {};
+  const cats = data.categories || [];
+  const custom = data.custom_domains || [];
+  const stats = data.stats || {};
+  const master = (key, labelKey, helpKey, warn) =>
+    '<div class="master-row"><div class="master-main"><b>' + esc(t(labelKey)) + help(helpKey) + '</b>' +
+    '<span class="small muted">' + esc(helpText(helpKey)) + '</span>' +
+    (warn ? '<span class="small warn-text">' + esc(t(warn)) + '</span>' : '') + '</div>' +
+    switchHtml('data-smart-master="' + key + '"' + (canWrite() ? '' : ' disabled'), !!st[key]) + '</div>';
+  el.innerHTML =
+    '<div class="card"><div class="card-head"><h2>' + esc(t('smart')) + help('smart') + '</h2></div>' +
+    master('smartdns_enabled', 'smart_master', 'smartdns_enabled') +
+    master('sni_proxy_enabled', 'sni_master', 'sni_proxy_enabled') +
+    master('downloads_via_proxy', 'downloads_master', 'downloads_via_proxy', 'downloads_warn') +
+    '</div>' +
+    '<div class="section-title">' + icon('grid') + esc(t('smart_categories')) + help('smart_category') + '</div>' +
+    (cats.length
+      ? '<div class="grid cols-3">' + cats.map((c) =>
+          '<div class="card cat-card"><div class="cat-head"><b>' +
+          esc(state.lang === 'fa' ? (c.name_fa || c.name_en || c.key) : (c.name_en || c.name_fa || c.key)) + '</b>' +
+          help('smart_category') + '<span class="spacer"></span>' +
+          switchHtml('data-smart-cat="' + esc(c.key) + '"' + (canWrite() ? '' : ' disabled'), !!c.enabled) + '</div>' +
+          '<div class="small muted">' + num(c.domain_count) + ' ' + esc(t('domain_count')) + '</div>' +
+          ((c.sample_domains || []).length
+            ? '<div class="chip-row" style="margin-top:.6rem">' + c.sample_domains.slice(0, 6).map((d) =>
+                '<span class="ip-chip mono ltr">' + esc(d) + '</span>').join('') + '</div>'
+            : '') + '</div>').join('') + '</div>'
+      : '<div class="card">' + emptyHtml() + '</div>') +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('smart_custom')) + help('custom_smart_domain') + '</h2></div>' +
+    (canWrite()
+      ? '<form id="smart-add" class="inline-form"><input class="input mono" name="domain" dir="ltr" required placeholder="example.com">' +
+        '<button type="submit" class="btn primary">' + icon('plus') + esc(t('add_smart_domain')) + '</button></form>'
+      : '') +
+    (custom.length
+      ? '<div class="table-wrap" style="margin-top:1rem"><table><thead><tr><th>' + esc(t('domain')) + '</th><th>' +
+        esc(t('enabled')) + '</th><th>' + esc(t('actions')) + '</th></tr></thead><tbody>' +
+        custom.map((d) => '<tr><td class="mono ltr">' + esc(d.domain || d.name) + '</td>' +
+          '<td>' + switchHtml('data-smart-domain="' + esc(d.id) + '"' + (canWrite() ? '' : ' disabled'), d.enabled !== false) + '</td>' +
+          '<td>' + (canWrite()
+            ? '<button type="button" class="icon-btn danger" data-del-smart="' + esc(d.id) + '" title="' + esc(t('delete')) + '">' + icon('trash') + '</button>'
+            : '') + '</td></tr>').join('') +
+        '</tbody></table></div>'
+      : '<p class="muted small" style="margin-top:1rem">' + esc(t('empty')) + '</p>') +
+    '</div>' +
+    '<div class="card"><div class="card-head"><h2>' + esc(t('smart_traffic')) + help('sni_traffic') + '</h2></div>' +
+    '<p class="small muted">' + esc(t('smart_traffic_desc')) + '</p>' +
+    '<div class="stats" style="margin-bottom:1rem">' +
+    '<div class="stat"><div class="label">' + icon('activity') + esc(t('sni_connections')) + help('sni_traffic') + '</div>' +
+    '<div class="value">' + num(stats.sni_connections_24h) + '</div></div>' +
+    '<div class="stat"><div class="label">' + icon('zap') + esc(t('sni_bytes')) + help('traffic') + '</div>' +
+    '<div class="value">' + fmtBytes(stats.sni_bytes_24h) + '</div></div></div>' +
+    '<h3 class="sub-head">' + esc(t('top_relayed')) + '</h3>' +
+    rankList((stats.top_sni_domains || []).map((r) => ({ qname: r.domain || r.qname || r.name, count: r.count })), 'qname') +
+    '</div>';
+  const putSettings = async (body, revert) => {
+    try {
+      await api('/api/v1/smart/settings', { method: 'PUT', body });
+      toast(t('saved'), 'success');
+    } catch (e) { if (revert) revert(); toastErr(e); }
+  };
+  el.querySelectorAll('[data-smart-master]').forEach((c) => c.addEventListener('change', () => {
+    const body = {}; body[c.dataset.smartMaster] = c.checked;
+    putSettings(body, () => { c.checked = !c.checked; });
+  }));
+  el.querySelectorAll('[data-smart-cat]').forEach((c) => c.addEventListener('change', () => {
+    const catsBody = {}; catsBody[c.dataset.smartCat] = c.checked;
+    putSettings({ categories: catsBody }, () => { c.checked = !c.checked; });
+  }));
+  const addForm = document.getElementById('smart-add');
+  if (addForm) addForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const domain = addForm.domain.value.trim().toLowerCase();
+    if (!domain) return;
+    try {
+      await api('/api/v1/smart/domains', { method: 'POST', body: { domain, enabled: true } });
+      toast(t('created'), 'success'); renderShell();
+    } catch (err) { toastErr(err); }
+  });
+  el.querySelectorAll('[data-smart-domain]').forEach((c) => c.addEventListener('change', async () => {
+    try {
+      await api('/api/v1/smart/domains/' + encodeURIComponent(c.dataset.smartDomain),
+        { method: 'PUT', body: { enabled: c.checked } });
+      toast(t('saved'), 'success');
+    } catch (e) { c.checked = !c.checked; toastErr(e); }
+  }));
+  el.querySelectorAll('[data-del-smart]').forEach((b) => b.addEventListener('click', async () => {
+    const d = custom.find((x) => sameId(x.id, b.dataset.delSmart));
+    if (!(await confirmDelete(d ? (d.domain || d.name) : b.dataset.delSmart))) return;
+    try {
+      await api('/api/v1/smart/domains/' + encodeURIComponent(b.dataset.delSmart), { method: 'DELETE' });
+      toast(t('deleted'), 'success'); renderShell();
+    } catch (e) { toastErr(e); }
+  }));
+};
+
 
 /* ============================== init ============================== */
 (async function init() {

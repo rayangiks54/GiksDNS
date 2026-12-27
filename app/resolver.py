@@ -16,6 +16,7 @@ import time
 import urllib.request
 
 from . import dns_wire
+from .smartdns import SmartDNS
 
 # Small built-in starter lists. Users extend them via custom allow/deny lists
 # and the remotely refreshed blocklist (blocklist_urls setting).
@@ -164,6 +165,7 @@ class Resolver:
 
     def __init__(self, db):
         self.db = db
+        self.smart = SmartDNS(db)
         self.cache = DNSCache()
         self.limiter = RateLimiter()
         self.rate_limited = 0
@@ -508,7 +510,14 @@ class Resolver:
         rule = self.client_rule(client_ip)
         if rule is not None and not rule.get("enabled", 1):
             return dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []), "REFUSED", 0, 0
-        if not self.client_allowed(client_ip):
+        if self.smart.access_mode() == "whitelist":
+            # Only registered subscriber IPs, enabled resolver-client
+            # CIDRs and localhost may resolve (authoritative zones are
+            # answered earlier, in the engine, for everyone).
+            if not self.smart.whitelist_allowed(client_ip):
+                return (dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []),
+                        "WHITELIST_REFUSED", 0, 0)
+        elif not self.client_allowed(client_ip):
             return dns_wire.build_response(query, dns_wire.RCODE_REFUSED, []), "REFUSED", 0, 0
 
         profile = self.profile_for_client(client_ip, rule)
@@ -520,6 +529,29 @@ class Resolver:
                         "BLOCKED", 1, 0)
             return (dns_wire.build_response(query, dns_wire.RCODE_NXDOMAIN, []),
                     "BLOCKED", 1, 0)
+
+        # SmartDNS: authorized clients get this server's public IP for
+        # enabled smart domains (the SNI proxy then relays 80/443 to the
+        # real origin). Non-authorized clients in public mode, and
+        # everyone when smartdns is off, get ordinary answers. Checked
+        # before the cache so a cached normal answer never leaks to an
+        # authorized client (and smart answers are never cached).
+        if (self.smart.smartdns_enabled()
+                and q.qtype.upper() in ("A", "AAAA")
+                and self.smart.is_smart_domain(q.name)
+                and self.smart.is_authorized_client(client_ip)):
+            public_ip = self.smart.public_ip()
+            if public_ip:
+                if q.qtype.upper() == "A":
+                    record = {"type": "A", "content": public_ip, "ttl": 60}
+                    return (dns_wire.build_response(
+                                query, 0, [(q.name, record)],
+                                authoritative=False),
+                            "SMART", 0, 0)
+                # AAAA: NODATA so clients fall back to the smart A answer.
+                return (dns_wire.build_response(query, 0, [],
+                                                authoritative=False),
+                        "SMART", 0, 0)
 
         cache_enabled = self.db.get_setting("cache_enabled", "1") == "1"
         self.cache.max_entries = int(

@@ -46,7 +46,7 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
 - باز بودن پورت‌های زیر در فایروال/گروه امنیتی ارائه‌دهنده:
   - `53/udp` و `53/tcp` — DNS عمومی
   - `853/tcp` — DNS-over-TLS (DoT)
-  - `80/tcp` و `443/tcp` (+ `443/udp` برای HTTP/3) — پنل و صدور گواهی
+  - `80/tcp` و `443/tcp` — پنل، صدور گواهی و رلهٔ SmartDNS (از v0.3.0 خود برنامه این دو پورت را می‌گیرد و ترافیک پنل را داخلی به Caddy می‌دهد؛ چالش ACME دامنهٔ پنل از همین مسیر رد می‌شود)
 - اگر `systemd-resolved` پورت 53 را اشغال کرده باشد (Stub Listener روی
   `127.0.0.53`)، نصاب خودش آن را آزاد می‌کند (فقط Stub Listener غیرفعال
   می‌شود و ریزالور خود سرور سالم می‌ماند)؛
@@ -69,6 +69,21 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
   و JSON — عمومی به‌صورت پیش‌فرض (`doh_public`)، با محدودیت نرخ.
 - **DNS-over-TLS (DoT):** پورت `853` با همان گواهی Let's Encrypt دامنهٔ
   پنل؛ به‌محض صدور گواهی خودکار فعال می‌شود.
+- **مشترکان و پورتال (v0.3.0):** صاحب پنل برای هر کاربر یک حساب مشترک
+  (جدا از کاربران پنل) با نام کاربری/رمز، سقف تعداد IP و تاریخ انقضا
+  می‌سازد. کاربر از لینک `/portal` وارد می‌شود، با یک کلیک IP فعلی‌اش را
+  ثبت می‌کند و آدرس‌های DNS (IP، DoH، DoT) و آموزش اتصال را می‌بیند.
+- **حالت وایت‌لیست:** با روشن کردن `access_mode=whitelist` فقط IPهای
+  ثبت‌شدهٔ مشترکان فعال، CIDRهای مجاز و localhost می‌توانند ریزالو کنند
+  (UDP/TCP/DoH/DoT)؛ دامنه‌های معتبر خود سرور برای همه پاسخ داده می‌شوند.
+  پیش‌فرض همچنان عمومی است.
+- **SmartDNS و پروکسی SNI:** دسته‌های آماده (گیمینگ، پلی‌استیشن/ایکس‌باکس،
+  دیسکورد/توییچ، موزیک/ویدیو، هوش مصنوعی، برنامه‌نویسی، اجتماعی، گوگل و
+  دانلود بازی) و دامنه‌های دلخواه را صاحب پنل روشن/خاموش می‌کند تا تصمیم
+  بگیرد ترافیک کدام مسیر از این سرور عبور کند. برای کلاینت مجاز، پاسخ DNS
+  دامنه‌های هوشمند IP همین سرور است و اتصال TCP روی 80/443 با خواندن
+  SNI/Host به سرور اصلی رله می‌شود (TLS رمزگشایی نمی‌شود). دانلودها فقط
+  با روشن بودن گزینهٔ جداگانهٔ آن از پروکسی رد می‌شوند.
 - **تحلیل و مانیتورینگ:** API آنالیتیکس (پروتکل/نتیجه/نوع رکورد/ساعتی/
   تأخیر p95)، اطلاعات سیستم و آپ‌استریم‌ها، تست آپ‌استریم و `/metrics`
   به فرمت Prometheus.
@@ -124,6 +139,7 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='یک-رمز-قوی' \
 | Zone و رکورد | `GET/POST /api/v1/zones` · `…/zones/{id}/records` · ایمپورت/اکسپورت · قالب‌ها |
 | سرور گیمینگ | `GET/POST /api/v1/game-servers` · `POST …/{id}/check` |
 | ریزالور | `profiles` · `resolver-clients` · `blocklist` · `settings` |
+| مشترکان و هوشمند | `subscribers` · `portal/*` · `smart` · `smart/settings` · `smart/domains` |
 | DDNS | `ddns-hosts` · `GET /ddns/update?host=&token=&ip=` |
 | کاربران و امنیت | `users` · `auth/totp/*` · `api-keys` |
 | گزارش و ابزار | `queries` · `audit` · `tools/lookup` |
@@ -153,6 +169,10 @@ python3 -m unittest discover -s tests -v
 ```
 
 ## نقشهٔ راه (صادقانه)
+
+محدودیت‌های صادقانهٔ SmartDNS: فقط اتصال‌های TCP روی پورت‌های 80/443 با
+SNI یا Host رله می‌شوند؛ ترافیک UDP بازی مستقیم می‌رود و از این سرور رد
+نمی‌شود. رله TLS را رمزگشایی نمی‌کند.
 
 موارد زیر **در نسخهٔ فعلی وجود ندارند** و برای آینده برنامه‌ریزی شده‌اند:
 
@@ -229,6 +249,22 @@ Update: `sudo bash update.sh` · Uninstall: `sudo bash uninstall.sh`
   public by default (`doh_public`), rate-limited.
 - **DNS-over-TLS:** port `853`, reusing the panel domain's Let's Encrypt
   certificate; activates automatically once the cert is issued.
+- **Subscribers & portal (v0.3.0):** the owner creates subscriber
+  accounts (separate from panel users) with username/password, an IP
+  limit and optional expiry. Subscribers sign in at `/portal`, register
+  their current IP in one click, and see the DNS addresses (IP, DoH,
+  DoT) plus connection tutorials.
+- **Whitelist mode:** with `access_mode=whitelist` only registered
+  subscriber IPs, enabled resolver-client CIDRs and localhost may
+  resolve (UDP/TCP/DoH/DoT); authoritative zones still answer everyone.
+  Public remains the default.
+- **SmartDNS & SNI proxy:** preset categories (gaming, PlayStation/Xbox,
+  Discord/Twitch, music/video, AI, developer, social, Google, game
+  downloads) plus custom domains, each toggleable by the owner to decide
+  which traffic routes through this server. Authorized clients get this
+  server's public IP for smart domains, and TCP 80/443 connections are
+  relayed to the real origin by SNI/Host (TLS is never terminated).
+  Downloads only route via the proxy when their separate toggle is on.
 - **Analytics & monitoring:** analytics API (protocol/result/qtype/
   hourly/p95 latency), system + upstream stats, upstream tester and a
   Prometheus `/metrics` endpoint.
