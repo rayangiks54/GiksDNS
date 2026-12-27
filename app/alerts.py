@@ -62,13 +62,40 @@ def post_webhook(url, payload, timeout=5):
         return {"ok": False, "status": None, "error": str(err)}
 
 
-def send_alert(db, event, text, extra=None, url=None):
-    """Queue an alert on a background thread. Returns True if queued.
+def record_event(db, kind, title, detail=None):
+    """Store an event in the in-panel alert center (v0.7.0).
 
-    No-ops (False) when no webhook URL is configured. The payload is
-    {"text", "event", "ts", ...extra} so Slack/Discord-style receivers
-    and generic JSON webhooks both understand it.
+    Returns the new alert id or None; never raises. Keeps at most the
+    newest 1000 rows so a flapping upstream cannot grow the DB forever.
     """
+    try:
+        if detail is None:
+            detail_text = ""
+        elif isinstance(detail, str):
+            detail_text = detail
+        else:
+            detail_text = json.dumps(detail, ensure_ascii=False, default=str)
+        alert_id = db.execute(
+            "INSERT INTO alerts(ts,kind,title,detail,read) VALUES(?,?,?,?,0)",
+            (time.time(), str(kind)[:64], str(title)[:500],
+             detail_text[:2000]))
+        db.execute(
+            "DELETE FROM alerts WHERE id NOT IN"
+            " (SELECT id FROM alerts ORDER BY id DESC LIMIT 1000)")
+        return alert_id
+    except Exception:
+        return None
+
+
+def send_alert(db, event, text, extra=None, url=None):
+    """Record the event in the alert center and queue the webhook.
+
+    Returns True if a webhook delivery was queued; False when no
+    webhook URL is configured (the event is still recorded, v0.7.0).
+    The payload is {"text", "event", "ts", ...extra} so Slack/Discord
+    -style receivers and generic JSON webhooks both understand it.
+    """
+    record_event(db, event, text, extra)
     try:
         target = url if url is not None else db.get_setting(
             "alert_webhook_url", "")

@@ -35,6 +35,17 @@ fa: {
   quota_ok_note:'فقط ترافیکی که از مسیر سرور رد می‌شود از حجم شما کم می‌شود؛ استفاده عادی از DNS حجم نمی‌خورد.',
   quota_unlimited_note:'برای حساب شما سقف حجمی گذاشته نشده است.',
   help_quota:'حجم ترافیکی که از مسیر سرور برای شما رد شده است. وقتی تمام شود فقط عبور از سرور قطع می‌شود و خود DNS همچنان کار می‌کند.',
+  or_word:'یا',
+  manual_title:'ثبت آی‌پی یک دستگاه دیگر',
+  manual_note:'اگر می‌خواهید دستگاهی را ثبت کنید که اینترنتش با این گوشی/کامپیوتر فرق دارد — مثلاً کنسول بازی، مودم خانه یا یک دستگاه دیگر — آی‌پی آن را اینجا دستی وارد کنید. مثلاً وقتی با اینترنت موبایل وارد شده‌اید ولی می‌خواهید آی‌پی خانه را ثبت کنید.',
+  manual_how:'آی‌پی آن دستگاه را چطور پیدا کنم؟ روی همان دستگاه در مرورگر بنویسید «what is my IP» و عددی که نشان می‌دهد را اینجا وارد کنید؛ یا در صفحه تنظیمات مودم، آی‌پی اینترنت (WAN) را ببینید.',
+  manual_label:'آی‌پی دستگاه دیگر', manual_btn:'افزودن این آی‌پی', manual_adding:'در حال افزودن…',
+  manual_ok:'آی‌پی {ip} ثبت شد ✅ حالا روی آن دستگاه DNS را بگذارید.',
+  manual_invalid:'این آی‌پی درست نیست؛ باید چهار عدد با نقطه باشد، مثل 1.2.3.4',
+  help_manual:'فقط وقتی لازم است که آی‌پی دستگاه موردنظرتان با آی‌پی فعلی این گوشی/کامپیوتر فرق دارد. در حالت عادی همان دکمه «ثبت آی‌پی من» کافی است.',
+  err_ip_invalid:'این آی‌پی قابل ثبت نیست؛ یک آی‌پی عمومی و درست وارد کنید، مثل 1.2.3.4',
+  err_rate:'درخواست‌های زیادی فرستاده‌اید؛ چند لحظه صبر کنید و دوباره تلاش کنید.',
+  announcement:'اطلاعیه',
   tabs:{windows:'ویندوز',android:'اندروید',ios:'آیفون',ps:'پلی‌استیشن',xbox:'ایکس‌باکس',router:'مودم'},
 },
 en: {
@@ -71,6 +82,17 @@ en: {
   quota_ok_note:'Only traffic routed through the server counts toward your quota; normal DNS use does not.',
   quota_unlimited_note:'No traffic cap is set on your account.',
   help_quota:'Traffic relayed through the server for you. When it runs out, only relaying stops — DNS itself keeps working.',
+  or_word:'or',
+  manual_title:'Register another device’s IP',
+  manual_note:'Use this when the device you want to register is on a different internet connection than this phone/computer — for example a game console, your home router, or another device. Like when you are signed in on mobile data but want to register your home IP.',
+  manual_how:'How do I find that device’s IP? On that device, search “what is my IP” in a browser and enter the number it shows here — or check the internet (WAN) IP on your router’s settings page.',
+  manual_label:'Other device’s IP', manual_btn:'Add this IP', manual_adding:'Adding…',
+  manual_ok:'IP {ip} is registered ✅ Now set the DNS on that device.',
+  manual_invalid:'That IP does not look right — it should be four numbers with dots, like 1.2.3.4',
+  help_manual:'Only needed when the device’s IP differs from this phone/computer’s current IP. Normally the “Register my IP” button above is enough.',
+  err_ip_invalid:'That IP cannot be registered — enter a valid public IP, like 1.2.3.4',
+  err_rate:'Too many requests — wait a few moments and try again.',
+  announcement:'Announcement',
   tabs:{windows:'Windows',android:'Android',ios:'iPhone',ps:'PlayStation',xbox:'Xbox',router:'Router'},
 }};
 const GUIDES = {
@@ -96,6 +118,26 @@ const t = (k) => I18N[lang][k] || I18N.en[k] || k;
 const esc = (v) => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;')
   .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 let me = null, guideTab = 'windows', usage = null, usageTimer = null;
+let manualDraft = '', registerBusy = false;
+const portalTitle = () => (me && typeof me.portal_title === 'string' && me.portal_title.trim())
+  ? me.portal_title.trim() : '';
+const announcementText = () => (me && typeof me.announcement === 'string' && me.announcement.trim())
+  ? me.announcement.trim() : '';
+function brandingHtml() {
+  const title = portalTitle(), note = announcementText();
+  return (title ? '<h1 class="portal-title" id="portal-heading">' + esc(title) + '</h1>' : '') +
+    (note
+      ? '<div class="announce" role="note" aria-label="' + esc(t('announcement')) + '">' +
+        '<span class="announce-ic" aria-hidden="true">' +
+        svgIc('<path d="M3 11v3l4 .6V10.4L3 11z"/><path d="M7 10.4 19 5v13l-12-3.4"/><path d="M9.5 15.2V19a2 2 0 0 0 4 0v-2.6"/>') +
+        '</span><p class="announce-text">' + esc(note) + '</p></div>'
+      : '');
+}
+function applyBranding() {
+  document.title = portalTitle() || ('GiksDNS — ' + t('title'));
+  const wrap = document.getElementById('branding-wrap');
+  if (wrap) wrap.innerHTML = brandingHtml();
+}
 const num = (v) => (v == null || isNaN(Number(v)) ? '—' : Number(v).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US'));
 const fmtBytes = (v) => {
   v = Number(v); if (!isFinite(v) || v < 0) return '—';
@@ -197,7 +239,20 @@ async function copyText(text) {
     ta.remove();
   }
 }
-class ApiError extends Error { constructor(code, status) { super(code); this.code = code; this.status = status; } }
+class ApiError extends Error {
+  constructor(code, status, serverMsg) {
+    super(code); this.code = code; this.status = status;
+    this.serverMsg = serverMsg ? String(serverMsg).slice(0, 300) : '';
+  }
+}
+function serverMessage(data) {
+  if (!data) return '';
+  if (data.error && typeof data.error === 'object' && data.error.message) return data.error.message;
+  if (typeof data.error === 'string' && data.message) return data.message;
+  if (data.message) return data.message;
+  if (typeof data.detail === 'string') return data.detail;
+  return '';
+}
 async function api(path, opts) {
   opts = opts || {};
   const method = opts.method || 'GET';
@@ -224,14 +279,19 @@ async function api(path, opts) {
     await new Promise((r) => setTimeout(r, 450));
     out = await attempt();
   }
-  if (!out.res.ok) throw new ApiError((out.data && out.data.error && out.data.error.code) || ('http_' + out.res.status), out.res.status);
+  if (!out.res.ok) throw new ApiError((out.data && out.data.error && out.data.error.code) || ('http_' + out.res.status), out.res.status, serverMessage(out.data));
   return out.data;
 }
 function plainError(e, context) {
   if (!e) return t('err_generic');
   if (e.code === 'network') return t('err_network');
-  if (e.status === 409 || /bound|another|conflict/i.test(e.code)) return t('err_bound');
+  // Manual IP: the server message says exactly why (invalid / limit / owned / rate).
+  if (context === 'manual' && e.serverMsg) return e.serverMsg;
+  if (e.status === 429 || /rate|too_many/i.test(e.code)) return t('err_rate');
+  if (e.status === 422 || /invalid.*ip|ip.*invalid|non.?global|private/i.test(e.code)) return t('err_ip_invalid');
   if (/max|limit/i.test(e.code)) return t('err_max_ips');
+  if (/bound|another|owned|conflict/i.test(e.code)) return t('err_bound');
+  if (e.status === 409) return context === 'manual' ? t('err_max_ips') : t('err_bound');
   if (/expired/i.test(e.code)) return t('err_expired');
   if (/disabled|inactive/i.test(e.code)) return t('err_disabled');
   if (context === 'login' && (e.status === 401 || e.status === 403)) return t('err_login');
@@ -267,14 +327,14 @@ function shell(inner) {
   try { localStorage.removeItem('giksdns_accent'); delete document.documentElement.dataset.accent; } catch (e) { /* ignore */ }
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
-  document.title = 'GiksDNS — ' + t('title');
+  document.title = portalTitle() || ('GiksDNS — ' + t('title'));
   document.getElementById('root').innerHTML =
     '<div class="wrap"><div class="top">' + logo() + '<span class="spacer"></span>' +
     '<button type="button" class="btn sm" id="theme-btn" aria-label="theme">' +
     (document.documentElement.dataset.theme === 'light' ? '🌙' : '☀️') + '</button>' +
     '<button type="button" class="btn sm" id="lang-btn">' + (lang === 'fa' ? 'English' : 'فارسی') + '</button>' +
     (me ? '<button type="button" class="btn sm" id="logout-btn">' + esc(t('logout')) + '</button>' : '') +
-    '</div>' + inner + '</div>';
+    '</div><div id="branding-wrap">' + brandingHtml() + '</div>' + inner + '</div>';
   document.getElementById('theme-btn').addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
     document.documentElement.dataset.theme = next;
@@ -289,7 +349,7 @@ function shell(inner) {
   const lo = document.getElementById('logout-btn');
   if (lo) lo.addEventListener('click', async () => {
     try { await api('/api/v1/portal/logout', { method: 'POST', body: {} }); } catch (e) { /* ignore */ }
-    me = null; usage = null;
+    me = null; usage = null; manualDraft = '';
     if (usageTimer) { clearInterval(usageTimer); usageTimer = null; }
     renderLogin();
   });
@@ -306,15 +366,26 @@ function renderLogin(errorMsg) {
     '<button type="submit" class="btn primary big" id="login-btn">' + esc(t('login')) + '</button></form></div>');
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = e.target, btn = document.getElementById('login-btn');
+    const btn = document.getElementById('login-btn');
     if (btn.disabled) return;
     btn.disabled = true; btn.textContent = t('signing_in');
     try {
       await api('/api/v1/portal/login', { method: 'POST',
-        body: { username: f.username.value.trim(), password: f.password.value } });
+        body: { username: document.getElementById('portal-username').value.trim(),
+          password: document.getElementById('portal-password').value } });
       await loadMe();
     } catch (err) { renderLogin(plainError(err, 'login')); }
   });
+}
+function normalizeIpInput(v) {
+  return String(v == null ? '' : v).trim().replace(/\s+/g, '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+function validIpv4(v) {
+  const parts = v.split('.');
+  return parts.length === 4 && parts.every((x) =>
+    /^\d{1,3}$/.test(x) && Number(x) <= 255 && (x === '0' || x[0] !== '0'));
 }
 const ipText = (x) => (typeof x === 'string' ? x : (x.ip || x.address || ''));
 const ipId = (x) => (typeof x === 'string' ? x : (x.id != null ? x.id : ipText(x)));
@@ -340,8 +411,23 @@ function renderMe() {
     '<span class="badge ' + (me.ip_registered ? 'ok' : 'bad') + '">' +
     esc(me.ip_registered ? t('registered') : t('not_registered')) + '</span>' +
     (me.access_mode === 'public' ? '<p class="small muted">' + esc(t('public_note')) + '</p>' : '') +
-    '<div style="margin-top:1.1rem;display:flex;align-items:center;gap:.4rem"><button type="button" class="btn primary big" id="register-btn" style="flex:1">' +
-    esc(t('register_btn')) + '</button>' + helpBtn('help_register') + '</div></div>' +
+    '<div class="register-row"><button type="button" class="btn primary big" id="register-btn">' +
+    esc(t('register_btn')) + '</button>' + helpBtn('help_register') + '</div>' +
+    '<div class="manual-divider" aria-hidden="true"><span>' + esc(t('or_word')) + '</span></div>' +
+    '<div class="manual"><h3>' + esc(t('manual_title')) + helpBtn('help_manual') + '</h3>' +
+    '<p class="muted small manual-note">' + esc(t('manual_note')) + '</p>' +
+    '<form id="manual-form" novalidate>' +
+    '<label class="manual-label" for="manual-ip">' + esc(t('manual_label')) + '</label>' +
+    '<div class="manual-row">' +
+    '<input class="input manual-input" id="manual-ip" name="ip" dir="ltr" inputmode="decimal" ' +
+    'autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="1.2.3.4" ' +
+    'aria-describedby="manual-error" value="' + esc(manualDraft) + '">' +
+    '<button type="submit" class="btn manual-btn" id="manual-btn">' + esc(t('manual_btn')) + '</button></div>' +
+    '<div class="manual-error" id="manual-error" role="alert"></div></form>' +
+    '<p class="muted small manual-how">' + esc(t('manual_how')) + '</p>' +
+    (Number(sub.max_ips) > 0 && ips.length >= Number(sub.max_ips)
+      ? '<p class="small manual-full">' + esc(t('err_max_ips')) + '</p>' : '') +
+    '</div></div>' +
     usageCard() +
     '<div class="card"><h2>' + esc(t('dns_title')) + helpBtn('help_dns') + '</h2>' +
     addr(t('dns_ip'), dns.ipv4 || dns.ip) + addr(t('doh'), dns.doh_url) + addr(t('dot'), dns.dot_host) +
@@ -366,15 +452,65 @@ function renderMe() {
     b.addEventListener('click', () => copyText(b.dataset.copy)));
   document.querySelectorAll('[data-guide]').forEach((b) =>
     b.addEventListener('click', () => { guideTab = b.dataset.guide; renderMe(); }));
+  const setRegisterBusy = (busy) => {
+    registerBusy = busy;
+    const rb = document.getElementById('register-btn');
+    const mb = document.getElementById('manual-btn');
+    const mi = document.getElementById('manual-ip');
+    if (rb) rb.disabled = busy;
+    if (mb) mb.disabled = busy;
+    if (mi) mi.disabled = busy;
+  };
   document.getElementById('register-btn').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
-    if (btn.disabled) return;
-    btn.disabled = true; btn.textContent = t('registering');
+    if (registerBusy || btn.disabled) return;
+    setRegisterBusy(true); btn.textContent = t('registering');
     try {
       await api('/api/v1/portal/register-ip', { method: 'POST', body: {} });
       toast(t('registered_ok'));
-      await loadMe();
-    } catch (err) { btn.disabled = false; btn.textContent = t('register_btn'); toast(plainError(err), 'error'); }
+      registerBusy = false;
+      try { await loadMe(); } catch (e2) { /* registered; refresh failed */ }
+    } catch (err) {
+      setRegisterBusy(false); btn.textContent = t('register_btn');
+      toast(plainError(err), 'error');
+    }
+  });
+  const manualForm = document.getElementById('manual-form');
+  const manualInput = document.getElementById('manual-ip');
+  const manualError = document.getElementById('manual-error');
+  manualInput.addEventListener('input', () => {
+    manualDraft = manualInput.value;
+    manualError.textContent = '';
+    manualError.classList.remove('show');
+    manualInput.removeAttribute('aria-invalid');
+  });
+  manualForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (registerBusy) return;
+    const ip = normalizeIpInput(manualInput.value);
+    manualDraft = manualInput.value;
+    if (!validIpv4(ip)) {
+      manualError.textContent = t('manual_invalid');
+      manualError.classList.add('show');
+      manualInput.setAttribute('aria-invalid', 'true');
+      manualInput.focus();
+      return;
+    }
+    const btn = document.getElementById('manual-btn');
+    setRegisterBusy(true); btn.textContent = t('manual_adding');
+    manualError.textContent = ''; manualError.classList.remove('show');
+    try {
+      await api('/api/v1/portal/register-ip', { method: 'POST', body: { ip } });
+      manualDraft = '';
+      toast(t('manual_ok').replace('{ip}', ip));
+      registerBusy = false;
+      try { await loadMe(); } catch (e2) { /* registered; refresh failed */ }
+    } catch (err) {
+      setRegisterBusy(false); btn.textContent = t('manual_btn');
+      manualError.textContent = plainError(err, 'manual');
+      manualError.classList.add('show');
+      manualInput.setAttribute('aria-invalid', 'true');
+    }
   });
   document.querySelectorAll('[data-del-ip]').forEach((b) =>
     b.addEventListener('click', async () => {
@@ -391,6 +527,10 @@ function renderMe() {
     btn.disabled = true; btn.textContent = t('testing');
     try {
       const st = await api('/api/v1/portal/status');
+      if (st && ('portal_title' in st || 'announcement' in st)) {
+        me.portal_title = st.portal_title; me.announcement = st.announcement;
+        applyBranding();
+      }
       const registered = st.ip_registered != null ? st.ip_registered : st.registered;
       const recent = st.recent_queries || st.recent || [];
       out.innerHTML = '<span class="badge ' + (registered ? 'ok' : 'warn') + '">' +

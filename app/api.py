@@ -20,7 +20,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import alerts, auth, dns_wire, health
+from . import alerts, auth, db as db_module, dns_wire, health
 from .resolver import POLICY_CATEGORY_KEYS, default_policy, parse_policy_row
 from .smartdns import CATEGORY_KEYS
 from .validation import (
@@ -29,7 +29,7 @@ from .validation import (
     validate_username,
 )
 
-VERSION_FALLBACK = "0.6.3"
+VERSION_FALLBACK = "0.7.0"
 MAX_BODY_BYTES = 5 * 1024 * 1024
 SESSION_TTL = 7 * 24 * 3600
 PORTAL_SESSION_TTL = 30 * 24 * 3600
@@ -143,17 +143,24 @@ class App:
         # v0.4.0 update check: (checked_at, payload), 6h cache.
         self.update_cache = None
         self.update_lock = threading.Lock()
+        # v0.7.0: manual portal IP registrations, subscriber_id -> [ts]
+        # (rate limit 20/hour, see _portal register-ip).
+        self.manual_ip_registrations = {}
+        self.manual_ip_lock = threading.Lock()
 
     # -- auth helpers ---------------------------------------------------------
     def csrf_for(self, session_token):
         return hmac.new(self.secret.encode(), session_token.encode(),
                         hashlib.sha256).hexdigest()
 
-    def create_session(self, user_id):
+    def create_session(self, user_id, ip=None, user_agent=None):
         token = auth.new_token()
+        now = time.time()
         self.db.execute(
-            "INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)",
-            (auth.hash_token(token), user_id, time.time() + SESSION_TTL, time.time()))
+            "INSERT INTO sessions(token_hash,user_id,expires_at,created_at,ip,user_agent)"
+            " VALUES(?,?,?,?,?,?)",
+            (auth.hash_token(token), user_id, now + SESSION_TTL, now,
+             (ip or None), (str(user_agent)[:256] if user_agent else None)))
         return token
 
     def user_from_session(self, token):
@@ -723,10 +730,21 @@ def make_handler(app):
             if path == "/analytics/history" and method == "GET":
                 return self._send(200, self._analytics_history(
                     query.get("days", 7)))
+            if path == "/analytics/top-domains" and method == "GET":
+                return self._send(200, self._analytics_top_domains(query))
+            if path == "/analytics/heatmap" and method == "GET":
+                return self._send(200, self._analytics_heatmap(query))
             if path == "/system" and method == "GET":
                 return self._send(200, self._system_info())
             if path == "/system/resources" and method == "GET":
                 return self._send(200, self._system_resources())
+            if path == "/system/cache" and method == "GET":
+                cache = app.engine.resolver.cache
+                return self._send(200, {
+                    "entries": cache.size, "size": cache.size,
+                    "hits": cache.hits, "misses": cache.misses,
+                    "hit_rate": cache.hit_rate(),
+                    "max_entries": cache.max_entries})
             if path == "/system/cache/flush" and method == "POST":
                 require_role(user, "admin", "operator")
                 flushed = app.engine.resolver.cache.clear()
@@ -742,6 +760,14 @@ def make_handler(app):
                     validate_ip(up)
                 return self._send(200, {
                     "results": app.engine.resolver.test_upstreams(ups)})
+            if path == "/upstreams/history" and method == "GET":
+                limit = self._safe_int(query.get("limit", 200), 200, 1, 500)
+                return self._send(200, {"items":
+                    app.engine.resolver.upstream_history(limit)})
+            if seg and seg[0] == "sessions":
+                return self._sessions(method, seg, user)
+            if seg and seg[0] == "alerts":
+                return self._alerts(method, seg, query, user)
             if path == "/events" and method == "GET":
                 return self._events(query, user)
             if path == "/queries" and method == "GET":
@@ -802,6 +828,9 @@ def make_handler(app):
                     db.audit(user, "backup.export", "", self.client_ip)
                 return self._send(200, db.export_backup(), headers={
                     "Content-Disposition": 'attachment; filename="giksdns-backup.json"'})
+            if seg and seg[0] == "backup" and len(seg) >= 2 \
+                    and seg[1] == "auto":
+                return self._backup_auto(method, seg, user)
             if path == "/backup/restore" and method == "POST":
                 require_role(user, "admin")
                 try:
@@ -880,7 +909,8 @@ def make_handler(app):
             if old_token:
                 app.db.execute("DELETE FROM sessions WHERE token_hash=?",
                                (auth.hash_token(old_token),))
-            token = app.create_session(user["id"])
+            token = app.create_session(user["id"], self.client_ip,
+                                       self.headers.get("User-Agent", ""))
             secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
             app.db.audit(user, "auth.login", "", self.client_ip)
             self._send(200, {"user": app.public_user(user),
@@ -1096,8 +1126,27 @@ def make_handler(app):
                 "count": by_hour[h]["c"] if h in by_hour else 0,
                 "blocked": (by_hour[h]["b"] or 0) if h in by_hour else 0,
             } for h in range(24)]
+            now = time.time()
+            unread_alerts = db.query_one(
+                "SELECT COUNT(*) c FROM alerts WHERE read=0")["c"]
+            expiring = [{
+                "id": r["id"], "username": r["username"],
+                "name": r.get("name"), "expires_at": r["expires_at"],
+                "days_left": max(0, int((r["expires_at"] - now) // 86400)),
+            } for r in db.query(
+                "SELECT id,username,name,expires_at FROM subscribers"
+                " WHERE enabled=1 AND expires_at IS NOT NULL"
+                " AND expires_at>? AND expires_at<=?"
+                " ORDER BY expires_at", (now, now + 7 * 86400))]
+            cache = app.engine.resolver.cache
             return {
                 "totals": totals,
+                "unread_alerts": unread_alerts,
+                "alerts_unread": unread_alerts,
+                "expiring_subscribers": expiring,
+                "cache": {"entries": cache.size, "size": cache.size,
+                          "hits": cache.hits, "misses": cache.misses,
+                          "hit_rate": cache.hit_rate()},
                 "queries_24h": queries_24h,
                 "top_domains": db.query(
                     "SELECT qname, COUNT(*) count FROM query_log WHERE ts>?"
@@ -1698,6 +1747,10 @@ def make_handler(app):
                 "log_retention": int(num("log_retention", 20000)),
                 "log_retention_days": int(num("log_retention_days", 30)),
                 "alert_webhook_url": s.get("alert_webhook_url", ""),
+                "portal_title": s.get("portal_title", ""),
+                "portal_announcement": s.get("portal_announcement", ""),
+                "auto_backup_hours": int(num("auto_backup_hours", 24)),
+                "auto_backup_keep": int(num("auto_backup_keep", 7)),
                 "doh_public": s.get("doh_public", "1") == "1",
                 "dot_enabled": s.get("dot_enabled", "1") == "1",
                 "rate_limit_qps": num("rate_limit_qps", 50),
@@ -1862,6 +1915,28 @@ def make_handler(app):
                     updates[f"smart_cat_{key}"] = (
                         "1" if self._bool_value(body[f"smart_cat_{key}"], key)
                         else "0")
+            if body.get("portal_title") is not None:
+                updates["portal_title"] = self._text_value(
+                    body["portal_title"], "portal_title", 80) or ""
+            if body.get("portal_announcement") is not None:
+                updates["portal_announcement"] = self._text_value(
+                    body["portal_announcement"],
+                    "portal_announcement", 500) or ""
+            for key, lo, hi in (("auto_backup_hours", 0, 8760),
+                                ("auto_backup_keep", 1, 100)):
+                if body.get(key) is not None:
+                    if isinstance(body[key], bool):
+                        raise ValidationError(f"{key} must be a number")
+                    try:
+                        value = float(body[key])
+                        if not math.isfinite(value) or value != int(value):
+                            raise ValueError("not a whole number")
+                    except (TypeError, ValueError, OverflowError):
+                        raise ValidationError(f"{key} must be a whole number")
+                    if not lo <= int(value) <= hi:
+                        raise ValidationError(
+                            f"{key} must be between {lo} and {hi}")
+                    updates[key] = str(int(value))
             for key, value in updates.items():
                 db.set_setting(key, value)
             db.audit(user, "settings.update", "", self.client_ip)
@@ -2343,6 +2418,130 @@ def make_handler(app):
                 "expires": row.get("expires_at"),
             }
 
+
+        def _subscribers_bulk(self, body, user):
+            """Create many subscribers at once (v0.7.0, admin only).
+
+            Everything is validated and all usernames/passwords are
+            generated before the first insert; the inserts run in one
+            transaction, so a failure creates nobody.
+            """
+            db = app.db
+            count_raw = body.get("count")
+            if isinstance(count_raw, bool) or count_raw is None:
+                raise ValidationError("count must be between 1 and 100")
+            try:
+                count_value = float(count_raw)
+            except (TypeError, ValueError, OverflowError):
+                raise ValidationError("count must be between 1 and 100")
+            if not math.isfinite(count_value) \
+                    or count_value != int(count_value) \
+                    or not 1 <= int(count_value) <= 100:
+                raise ValidationError("count must be between 1 and 100")
+            count = int(count_value)
+            prefix_raw = body.get("prefix", "user")
+            if not isinstance(prefix_raw, str):
+                raise ValidationError("prefix must be text")
+            prefix = prefix_raw.strip()
+            if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,19}$", prefix):
+                raise ValidationError(
+                    "prefix must be 1-20 chars: letters, digits, _ . -"
+                    " and start with a letter or digit")
+            shared_password = None
+            if body.get("password"):
+                shared_password = validate_password(body["password"])
+            password_length = 12
+            if body.get("password_length") is not None:
+                if isinstance(body["password_length"], bool):
+                    raise ValidationError(
+                        "password_length must be between 8 and 64")
+                try:
+                    length_value = float(body["password_length"])
+                except (TypeError, ValueError, OverflowError):
+                    raise ValidationError(
+                        "password_length must be between 8 and 64")
+                if not math.isfinite(length_value) \
+                        or length_value != int(length_value) \
+                        or not 8 <= int(length_value) <= 64:
+                    raise ValidationError(
+                        "password_length must be between 8 and 64")
+                password_length = int(length_value)
+            expires_at = None
+            if body.get("expires_days") is not None:
+                if isinstance(body["expires_days"], bool):
+                    raise ValidationError(
+                        "expires_days must be between 0 and 3650")
+                try:
+                    days_value = float(body["expires_days"])
+                except (TypeError, ValueError, OverflowError):
+                    raise ValidationError(
+                        "expires_days must be between 0 and 3650")
+                if not math.isfinite(days_value) \
+                        or not 0 <= days_value <= 3650:
+                    raise ValidationError(
+                        "expires_days must be between 0 and 3650")
+                if days_value > 0:
+                    expires_at = time.time() + days_value * 86400
+            elif body.get("expires_at") is not None:
+                expires_at = self._parse_expires(body["expires_at"])
+            max_ips = self._parse_max_ips(
+                body["max_ips"] if body.get("max_ips") is not None else 3)
+            limit_gb, period_days = self._parse_traffic(body)
+            note = self._text_value(body.get("note"), "note", 512)
+            enabled = 1 if self._bool_value(
+                body.get("enabled", True), "enabled") else 0
+            # Generate unique usernames: prefix+number, skipping taken
+            # names (existing rows and this batch).
+            taken = {r["username"].lower() for r in db.query(
+                "SELECT username FROM subscribers")}
+            alphabet = ("abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ"
+                        "23456789")
+            planned = []
+            number = 1
+            while len(planned) < count:
+                username = f"{prefix}{number}"
+                number += 1
+                if len(username) > 32:
+                    raise ValidationError("prefix is too long")
+                if username.lower() in taken:
+                    continue
+                validate_username(username)
+                taken.add(username.lower())
+                password = shared_password or "".join(
+                    secrets.choice(alphabet)
+                    for _ in range(password_length))
+                planned.append((username, password))
+            created = []
+            conn = db.conn()
+            try:
+                conn.execute("BEGIN")
+                for username, password in planned:
+                    cur = conn.execute(
+                        "INSERT INTO subscribers(username,password_hash,"
+                        "name,enabled,expires_at,max_ips,note,created_at,"
+                        "traffic_limit_gb,traffic_period_days)"
+                        " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (username, auth.hash_password(password), None,
+                         enabled, expires_at, max_ips, note, time.time(),
+                         limit_gb, period_days))
+                    created.append({
+                        "id": cur.lastrowid, "username": username,
+                        "password": password,
+                        "enabled": bool(enabled),
+                        "expires_at": expires_at, "max_ips": max_ips,
+                        "traffic_limit_gb": limit_gb,
+                        "traffic_period_days": period_days,
+                        "note": note})
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise ApiError(409, "exists",
+                               "bulk create failed; nobody was created")
+            app.engine.resolver.smart.invalidate_quota()
+            db.audit(user, "subscriber.bulk_create",
+                     f"count={count} prefix={prefix}", self.client_ip)
+            return self._send(201, {"created": created, "count": count})
+
         def _subscribers(self, method, seg, body, user):
             db = app.db
             require_role(user, "admin")
@@ -2376,6 +2575,8 @@ def make_handler(app):
                 db.audit(user, "subscriber.create", username, self.client_ip)
                 return self._send(201, self._subscriber_view(db.query_one(
                     "SELECT * FROM subscribers WHERE id=?", (sub_id,))))
+            if len(seg) == 2 and seg[1] == "bulk" and method == "POST":
+                return self._subscribers_bulk(body, user)
             if len(seg) >= 2 and seg[1].isdigit():
                 sub = db.query_one("SELECT * FROM subscribers WHERE id=?",
                                    (int(seg[1]),))
@@ -2600,6 +2801,7 @@ def make_handler(app):
                     "smartdns_enabled": smart.smartdns_enabled(),
                     "sni_proxy_enabled": smart.sni_proxy_enabled(),
                     "quota": self._portal_quota(sub),
+                    **self._portal_branding(),
                 })
             if len(seg) == 2 and seg[1] == "status" and method == "GET":
                 recent_rows = [enrich_query(r) for r in db.query(
@@ -2621,6 +2823,7 @@ def make_handler(app):
                     "access_mode": smart.access_mode(),
                     "smartdns_enabled": smart.smartdns_enabled(),
                     "quota": self._portal_quota(sub),
+                    **self._portal_branding(),
                 })
             if len(seg) == 2 and seg[1] == "register-ip" and method == "POST":
                 self._check_origin()
@@ -2631,7 +2834,53 @@ def make_handler(app):
                 if sub.get("expires_at") and sub["expires_at"] <= time.time():
                     raise ApiError(403, "subscriber_expired",
                                    "اشتراک شما تمام شده است")
-                ip = validate_ip(current_ip)
+                # v0.7.0: optional manual IP (e.g. the subscriber's
+                # router/console public IP typed by hand). Empty or
+                # missing keeps the one-click current-IP behaviour.
+                manual_raw = body.get("ip")
+                manual = manual_raw is not None and not (
+                    isinstance(manual_raw, str)
+                    and not manual_raw.strip())
+                if manual:
+                    if not isinstance(manual_raw, str):
+                        raise ApiError(422, "ip",
+                                       "آی‌پی معتبر نیست / invalid IP address")
+                    now = time.time()
+                    with app.manual_ip_lock:
+                        stamps = [t for t in
+                                  app.manual_ip_registrations.get(
+                                      sub["id"], []) if now - t < 3600]
+                        if len(stamps) >= 20:
+                            app.manual_ip_registrations[sub["id"]] = stamps
+                            raise ApiError(
+                                429, "rate_limited",
+                                "ثبت دستی IP بیش از حد مجاز است؛"
+                                " یک ساعت صبر کنید / too many manual"
+                                " IP registrations")
+                        stamps.append(now)
+                        app.manual_ip_registrations[sub["id"]] = stamps
+                        if len(app.manual_ip_registrations) > 5000:
+                            app.manual_ip_registrations = {
+                                k: v for k, v in
+                                app.manual_ip_registrations.items()
+                                if v and now - v[-1] < 3600}
+                    try:
+                        parsed_ip = ipaddress.ip_address(
+                            manual_raw.strip())
+                    except ValueError:
+                        raise ApiError(422, "ip",
+                                       "آی‌پی معتبر نیست / invalid IP address")
+                    if not parsed_ip.is_global or parsed_ip.is_multicast \
+                            or parsed_ip.is_reserved \
+                            or parsed_ip.is_unspecified:
+                        raise ApiError(
+                            422, "ip",
+                            "فقط آی‌پی عمومی (اینترنتی) قابل ثبت است؛"
+                            " آی‌پی خصوصی یا محلی قبول نیست /"
+                            " only a public (global) IP can be registered")
+                    ip = str(parsed_ip)
+                else:
+                    ip = validate_ip(current_ip)
                 own = db.query_one(
                     "SELECT * FROM subscriber_ips WHERE subscriber_id=? AND ip=?",
                     (sub["id"], ip))
@@ -2640,6 +2889,7 @@ def make_handler(app):
                         "UPDATE subscriber_ips SET last_seen=? WHERE id=?",
                         (time.time(), own["id"]))
                     return self._send(200, {"ok": True, "ip": ip,
+                                            "manual": manual,
                                             "already_registered": True,
                                             "item": own})
                 other = db.query_one(
@@ -2663,8 +2913,11 @@ def make_handler(app):
                 app.engine.resolver.invalidate_policies()
                 db.audit({"id": None,
                           "username": f"subscriber:{sub['username']}"},
-                         "portal.register_ip", ip, self.client_ip)
+                         "portal.register_ip",
+                         ip + (" (manual)" if manual else ""),
+                         self.client_ip)
                 return self._send(201, {"ok": True, "ip": ip,
+                                        "manual": manual,
                                         "already_registered": False,
                                         "item": db.query_one(
                                             "SELECT * FROM subscriber_ips"
@@ -2688,6 +2941,15 @@ def make_handler(app):
                 return self._send(200, {"ok": True})
             raise ApiError(404, "not_found", "endpoint not found")
 
+
+        def _portal_branding(self):
+            """Portal title/announcement settings (v0.7.0)."""
+            title = app.db.get_setting("portal_title", "") or ""
+            announcement = app.db.get_setting(
+                "portal_announcement", "") or ""
+            return {"portal_title": title,
+                    "announcement": announcement,
+                    "portal_announcement": announcement}
 
         def _portal_quota(self, sub):
             """Quota block for portal responses (v0.6.0)."""
@@ -3035,6 +3297,170 @@ def make_handler(app):
             db.audit(user, "subscriber.policy", sub["username"],
                      self.client_ip)
             return self._send(200, dict(policy, ok=True, policy=policy))
+
+
+        # -- sessions / alerts / auto-backup / analytics extras (v0.7.0) -----
+        def _sessions(self, method, seg, user):
+            db = app.db
+            token = self._session_token()
+            current_hash = auth.hash_token(token) if token else None
+            if len(seg) == 1 and method == "GET":
+                if user["role"] == "admin":
+                    rows = db.query(
+                        "SELECT s.rowid AS id, s.user_id, u.username,"
+                        " s.created_at, s.expires_at, s.ip, s.user_agent,"
+                        " s.token_hash FROM sessions s"
+                        " JOIN users u ON u.id=s.user_id"
+                        " WHERE s.expires_at>? ORDER BY s.created_at DESC",
+                        (time.time(),))
+                else:
+                    rows = db.query(
+                        "SELECT s.rowid AS id, s.user_id, u.username,"
+                        " s.created_at, s.expires_at, s.ip, s.user_agent,"
+                        " s.token_hash FROM sessions s"
+                        " JOIN users u ON u.id=s.user_id"
+                        " WHERE s.expires_at>? AND s.user_id=?"
+                        " ORDER BY s.created_at DESC",
+                        (time.time(), user["id"]))
+                items = [{
+                    "id": r["id"], "user_id": r["user_id"],
+                    "username": r["username"],
+                    "created_at": r["created_at"],
+                    "expires_at": r["expires_at"],
+                    "ip": r.get("ip"), "user_agent": r.get("user_agent"),
+                    "current": bool(current_hash)
+                    and r["token_hash"] == current_hash,
+                } for r in rows]
+                return self._send(200, {"items": items})
+            if len(seg) == 2 and seg[1].isdigit() and method == "DELETE":
+                row = db.query_one(
+                    "SELECT s.rowid AS id, s.user_id, u.username,"
+                    " s.token_hash FROM sessions s"
+                    " JOIN users u ON u.id=s.user_id WHERE s.rowid=?",
+                    (int(seg[1]),))
+                if not row or (user["role"] != "admin"
+                               and row["user_id"] != user["id"]):
+                    raise ApiError(404, "not_found", "session not found")
+                is_current = bool(current_hash) \
+                    and row["token_hash"] == current_hash
+                db.execute("DELETE FROM sessions WHERE rowid=?", (row["id"],))
+                db.audit(user, "session.revoke",
+                         f"{row['username']} session_id={row['id']}",
+                         self.client_ip)
+                return self._send(200, {"ok": True, "current": is_current})
+            raise ApiError(404, "not_found", "endpoint not found")
+
+        def _alerts(self, method, seg, query, user):
+            db = app.db
+            require_role(user, "admin", "operator")
+            if len(seg) == 1 and method == "GET":
+                limit = self._safe_int(query.get("limit", 100), 100, 1, 500)
+                unread_only = str(query.get("unread", "")).lower() in (
+                    "1", "true", "yes")
+                rows = db.query(
+                    "SELECT * FROM alerts"
+                    + (" WHERE read=0" if unread_only else "")
+                    + " ORDER BY id DESC LIMIT ?", (limit,))
+                items = [{**r, "read": bool(r["read"])} for r in rows]
+                unread = db.query_one(
+                    "SELECT COUNT(*) c FROM alerts WHERE read=0")["c"]
+                return self._send(200, {"items": items,
+                                        "unread_count": unread})
+            if len(seg) == 2 and seg[1] == "read-all" and method == "POST":
+                updated = db.execute_count(
+                    "UPDATE alerts SET read=1 WHERE read=0")
+                return self._send(200, {"ok": True, "updated": updated,
+                                        "unread_count": 0})
+            if len(seg) == 3 and seg[1].isdigit() and seg[2] == "read" \
+                    and method == "POST":
+                updated = db.execute_count(
+                    "UPDATE alerts SET read=1 WHERE id=?", (int(seg[1]),))
+                if not updated:
+                    raise ApiError(404, "not_found", "alert not found")
+                unread = db.query_one(
+                    "SELECT COUNT(*) c FROM alerts WHERE read=0")["c"]
+                return self._send(200, {"ok": True,
+                                        "unread_count": unread})
+            raise ApiError(404, "not_found", "endpoint not found")
+
+        def _backup_auto(self, method, seg, user):
+            db = app.db
+            require_role(user, "admin")
+            if len(seg) == 2 and method == "GET":
+                return self._send(200, {
+                    "items": db_module.list_auto_backups(db),
+                    "auto_backup_hours": self._safe_int(
+                        db.get_setting("auto_backup_hours", "24"), 24, 0),
+                    "auto_backup_keep": self._safe_int(
+                        db.get_setting("auto_backup_keep", "7"), 7, 1)})
+            if len(seg) == 3 and seg[2] == "run" and method == "POST":
+                try:
+                    item = db_module.run_auto_backup(db)
+                except OSError as err:
+                    raise ApiError(500, "backup", f"auto-backup failed: {err}")
+                db.set_setting("auto_backup_last", str(time.time()))
+                db.audit(user, "backup.auto_run", item["name"],
+                         self.client_ip)
+                return self._send(201, {"ok": True, "item": item,
+                                        **item})
+            if len(seg) == 3 and method == "GET":
+                name = seg[2]
+                # Traversal-safe: only our own generated file names,
+                # resolved inside the backup directory.
+                if not re.match(
+                        r"^giksdns-auto-\d{8}-\d{6}-\d{3}\.json$", name):
+                    raise ApiError(404, "not_found", "backup not found")
+                directory = os.path.realpath(
+                    db_module.auto_backup_dir(db))
+                path = os.path.realpath(os.path.join(directory, name))
+                if os.path.dirname(path) != directory \
+                        or not os.path.isfile(path):
+                    raise ApiError(404, "not_found", "backup not found")
+                with open(path, "rb") as fh:
+                    payload = fh.read()
+                if self.command != "HEAD":
+                    db.audit(user, "backup.auto_download", name,
+                             self.client_ip)
+                return self._send(200, payload, headers={
+                    "Content-Disposition":
+                        f'attachment; filename="{name}"'})
+            raise ApiError(404, "not_found", "endpoint not found")
+
+        def _analytics_top_domains(self, query):
+            hours = self._safe_int(query.get("hours", 24), 24, 1, 24 * 30)
+            limit = self._safe_int(query.get("limit", 20), 20, 1, 100)
+            since = time.time() - hours * 3600
+            items = app.db.query(
+                "SELECT qname AS domain, COUNT(*) count,"
+                " COALESCE(SUM(blocked),0) blocked FROM query_log"
+                " WHERE ts>? AND qname IS NOT NULL AND qname<>''"
+                " GROUP BY qname ORDER BY count DESC, domain LIMIT ?",
+                (since, limit))
+            return {"hours": hours, "items": items}
+
+        def _analytics_heatmap(self, query):
+            """7x24 (days x hour-of-day, local time) query counts."""
+            import datetime
+            days = self._safe_int(query.get("days", 7), 7, 1, 7)
+            today = datetime.date.today()
+            first_day = today - datetime.timedelta(days=days - 1)
+            start = datetime.datetime.combine(
+                first_day, datetime.time.min).timestamp()
+            matrix = [[0] * 24 for _ in range(days)]
+            blocked = [[0] * 24 for _ in range(days)]
+            for row in app.db.query(
+                    "SELECT ts, blocked FROM query_log WHERE ts>=?"
+                    " ORDER BY ts LIMIT 500000", (start,)):
+                moment = datetime.datetime.fromtimestamp(row["ts"])
+                day_index = (moment.date() - first_day).days
+                if 0 <= day_index < days:
+                    matrix[day_index][moment.hour] += 1
+                    if row["blocked"]:
+                        blocked[day_index][moment.hour] += 1
+            dates = [(first_day + datetime.timedelta(days=i)).isoformat()
+                     for i in range(days)]
+            return {"days": days, "dates": dates, "matrix": matrix,
+                    "blocked_matrix": blocked}
 
         def _alert_test(self, body, user):
             raw = body.get("alert_webhook_url", body.get("url"))

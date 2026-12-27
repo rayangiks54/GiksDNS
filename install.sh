@@ -557,7 +557,7 @@ Next steps:
      registered their IP in the portal may resolve) and toggle SmartDNS
      categories deciding which traffic routes through this server.
   4. Manage the server any time with the `giksdns` command (menu for
-     admin password, domain, access mode, users, backup, update...).
+     admin password, domain, access mode, users (incl. bulk), alerts, sessions, backup, update...).
      Update later with:  giksdns update   (or sudo bash update.sh)
 EOF
 }

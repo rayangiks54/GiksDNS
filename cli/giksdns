@@ -5,7 +5,11 @@
 #   giksdns status       overall status
 #   giksdns info         connection info (DNS, DoH, DoT, panel, portal)
 #   giksdns users        subscribers with traffic usage vs quota
+#   giksdns users bulk <count> <prefix>
+#                        bulk-create subscribers with generated passwords
 #   giksdns quota [user] change a user's traffic limit / reset usage
+#   giksdns alerts [n]   recent alert-center events
+#   giksdns sessions     active panel (and portal) sessions
 #   giksdns start|stop|restart|logs|update|backup|restore|version|help
 #
 # Install dir: $GIKSDNS_INSTALL_DIR, else /opt/giksdns, else the parent
@@ -15,7 +19,7 @@
 
 set -o pipefail
 
-CLI_VERSION="0.6.3"
+CLI_VERSION="0.7.0"
 SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
 
 # ------------------------------------------------------------------ colors --
@@ -528,6 +532,30 @@ try:
         " FROM query_log WHERE ts >= ?", (midnight,)).fetchone()
     subs = c.execute("SELECT COUNT(*) FROM subscribers").fetchone()[0]
     print(f"total: {total}   blocked: {blocked}   refused: {refused}   subscribers: {subs}")
+    settings = dict(c.execute("SELECT key, value FROM settings WHERE key IN"
+                              " ('auto_backup_hours','auto_backup_keep')").fetchall())
+    hours = settings.get("auto_backup_hours", "0")
+    if hours and str(hours) not in ("0", "0.0"):
+        keep = settings.get("auto_backup_keep", "?")
+        import glob, os
+        files = sorted(glob.glob("/data/backups/*"), key=lambda f: os.path.getmtime(f))
+        latest = os.path.basename(files[-1]) if files else "none yet"
+        print(f"auto-backup: every {hours}h, keep {keep}  ({len(files)} saved, latest: {latest})")
+    else:
+        print("auto-backup: off (enable it in the panel settings)")
+    tables = {r[0] for r in c.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%alert%'")}
+    if tables:
+        t = sorted(tables)[0]
+        cols = {r[1] for r in c.execute(f"PRAGMA table_info({t})")}
+        total_a = c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+        unread = ""
+        for col in ("read_at", "seen_at", "is_read", "read", "seen"):
+            if col in cols:
+                n = c.execute(f"SELECT COUNT(*) FROM {t} WHERE {col} IS NULL OR {col}=0").fetchone()[0]
+                unread = f", {n} unread"
+                break
+        print(f"alerts: {total_a} events{unread}  (giksdns alerts)")
     now = time.time()
     for label, since in (("today", midnight), ("last 30 days", now - 30 * 86400)):
         routed = c.execute(
@@ -564,6 +592,28 @@ cmd_info() {
   fi
   box_line ""
   box_line "Access mode: $(access_mode)    Version: $(version)    Install dir: ${INSTALL_DIR}"
+  if app_running; then
+    db_py <<'PYEOF' 2>/dev/null | while IFS= read -r line; do box_line "$line"; done
+import sqlite3
+try:
+    c = sqlite3.connect("/data/giksdns.db")
+    s = dict(c.execute("SELECT key, value FROM settings WHERE key IN"
+                       " ('portal_title','portal_announcement',"
+                       "  'auto_backup_hours','auto_backup_keep')").fetchall())
+    clean = lambda v: "".join(ch for ch in str(v) if ch.isprintable())[:80]
+    if s.get("portal_title"):
+        print(f"Portal title: {clean(s['portal_title'])}")
+    if s.get("portal_announcement"):
+        print(f"Portal announcement: {clean(s['portal_announcement'])}")
+    hours = s.get("auto_backup_hours", "0")
+    if hours and str(hours) not in ("0", "0.0"):
+        print(f"Auto-backup: every {hours}h, keep {s.get('auto_backup_keep', '?')}")
+    else:
+        print("Auto-backup: off")
+except Exception:
+    pass
+PYEOF
+  fi
   box_bottom
 }
 
@@ -964,6 +1014,206 @@ PY
   unset CLI_USER CLI_CHOICE CLI_LIMIT_GB CLI_PERIOD_DAYS CLI_PRELUDE
 }
 
+
+# ------------------------------------------------------- alerts / sessions --
+cmd_alerts() { # cmd_alerts [count]
+  require_install || return 1
+  require_app || return 1
+  local count="${1:-20}"
+  if ! valid_pos_int "$count" 200; then
+    err "Usage: giksdns alerts [count 1-200]"
+    return 2
+  fi
+  say "  ${C_BOLD}Recent alerts${C_RESET}"
+  export CLI_COUNT="$count"
+  db_py CLI_COUNT <<'PYEOF' | sed 's/^/  /'
+import os, sqlite3, datetime
+c = sqlite3.connect("/data/giksdns.db")
+tables = [r[0] for r in c.execute(
+    "SELECT name FROM sqlite_master WHERE type='table'"
+    " AND name LIKE '%alert%' ORDER BY name")]
+if not tables:
+    print("No alert events stored yet.")
+    print("(The alerts center keeps events in the database from v0.7.0;")
+    print(" webhook alerts still go to the configured URL.)")
+    raise SystemExit(0)
+table = tables[0]
+cols = [r[1] for r in c.execute(f"PRAGMA table_info({table})")]
+order = next((col for col in ("ts", "created_at", "id") if col in cols), cols[0])
+rows = c.execute(
+    f"SELECT * FROM {table} ORDER BY {order} DESC LIMIT ?",
+    (int(os.environ["CLI_COUNT"]),)).fetchall()
+if not rows:
+    print("No alert events yet.")
+    raise SystemExit(0)
+def clean(v):
+    return "".join(ch for ch in str(v) if ch.isprintable()).strip()
+for row in rows:
+    data = dict(zip(cols, row))
+    when = ""
+    for col in ("ts", "created_at"):
+        if isinstance(data.get(col), (int, float)) and data[col] > 0:
+            when = datetime.datetime.fromtimestamp(data[col]).strftime("%Y-%m-%d %H:%M")
+            break
+    level = clean(data.get("level") or data.get("severity") or "")
+    kind = clean(data.get("event") or data.get("type") or data.get("kind") or "")
+    text = clean(data.get("message") or data.get("text") or data.get("title") or "")
+    detail = clean(data.get("detail") or data.get("details") or "")
+    if detail and detail != text:
+        text = f"{text} - {detail}" if text else detail
+    if not text:
+        skip = {"id", "ts", "created_at", "level", "severity", "event",
+                "type", "kind", "read_at", "seen_at", "is_read", "read", "seen"}
+        text = " ".join(f"{k}={clean(v)}" for k, v in data.items()
+                        if k not in skip and v not in (None, ""))
+    unread = ""
+    for col in ("read_at", "seen_at"):
+        if col in data and not data[col]:
+            unread = " *"
+    for col in ("is_read", "read", "seen"):
+        if col in data and not data[col]:
+            unread = " *"
+    head = " ".join(x for x in (when, f"[{level}]" if level else "", kind) if x)
+    print(f"- {head}{unread}  {text}"[:200])
+print("(* = unread; manage alerts in the panel alerts center)")
+PYEOF
+  local rc=$?
+  unset CLI_COUNT
+  return $rc
+}
+
+cmd_sessions() {
+  require_install || return 1
+  require_app || return 1
+  say "  ${C_BOLD}Active sessions${C_RESET}"
+  db_py <<'PYEOF' | sed 's/^/  /'
+import sqlite3, time, datetime
+c = sqlite3.connect("/data/giksdns.db")
+now = time.time()
+fmt = lambda ts: (datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+                  if isinstance(ts, (int, float)) and ts > 0 else "-")
+clean = lambda v: "".join(ch for ch in str(v or "") if ch.isprintable())[:60]
+cols = {r[1] for r in c.execute("PRAGMA table_info(sessions)")}
+extra = [col for col in ("ip", "user_agent", "last_seen_at") if col in cols]
+select = "u.username, u.role, s.created_at, s.expires_at" + "".join(
+    f", s.{col}" for col in extra)
+rows = c.execute(
+    f"SELECT {select} FROM sessions s JOIN users u ON u.id = s.user_id"
+    " WHERE s.expires_at > ? ORDER BY s.created_at DESC", (now,)).fetchall()
+print(f"Panel sessions: {len(rows)}")
+for row in rows:
+    username, role, created, expires = row[:4]
+    line = (f"- {clean(username)} ({clean(role)})  since {fmt(created)}"
+            f"  expires {fmt(expires)}")
+    for col, value in zip(extra, row[4:]):
+        if col == "last_seen_at":
+            line += f"  last seen {fmt(value)}"
+        elif value:
+            line += f"  {col}: {clean(value)}"
+    print(line[:200])
+try:
+    portal = c.execute(
+        "SELECT COUNT(*) FROM portal_sessions WHERE expires_at > ?",
+        (now,)).fetchone()[0]
+    print(f"Portal (subscriber) sessions: {portal}")
+except Exception:
+    pass
+print("(Revoke sessions from the panel; changing a password also closes them.)")
+PYEOF
+}
+
+# ------------------------------------------------------------ bulk users --
+cmd_users_bulk() { # cmd_users_bulk [count] [prefix]
+  require_install || return 1
+  require_app || return 1
+  local count="${1:-}" prefix="${2:-}" max_ips limit_gb period_days expiry_days
+  say "  ${C_BOLD}Bulk-create subscribers${C_RESET}"
+  dim "  Usernames are <prefix>001, <prefix>002, ... with generated passwords."
+  dim "  Existing usernames are skipped, never overwritten."
+  [ -n "$count" ] || prompt count "How many subscribers" "10"
+  if ! valid_pos_int "$count" 500; then
+    err "Count must be between 1 and 500."
+    return 1
+  fi
+  [ -n "$prefix" ] || prompt prefix "Username prefix" "user"
+  if ! printf '%s' "$prefix" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,24}$'; then
+    err "Invalid prefix (letters, digits, _ . -, max 25 chars)."
+    return 1
+  fi
+  prompt max_ips "Max registered IPs each" "3"
+  if ! valid_pos_int "$max_ips" 100; then
+    err "Max IPs must be a number between 1 and 100."
+    return 1
+  fi
+  prompt limit_gb "Traffic limit in GB each (0 = unlimited)" "0"
+  if ! valid_nonneg_number "$limit_gb" || ! awk -v v="$limit_gb" 'BEGIN{exit !(v<=100000)}'; then
+    err "Traffic limit must be a number like 0, 10 or 2.5 (max 100000)."
+    return 1
+  fi
+  prompt period_days "Traffic period in days" "30"
+  if ! valid_pos_int "$period_days" 365; then
+    err "Traffic period must be between 1 and 365 days."
+    return 1
+  fi
+  prompt expiry_days "Account expiry in days (0 = never)" "0"
+  case "$expiry_days" in ''|*[!0-9]*) err "Expiry must be a number of days."; return 1 ;; esac
+  [ "${#expiry_days}" -le 5 ] || { err "Expiry is too large."; return 1; }
+  confirm "Create ${count} subscribers named ${prefix}001... ?" || {
+    say "  Cancelled."; return 0; }
+  export CLI_COUNT="$count" CLI_PREFIX="$prefix" CLI_MAX_IPS="$max_ips"
+  export CLI_LIMIT_GB="$limit_gb" CLI_PERIOD_DAYS="$period_days"
+  export CLI_EXPIRY_DAYS="$expiry_days" CLI_PRELUDE="$QUOTA_PRELUDE"
+  db_py CLI_COUNT CLI_PREFIX CLI_MAX_IPS CLI_LIMIT_GB CLI_PERIOD_DAYS \
+        CLI_EXPIRY_DAYS CLI_PRELUDE <<'PYEOF'
+import os, secrets, sqlite3, string, sys, time
+sys.path.insert(0, "/app")
+from app import auth
+exec(os.environ["CLI_PRELUDE"])
+c = sqlite3.connect("/data/giksdns.db")
+ensure_quota_columns(c)
+count = int(os.environ["CLI_COUNT"])
+prefix = os.environ["CLI_PREFIX"]
+width = max(3, len(str(count)))
+expiry_days = int(os.environ["CLI_EXPIRY_DAYS"])
+expires_at = time.time() + expiry_days * 86400 if expiry_days else None
+alphabet = string.ascii_letters + string.digits
+created = skipped = 0
+print("  Username            Password")
+print("  ------------------  --------------------")
+for i in range(1, count + 1):
+    username = f"{prefix}{i:0{width}d}"
+    password = "".join(secrets.choice(alphabet) for _ in range(14))
+    try:
+        c.execute(
+            "INSERT INTO subscribers(username,password_hash,enabled,max_ips,"
+            " expires_at,created_at,traffic_limit_gb,traffic_period_days)"
+            " VALUES(?,?,1,?,?,?,?,?)",
+            (username, auth.hash_password(password),
+             int(os.environ["CLI_MAX_IPS"]), expires_at, time.time(),
+             float(os.environ["CLI_LIMIT_GB"]),
+             int(os.environ["CLI_PERIOD_DAYS"])))
+        created += 1
+        print(f"  {username:<18}  {password}")
+    except sqlite3.IntegrityError:
+        skipped += 1
+        print(f"  {username:<18}  (already exists, skipped)")
+c.commit()
+print(f"  Created: {created}   Skipped: {skipped}")
+if created:
+    print("  Write these passwords down now; they will not be shown again.")
+PYEOF
+  local rc=$?
+  unset CLI_COUNT CLI_PREFIX CLI_MAX_IPS CLI_LIMIT_GB CLI_PERIOD_DAYS \
+        CLI_EXPIRY_DAYS CLI_PRELUDE
+  if [ $rc -ne 0 ]; then
+    err "Bulk creation failed."
+    return 1
+  fi
+  local domain; domain="$(panel_domain)"
+  [ -n "$domain" ] && say "    User login: ${C_CYAN}https://${domain}/portal${C_RESET}"
+  return 0
+}
+
 # ---------------------------------------------------------------- services --
 cmd_start() {
   require_install || return 1
@@ -1228,7 +1478,11 @@ cmd_help() {
                            today's queries, routed traffic today / 30 days)
     giksdns info           connection info (DNS, DoH, DoT, panel, portal)
     giksdns users          subscribers with IPs and traffic usage vs quota
+    giksdns users bulk <count> <prefix>
+                           bulk-create subscribers (generated passwords)
     giksdns quota [user]   change a user's traffic limit or reset usage
+    giksdns alerts [n]     recent alert-center events (default 20)
+    giksdns sessions       active panel and portal sessions
     giksdns start          start the services
     giksdns stop [--yes]   stop the services (data is kept)
     giksdns restart        restart the services
@@ -1262,9 +1516,12 @@ MENU_ITEMS=(
   "Create a backup"
   "Flush the DNS cache"
   "Restore from a backup"
+  "Bulk-create subscribers"
+  "Recent alerts"
+  "Active sessions"
 )
 
-run_action() { # run_action <1-15>
+run_action() { # run_action <1-18>
   case "$1" in
     1)  cmd_status ;;
     2)  cmd_info ;;
@@ -1281,6 +1538,9 @@ run_action() { # run_action <1-15>
     13) cmd_backup ;;
     14) cmd_cache_flush ;;
     15) cmd_restore ;;
+    16) cmd_users_bulk ;;
+    17) cmd_alerts ;;
+    18) cmd_sessions ;;
   esac
 }
 
@@ -1364,7 +1624,7 @@ menu_loop() {
       IFS= read -r choice || return 0
       case "$choice" in
         0|q|Q|"") return 0 ;;
-        [1-9]|1[0-5]) run_action "$choice"; invalidate_status ;;
+        [1-9]|1[0-8]) run_action "$choice"; invalidate_status ;;
         *) warn "Invalid choice." ;;
       esac
     done
@@ -1466,7 +1726,17 @@ main() {
     menu|"")        menu_loop ;;
     status)         [ $# -le 1 ] || { err "status takes no arguments."; return 2; }; cmd_status ;;
     info)           [ $# -le 1 ] || { err "info takes no arguments."; return 2; }; cmd_info ;;
-    users)          [ $# -le 1 ] || { err "users takes no arguments."; return 2; }; cmd_users ;;
+    users)          if [ "${2:-}" = "bulk" ]; then
+                      [ $# -le 4 ] || { err "Usage: giksdns users bulk <count> <prefix>"; return 2; }
+                      require_root "$@" && cmd_users_bulk "${3:-}" "${4:-}"
+                    else
+                      [ $# -le 1 ] || { err "users takes no arguments (or: users bulk <count> <prefix>)."; return 2; }
+                      cmd_users
+                    fi ;;
+    alerts)         [ $# -le 2 ] || { err "Usage: giksdns alerts [count]"; return 2; }
+                    cmd_alerts "${2:-}" ;;
+    sessions)       [ $# -le 1 ] || { err "sessions takes no arguments."; return 2; }
+                    cmd_sessions ;;
     quota)          [ $# -le 2 ] || { err "Usage: giksdns quota [username]"; return 2; }
                     require_root "$@" && cmd_quota "${2:-}" ;;
     version|--version|-v)

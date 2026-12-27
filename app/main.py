@@ -19,7 +19,7 @@ import threading
 
 from . import auth
 from .api import App, serve
-from .db import Database, start_log_pruner
+from .db import Database, start_auto_backup, start_log_pruner
 from .dns_server import DNSEngine, DNSServer, DoTServer
 from .health import HealthMonitor
 from .sni_proxy import start_from_env as start_sni_proxy
@@ -112,6 +112,10 @@ def main():
     # Hourly log-retention prune (log_retention_days, 0 = forever).
     pruner_stop = start_log_pruner(app.db)
 
+    # Scheduled JSON auto-backup beside the DB (v0.7.0;
+    # auto_backup_hours=0 disables, auto_backup_keep = retention).
+    auto_backup_stop = start_auto_backup(app.db)
+
     # SNI/Host relay on 80/443 (v0.3.0): panel traffic is forwarded to
     # Caddy, authorized smart-domain traffic to the real origin. Bind
     # failures (local dev) are logged, never fatal. GIKSDNS_SNI_ENABLED=0
@@ -141,6 +145,7 @@ def main():
         monitor.stop()
         blocklist_stop.set()
         pruner_stop.set()
+        auto_backup_stop.set()
         if sni_proxy is not None:
             sni_proxy.stop()
         dot_server.stop()

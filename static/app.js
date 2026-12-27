@@ -169,6 +169,37 @@ fa: {
   quota_warn_users:'{x} کاربر حجمشان تمام شده است', cat_quota:'حجم تمام شده',
   sort_default:'ترتیب پیش‌فرض', sort_traffic_desc:'بیشترین مصرف', sort_percent_desc:'نزدیک‌ترین به سقف حجم',
   filter_exceeded_only:'فقط حجم‌تمام‌شده‌ها', traffic_of_period:'در بازهٔ {x} روزه',
+  alerts:'هشدارها', alerts_empty:'هشداری نیست؛ همه‌چیز مرتب است.', alerts_unread:'{x} هشدار خوانده‌نشده',
+  mark_read:'خوانده شد', mark_all_read:'همه خوانده شد', alert_kind_quota:'تمام شدن حجم',
+  alert_kind_expiry:'نزدیک انقضا', alert_kind_backup:'پشتیبان‌گیری', alert_kind_upstream:'سرور کمکی',
+  alert_kind_blocklist:'لیست مسدودسازی', alert_kind_security:'امنیت', alert_kind_system:'سیستم',
+  alert_kind_update:'به‌روزرسانی', alert_kind_error:'خطا', alert_kind_warning:'هشدار', alert_kind_info:'اطلاع',
+  sessions:'نشست‌های ورود', sessions_empty:'نشست فعالی پیدا نشد.', session_current:'نشست فعلی شما',
+  session_revoke:'قطع نشست', session_revoke_confirm:'نشست «{x}» قطع شود؟ آن دستگاه از پنل بیرون انداخته می‌شود.',
+  session_revoke_current_confirm:'این نشست فعلی شماست؛ قطعش کنید خودتان هم از پنل بیرون می‌افتید. ادامه می‌دهید؟',
+  session_revoked:'نشست قطع شد.', device_browser:'دستگاه / مرورگر', signed_in_at:'زمان ورود',
+  bulk_create:'ساخت گروهی کاربر', bulk_count:'چند کاربر ساخته شود؟', bulk_prefix:'پیشوند نام کاربری',
+  bulk_prefix_hint:'مثلاً user یعنی user1، user2 و…', bulk_expires_days:'اعتبار (روز)',
+  bulk_expires_hint:'خالی یا ۰ یعنی بدون تاریخ انقضا.', bulk_hint:'همهٔ کاربران با همین تنظیم‌ها ساخته می‌شوند و برای هر کدام یک رمز جدا و تصادفی ساخته می‌شود.',
+  bulk_results:'کاربران ساخته‌شده', bulk_warn:'رمزها فقط همین یک بار نمایش داده می‌شوند؛ همین حالا کپی یا دانلودشان کنید.',
+  bulk_created_count:'{x} کاربر ساخته شد.', bulk_none:'کاربری ساخته نشد؛ پاسخ سرور خالی بود.',
+  copy_all:'کپی همه', download_txt:'دانلود فایل متنی', download:'دانلود',
+  heatmap:'شلوغ‌ترین ساعت‌های هفته', cache_stats:'حافظهٔ آماده (کش)', cache_entries:'جواب‌های نگه‌داشته‌شده',
+  cache_evictions:'حذف‌شده به‌خاطر پر شدن', upstream_history:'سرعت سرورهای کمکی در گذر زمان',
+  latency_min:'سریع‌ترین', latency_max:'کندترین', latency_last:'آخرین اندازه', share:'سهم',
+  auto_backup:'پشتیبان‌گیری خودکار', auto_backup_hint:'سرور خودش سر وقت از تنظیمات و کاربران پشتیبان می‌گیرد تا اگر مشکلی پیش آمد، برگردید.',
+  auto_backup_hours:'هر چند ساعت یک پشتیبان؟', auto_backup_keep:'چند پشتیبان آخر نگه داشته شود؟',
+  auto_backup_run:'همین حالا پشتیبان بگیر', auto_backup_list:'پشتیبان‌های خودکار',
+  auto_backup_empty:'هنوز پشتیبان خودکاری گرفته نشده است.', auto_backup_done:'پشتیبان خودکار گرفته شد.',
+  backup_file:'فایل پشتیبان', backup_size:'حجم فایل',
+  portal_settings:'صفحهٔ کاربران (پورتال)', portal_title:'عنوان صفحهٔ کاربران',
+  portal_title_hint:'مثلاً «DNS گیمینگ ما»؛ بالای صفحه‌ای که کاربر می‌بیند نوشته می‌شود. خالی یعنی عنوان پیش‌فرض.',
+  portal_announcement:'اطلاعیه برای کاربران',
+  portal_announcement_hint:'متنی که بالای صفحهٔ کاربران نشان داده می‌شود؛ مثلاً خبر تعمیر یا تغییر. خالی یعنی بدون اطلاعیه.',
+  expiring_soon:'اشتراک‌هایی که به‌زودی تمام می‌شوند', expiring_count:'{x} اشتراک به‌زودی تمام می‌شود',
+  days_left:'{x} روز مانده', expires_today:'امروز تمام می‌شود', view_subscribers:'دیدن کاربران',
+  act_bulk:'ساخت گروهی کاربر', act_alerts:'باز کردن هشدارها',
+  wd_mon:'دوشنبه', wd_tue:'سه‌شنبه', wd_wed:'چهارشنبه', wd_thu:'پنجشنبه', wd_fri:'جمعه', wd_sat:'شنبه', wd_sun:'یکشنبه',
 },
 en: {
   app_sub:'DNS & game-server management panel', login:'Sign in', username:'Username', password:'Password',
@@ -336,6 +367,37 @@ en: {
   quota_warn_users:'{x} user(s) are out of traffic', cat_quota:'Out of traffic',
   sort_default:'Default order', sort_traffic_desc:'Highest usage', sort_percent_desc:'Closest to limit',
   filter_exceeded_only:'Out of traffic only', traffic_of_period:'per {x} days',
+  alerts:'Alerts', alerts_empty:'No alerts — everything looks fine.', alerts_unread:'{x} unread alert(s)',
+  mark_read:'Mark read', mark_all_read:'Mark all read', alert_kind_quota:'Out of traffic',
+  alert_kind_expiry:'Expiring soon', alert_kind_backup:'Backup', alert_kind_upstream:'Helper server',
+  alert_kind_blocklist:'Blocklist', alert_kind_security:'Security', alert_kind_system:'System',
+  alert_kind_update:'Update', alert_kind_error:'Error', alert_kind_warning:'Warning', alert_kind_info:'Info',
+  sessions:'Sign-in sessions', sessions_empty:'No active sessions found.', session_current:'This session',
+  session_revoke:'Revoke session', session_revoke_confirm:'Revoke the session for “{x}”? That device will be signed out of the panel.',
+  session_revoke_current_confirm:'This is your current session — revoking it signs you out too. Continue?',
+  session_revoked:'Session revoked.', device_browser:'Device / browser', signed_in_at:'Signed in',
+  bulk_create:'Create users in bulk', bulk_count:'How many users?', bulk_prefix:'Username prefix',
+  bulk_prefix_hint:'E.g. user makes user1, user2, …', bulk_expires_days:'Valid for (days)',
+  bulk_expires_hint:'Empty or 0 means no expiry date.', bulk_hint:'All users get these settings, each with its own random password.',
+  bulk_results:'Users created', bulk_warn:'Passwords are shown only this once — copy or download them now.',
+  bulk_created_count:'{x} user(s) created.', bulk_none:'No users were created — the server returned an empty list.',
+  copy_all:'Copy all', download_txt:'Download .txt', download:'Download',
+  heatmap:'Busiest hours of the week', cache_stats:'Ready memory (cache)', cache_entries:'Answers kept',
+  cache_evictions:'Dropped when full', upstream_history:'Helper-server speed over time',
+  latency_min:'Fastest', latency_max:'Slowest', latency_last:'Latest', share:'Share',
+  auto_backup:'Automatic backups', auto_backup_hint:'The server backs up settings and users on a schedule so you can roll back if something goes wrong.',
+  auto_backup_hours:'Back up every (hours)', auto_backup_keep:'Keep how many backups?',
+  auto_backup_run:'Back up now', auto_backup_list:'Automatic backups',
+  auto_backup_empty:'No automatic backup yet.', auto_backup_done:'Automatic backup created.',
+  backup_file:'Backup file', backup_size:'File size',
+  portal_settings:'Subscriber page (portal)', portal_title:'Subscriber page title',
+  portal_title_hint:'E.g. “Our gaming DNS” — shown at the top of the page subscribers see. Empty means the default title.',
+  portal_announcement:'Announcement for subscribers',
+  portal_announcement_hint:'Text shown at the top of the subscriber page, e.g. maintenance news. Empty means no announcement.',
+  expiring_soon:'Subscriptions ending soon', expiring_count:'{x} subscription(s) ending soon',
+  days_left:'{x} day(s) left', expires_today:'Ends today', view_subscribers:'View subscribers',
+  act_bulk:'Create users in bulk', act_alerts:'Open alerts',
+  wd_mon:'Mon', wd_tue:'Tue', wd_wed:'Wed', wd_thu:'Thu', wd_fri:'Fri', wd_sat:'Sat', wd_sun:'Sun',
 }};
 
 /* ============================== state ============================== */
@@ -362,6 +424,9 @@ const state = {
     filter: 'all', search: '', userFilter: '', loaded: false,
     counters: { all: 0, normal: 0, blocked: 0, refused: 0, smart: 0, cache: 0, error: 0, sni: 0, quota: 0 }, counted: new Set() },
   subSort: 'default', subExceededOnly: false,
+  /* v0.7 alerts center + analytics extras cache */
+  alerts: { unread: 0, items: null, open: false, loading: false, lastFetch: 0, available: true },
+  anExtra: null,
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const locale = () => (state.lang === 'fa' ? 'fa-IR' : 'en-US');
@@ -500,6 +565,35 @@ traffic_reset:{fa:'مصرف ثبت‌شده این کاربر را همین حا
 top_traffic_users:{fa:'کاربرانی که بیشترین ترافیک عبوری از سرور شما را مصرف کرده‌اند.',en:'Users who consumed the most traffic relayed through your server.'},
 quota_exceeded_users:{fa:'این کاربران به سقف حجمشان رسیده‌اند؛ DNS برایشان کار می‌کند ولی ترافیک هوشمندشان از سرور رد نمی‌شود تا بازه بعدی یا صفر کردن مصرف.',en:'These users hit their traffic cap; DNS still works but smart traffic no longer relays until the next period or a usage reset.'},
 cli_menu:{fa:'اگر به پنل دسترسی ندارید، روی خود سرور دستور giksdns را بزنید؛ منویی باز می‌شود که از آن رمز مدیر، وضعیت سرویس و آپدیت را مدیریت می‌کنید.',en:'Locked out of the panel? Run giksdns on the server itself — a menu opens to manage the admin password, service status and updates.'},
+alerts:{fa:'خبرهای مهم سرور اینجا می‌آید؛ مثلاً حجم کاربری تمام شده، اشتراکی دارد منقضی می‌شود یا پشتیبان‌گیری انجام شده. عدد روی زنگ یعنی چند هشدار را هنوز نخوانده‌اید.',en:'Important server news lands here — a user out of traffic, a subscription expiring, a backup done. The number on the bell is how many you have not read yet.'},
+sessions:{fa:'دستگاه‌هایی که همین حالا وارد پنل شده‌اند. اگر دستگاه ناشناسی می‌بینید، نشستش را قطع کنید تا بیرون انداخته شود.',en:'Devices signed in to the panel right now. If you see one you do not recognize, revoke it to sign it out.'},
+session_revoke:{fa:'این دستگاه را از پنل بیرون می‌اندازد؛ برای ورود دوباره باید رمز را بزند.',en:'Signs this device out of the panel; it will need the password to get back in.'},
+bulk_create:{fa:'یک‌باره تعداد زیادی کاربر بسازید؛ مثلاً برای فروش یا دادن به گروهی از دوستان. برای هر کاربر رمز جدا ساخته می‌شود و همه را یکجا کپی یا دانلود می‌کنید.',en:'Create many subscribers at once, e.g. to sell or hand out to a group. Each gets its own password and you copy or download them all together.'},
+bulk_count:{fa:'چند کاربر یک‌باره ساخته شود؛ بین ۱ تا ۱۰۰.',en:'How many users to create at once, between 1 and 100.'},
+bulk_prefix:{fa:'اسم کاربران با این پیشوند ساخته می‌شود؛ مثلاً user یعنی user1، user2 و همین‌طور ادامه دارد. فقط حروف و عدد انگلیسی.',en:'Usernames start with this prefix: user makes user1, user2, and so on. English letters and numbers only.'},
+bulk_expires_days:{fa:'اشتراک این کاربران چند روز اعتبار داشته باشد؛ خالی یا صفر یعنی بدون تاریخ انقضا.',en:'How many days these subscriptions stay valid; empty or 0 means no expiry.'},
+heatmap:{fa:'در هر روز هفته و هر ساعت، چقدر درخواست DNS آمده است. خانهٔ پررنگ‌تر یعنی آن ساعت شلوغ‌تر بوده؛ برای فهمیدن ساعت اوج مصرف خوب است.',en:'How many DNS requests arrived each weekday and hour. Darker cells are busier — handy for spotting peak hours.'},
+cache_stats:{fa:'حافظهٔ آمادهٔ جواب‌ها؛ هرچه درصد برخورد بالاتر باشد، جواب‌ها سریع‌تر و بدون پرسیدن از سرورهای کمکی داده می‌شوند.',en:'Ready memory of answers; a higher hit rate means faster answers without asking helper servers.'},
+upstream_history:{fa:'سرورهای کمکی در گذر زمان چقدر سریع جواب داده‌اند؛ خط پایین‌تر یعنی سریع‌تر. اگر خط ناگهان بالا رفت، آن سرور کمکی کند یا خراب شده است.',en:'How fast helper servers answered over time; lower is faster. A sudden jump means that helper got slow or broke.'},
+auto_backup:{fa:'سرور خودش سر وقت از همهٔ تنظیمات و کاربران پشتیبان می‌گیرد و چند پشتیبان آخر را نگه می‌دارد؛ اگر اشتباهی شد، از همین‌جا دانلود و بازیابی کنید.',en:'The server backs up all settings and users on a schedule and keeps the newest few; download and restore from here if something goes wrong.'},
+auto_backup_hours:{fa:'هر چند ساعت یک پشتیبان خودکار گرفته شود؛ صفر یعنی پشتیبان‌گیری خودکار خاموش است.',en:'Take an automatic backup every this many hours; 0 turns automatic backups off.'},
+auto_backup_keep:{fa:'چند پشتیبان خودکار آخر نگه داشته شود؛ قدیمی‌ترها خودکار پاک می‌شوند تا دیسک پر نشود.',en:'How many automatic backups to keep; older ones are deleted so the disk does not fill up.'},
+portal_settings:{fa:'صفحه‌ای که کاربران شما می‌بینند؛ عنوان و اطلاعیه‌اش را اینجا عوض کنید.',en:'The page your subscribers see; change its title and announcement here.'},
+portal_title:{fa:'عنوانی که بالای صفحهٔ کاربران نوشته می‌شود؛ مثلاً اسم سرویس شما. خالی بگذارید تا عنوان پیش‌فرض بماند.',en:'Title shown at the top of the subscriber page, e.g. your service name. Leave empty for the default.'},
+portal_announcement:{fa:'پیامی که بالای صفحهٔ کاربران نشان داده می‌شود؛ برای خبرهایی مثل تعمیر سرور یا تغییر آدرس. خالی یعنی هیچ پیامی نشان داده نشود.',en:'A message shown at the top of the subscriber page, e.g. maintenance news. Empty shows nothing.'},
+expiring_soon:{fa:'این اشتراک‌ها در چند روز آینده تمام می‌شوند؛ اگر می‌خواهید ادامه پیدا کنند، تاریخ پایانشان را از صفحهٔ کاربران جلو بیندازید.',en:'These subscriptions end in the next few days; extend their end date on the subscribers page to keep them going.'},
+copy_all:{fa:'همهٔ نام کاربری‌ها و رمزها را یکجا کپی می‌کند تا در فایل یا پیام بچسبانید.',en:'Copies every username and password at once to paste into a file or message.'},
+download_txt:{fa:'نام کاربری‌ها و رمزها را در یک فایل متنی ساده دانلود می‌کند تا نگهشان دارید.',en:'Downloads the usernames and passwords as a plain text file to keep.'},
+settings:{fa:'تنظیمات اصلی پاسخ‌دهی DNS؛ اگر مطمئن نیستید، پیش‌فرض‌ها خوب‌اند و لازم نیست چیزی را عوض کنید.',en:'Main DNS answering settings; the defaults are fine if you are unsure.'},
+profiles:{fa:'گروه‌های قانون آماده؛ مثلاً یک پروفایل تبلیغات را مسدود کند و پروفایل دیگر نه. بعد هر دستگاه را به یک پروفایل وصل می‌کنید.',en:'Ready-made rule groups, e.g. one blocks ads and another does not; then attach devices to a profile.'},
+resolver_clients:{fa:'دستگاه‌ها یا شبکه‌هایی که قانون جدا می‌خواهند؛ آی‌پی یا بازه‌شان را با یک پروفایل وصل کنید.',en:'Devices or networks that need their own rules; link their IP or range to a profile.'},
+blocklist:{fa:'دامنه‌هایی که خودتان دستی مسدود یا همیشه مجاز می‌کنید؛ جدا از لیست‌های آمادهٔ تبلیغات.',en:'Domains you block or always allow by hand, separate from the ready-made ad lists.'},
+ddns_hosts:{fa:'اگر آی‌پی‌تان عوض می‌شود، اینجا یک اسم ثابت می‌سازید که همیشه به آی‌پی جدیدتان اشاره می‌کند.',en:'If your IP changes, make a fixed name here that always points at your newest IP.'},
+api_keys:{fa:'کلیدهایی برای برنامه‌های دیگر تا بدون ورود به پنل به سرور وصل شوند؛ مثل کلید خانه است، به هر کسی ندهید و اگر لو رفت حذفش کنید.',en:'Keys for other apps to talk to the server without panel sign-in; treat them like house keys and delete any that leak.'},
+two_factor:{fa:'یک رمز دوم از برنامهٔ احراز هویت گوشی؛ حتی اگر رمزتان لو برود، کسی بدون گوشی شما وارد پنل نمی‌شود.',en:'A second code from your phone authenticator app; even if your password leaks, nobody gets in without your phone.'},
+lookup:{fa:'یک دامنه را همین‌جا امتحان کنید تا ببینید DNS شما چه جوابی می‌دهد؛ برای تست و پیدا کردن مشکل.',en:'Try a domain here to see what answer your DNS gives; handy for testing and troubleshooting.'},
+backup:{fa:'همهٔ تنظیمات، کاربران و دامنه‌ها را در یک فایل دانلود کنید؛ اگر سرور خراب شد، با همان فایل همه‌چیز برمی‌گردد.',en:'Download all settings, users and domains as one file; restore from it if the server ever breaks.'},
+general_settings:{fa:'تنظیمات کلی سرور: عمومی بودن DNS، سرعت، کش و صفحهٔ کاربران. پیش‌فرض‌ها برای بیشتر افراد خوب‌اند.',en:'General server settings: public access, speed, cache and the subscriber page. Defaults suit most people.'},
 };
 function helpText(key) {
   const h = HELP[key];
@@ -739,6 +833,9 @@ const ICONS = {
   user:'<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c1-3.6 4-5.4 7.5-5.4s6.5 1.8 7.5 5.4"/>',
   spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/>',
   lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  alert:'<path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4.2"/><circle cx="12" cy="17.3" r=".7" fill="currentColor"/>',
+  calendar:'<rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
 };
 const icon = (name) =>
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -811,6 +908,7 @@ function fieldHtml(f) {
       ' value="' + esc(val) + '" dir="' + (f.ltr ? 'ltr' : 'auto') + '"' + req +
       (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') +
       (f.min != null ? ' min="' + esc(f.min) + '"' : '') +
+      (f.max != null ? ' max="' + esc(f.max) + '"' : '') +
       (f.step != null ? ' step="' + esc(f.step) + '"' : '') +
       (f.inputmode ? ' inputmode="' + esc(f.inputmode) + '"' : '') +
       (f.autocomplete ? ' autocomplete="' + esc(f.autocomplete) + '"' : '') + '>';
@@ -1108,6 +1206,7 @@ function stopLiveEvents() {
   updateLiveStatus();
 }
 function stopLiveLayer() {
+  if (state.alerts) state.alerts.open = false;
   stopLiveEvents();
   if (state.autoTimer) { clearInterval(state.autoTimer); state.autoTimer = null; }
 }
@@ -1419,7 +1518,7 @@ async function softRefreshView() {
 }
 function startAutoRefresh() {
   if (state.autoTimer || !state.user) return;
-  state.autoTimer = setInterval(() => { softRefreshView(); }, 8000);
+  state.autoTimer = setInterval(() => { softRefreshView(); refreshAlerts(); }, 8000);
 }
 document.addEventListener('change', (e) => {
   const c = e.target;
@@ -1587,6 +1686,9 @@ function openPalette() {
     { icon: 'zap', label: t('act_flush_cache'), run: flushCache },
     { icon: 'plus', label: t('act_add_sub'), run: () => { goRoute('subscribers');
         setTimeout(() => { const b = document.getElementById('new-sub'); if (b) b.click(); }, 450); } },
+    { icon: 'users', label: t('act_bulk'), run: () => { goRoute('subscribers');
+        setTimeout(() => { const b = document.getElementById('bulk-sub'); if (b) b.click(); }, 450); } },
+    { icon: 'bell', label: t('act_alerts'), run: () => openAlerts() },
     { icon: 'activity', label: t('live_log'), run: () => goRoute('livelog') },
     { icon: 'sun', label: t('act_theme'), run: toggleTheme },
     { icon: 'layers', label: t('act_density'), run: () => {
@@ -1669,6 +1771,7 @@ function renderShell() {
     '<span class="live-updated" data-live-updated></span></span>' + help('live_status') + '</span>' +
     '<span class="spacer"></span>' +
     (canWrite() ? '' : '<span class="badge warn plain">' + esc(t('role_viewer')) + '</span>') +
+    alertsWrapHtml() +
     '<button type="button" class="palette-btn" id="palette-btn" title="' + esc(t('palette')) + '">' + icon('search') +
     '<span>' + esc(t('palette')) + '</span><kbd>Ctrl K</kbd></button>' +
     prefButtons() + '</header>' +
@@ -1681,6 +1784,8 @@ function renderShell() {
         '" data-route="' + n[0] + '">' + icon(n[1]) + '<span>' + esc(t((NAV.find((x) => x.route === n[0]) || {}).label || n[0])) + '</span></button>').join('') +
     '</nav></div>';
   wirePrefButtons();
+  wireAlerts();
+  refreshAlerts();
   const cb = document.getElementById('collapse-btn');
   if (cb) cb.addEventListener('click', () => { state.collapsed = !state.collapsed; applyPrefs(); renderShell(); });
   const pb = document.getElementById('palette-btn');
@@ -2002,6 +2107,8 @@ VIEWS.dashboard = async (el) => {
     fetchQuiet('/api/v1/subscribers'),
   ]);
   const dashSubs = items(subsData);
+  if (d.unread_alerts != null) setAlertsUnread(unreadCountOf(d.unread_alerts));
+  const expiring = expiringInfo(d, dashSubs);
   const quotaOver = dashSubs.filter((x) => quotaOf(x).exceeded);
   const topTraffic = (an && an.top_traffic_users) || dashSubs
     .map((x) => ({ username: x.username, bytes: quotaOf(x).used, quota_exceeded: quotaOf(x).exceeded }))
@@ -2066,6 +2173,14 @@ VIEWS.dashboard = async (el) => {
       ? '<button type="button" class="pill quota-chip" data-quick="subscribers"><i></i>' +
         esc(t('quota_warn_users').replace('{x}', num(quotaOver.length))) + '</button>'
       : '') +
+    (state.alerts.unread > 0
+      ? '<button type="button" class="pill alert-chip" data-open-alerts><i></i>' +
+        esc(t('alerts_unread').replace('{x}', num(state.alerts.unread))) + '</button>'
+      : '') +
+    (expiring.count > 0
+      ? '<button type="button" class="pill expiring-chip" data-quick="subscribers"><i></i>' +
+        esc(t('expiring_count').replace('{x}', num(expiring.count))) + '</button>'
+      : '') +
     '</div></div>' +
     '<div class="dash-quick"><span class="dash-quick-label">' + esc(t('quick_actions')) + help('palette') + '</span>' +
     '<div class="dash-quick-btns">' +
@@ -2084,8 +2199,12 @@ VIEWS.dashboard = async (el) => {
     '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon('wifi') + '</span>' + esc(t('registered_ips_count')) + help('registered_ips') + '</div>' +
     '<div class="value">' + num(sys.registered_ips_count) + '</div></div>' +
     '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon('zap') + '</span>' + esc(t('smart_traffic_card')) + help('sni_traffic') + '</div>' +
-    '<div class="value"><span data-kpi="sni_bytes">' + fmtBytes(smart && smart.stats ? smart.stats.sni_bytes_24h : null) + '</span></div></div></div>' +
-    quotaWarnHtml(dashSubs) +
+    '<div class="value"><span data-kpi="sni_bytes">' + fmtBytes(smart && smart.stats ? smart.stats.sni_bytes_24h : null) + '</span></div></div>' +
+    '<div class="stat stat-link" data-open-alerts role="button" tabindex="0"><div class="label"><span class="kpi-ic hue-0">' + icon('bell') + '</span>' + esc(t('alerts')) + help('alerts') + '</div>' +
+    '<div class="value">' + num(state.alerts.unread) + '</div></div>' +
+    '<div class="stat stat-link" data-quick="subscribers" role="button" tabindex="0"><div class="label"><span class="kpi-ic hue-0">' + icon('calendar') + '</span>' + esc(t('expiring_soon')) + help('expiring_soon') + '</div>' +
+    '<div class="value">' + num(expiring.count) + '</div></div></div>' +
+    quotaWarnHtml(dashSubs) + expiringCardHtml(expiring) +
     '<div class="stats">' + kpis.map((s, ki) =>
       '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon(s[0]) + '</span>' + esc(s[1]) + help(kpiHelp[ki]) + '</div>' +
       '<div class="value"><span' + (s[5] ? ' data-kpi="' + s[5] + '"' : '') + '>' + esc(s[2]) + '</span>' + s[4] + '</div>' + s[3] + '</div>').join('') + '</div>' +
@@ -2136,6 +2255,10 @@ VIEWS.dashboard = async (el) => {
   document.getElementById('dash-refresh').addEventListener('click', () => renderShell());
   el.querySelectorAll('[data-quick]').forEach((b) =>
     b.addEventListener('click', () => goRoute(b.dataset.quick)));
+  el.querySelectorAll('[data-open-alerts]').forEach((b) => {
+    b.addEventListener('click', () => openAlerts());
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAlerts(); } });
+  });
   const dashFlush = document.getElementById('dash-flush');
   if (dashFlush) dashFlush.addEventListener('click', () => withBusy(dashFlush, flushCache));
   wireCopyVals(el);
@@ -2483,9 +2606,9 @@ VIEWS.games = async (el) => {
         [t('name'), t('game_type'), t('hostname'), t('current_ip'), t('status'), t('latency'), t('last_check'), '']
           .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody id="game-tbody">' +
         servers.map((s) =>
-          '<tr data-search="' + esc((s.name + ' ' + s.hostname + ' ' + (s.current_ip || s.ip || '')).toLowerCase()) + '">' +
-          '<td><b>' + esc(s.name) + '</b></td><td><span class="tag">' + esc(s.game_type) + '</span></td>' +
-          '<td class="mono ltr">' + esc(s.hostname) + (s.port ? ':' + esc(s.port) : '') + '</td>' +
+          '<tr data-search="' + esc(((s.name || '') + ' ' + (s.hostname || '') + ' ' + (s.current_ip || s.ip || '')).toLowerCase()) + '">' +
+          '<td><b>' + esc(s.name || '—') + '</b></td><td><span class="tag">' + esc(s.game_type || '—') + '</span></td>' +
+          '<td class="mono ltr">' + esc(s.hostname || '—') + (s.port ? ':' + esc(s.port) : '') + '</td>' +
           '<td class="mono ltr">' + esc(s.current_ip || s.ip || '—') +
           (s.backup_ip ? '<div class="small muted">' + esc(t('backup_ip')) + ': ' + esc(s.backup_ip) + '</div>' : '') + '</td>' +
           '<td>' + statusOf(s) + '</td>' +
@@ -2845,8 +2968,13 @@ VIEWS.users = async (el) => {
 
 /* ============================== security: API keys + 2FA ============================== */
 VIEWS.security = async (el) => {
-  let keys;
-  try { keys = items(await api('/api/v1/api-keys')); } catch (e) { return viewError(el, e); }
+  let keys, sessionsData;
+  const prevFailSec = state.softHadFailure;
+  try {
+    [keys, sessionsData] = await Promise.all([
+      api('/api/v1/api-keys').then(items), fetchQuiet('/api/v1/sessions')]);
+    if (sessionsData == null) state.softHadFailure = prevFailSec;
+  } catch (e) { return viewError(el, e); }
   const setup = state.totpSetup;
   el.innerHTML =
     '<div class="card"><div class="card-head"><h2>' + esc(t('api_keys')) + help('api_keys') + '</h2><span class="spacer"></span>' +
@@ -2861,7 +2989,7 @@ VIEWS.security = async (el) => {
           '<td>' + (canWrite()
             ? '<div class="row-actions"><button type="button" class="icon-btn danger" data-del="' + esc(k.id) + '" title="' + esc(t('delete')) + '">' + icon('trash') + '</button></div>'
             : '') + '</td></tr>').join('') + '</tbody></table></div>'
-      : emptyHtml()) + '</div>' +
+      : emptyHtml()) + '</div>' + sessionsCardHtml(sessionsData) +
     '<div class="card"><div class="card-head"><h2>' + esc(t('two_factor')) + help('two_factor') + '</h2>' +
     (state.user.totp_enabled ? '<span class="badge ok">' + esc(t('totp_enabled')) + '</span>' : '') + '</div>' +
     (setup
@@ -2885,6 +3013,7 @@ VIEWS.security = async (el) => {
     '<div class="hint">' + esc(t('totp_disable_hint')) + '</div></div>' +
     '<button type="submit" class="btn danger">' + esc(t('totp_disable')) + '</button></form></div>';
 
+  wireSessions(el, sessionsData);
   if (canWrite()) {
     document.getElementById('key-new').addEventListener('click', async () => {
       const v = await formModal({
@@ -3107,6 +3236,13 @@ VIEWS.logs = async (el) => {
 
 /* ============================== tools ============================== */
 VIEWS.tools = async (el) => {
+  let autoBackups = null, toolSettings = null;
+  if (isAdmin()) {
+    const prevFailTools = state.softHadFailure;
+    [autoBackups, toolSettings] = await Promise.all([
+      fetchQuiet('/api/v1/backup/auto'), fetchQuiet('/api/v1/settings')]);
+    state.softHadFailure = prevFailTools;
+  }
   el.innerHTML =
     '<div class="card"><div class="card-head"><h2>' + esc(t('lookup')) + help('lookup') + '</h2></div>' +
     '<form id="lookup-form"><div class="form-grid">' +
@@ -3122,7 +3258,8 @@ VIEWS.tools = async (el) => {
         '<div class="toolbar" style="margin-bottom:0">' +
         '<button type="button" class="btn" id="backup-export">' + icon('download') + esc(t('backup_export')) + '</button>' +
         '<label class="btn" for="backup-file" style="cursor:pointer">' + icon('upload') + esc(t('backup_restore')) + '</label>' +
-        '<input type="file" id="backup-file" accept=".json,application/json" hidden></div></div>'
+        '<input type="file" id="backup-file" accept=".json,application/json" hidden></div></div>' +
+        autoBackupCardHtml(autoBackups, toolSettings)
       : '');
   document.getElementById('lookup-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -3154,6 +3291,7 @@ VIEWS.tools = async (el) => {
     } finally { btn.disabled = false; }
   });
   if (isAdmin()) {
+    wireAutoBackup(el, toolSettings);
     document.getElementById('backup-export').addEventListener('click', () =>
       download('/api/v1/backup/export', 'giksdns-backup.json').catch(toastErr));
     document.getElementById('backup-file').addEventListener('change', async (e) => {
@@ -3204,7 +3342,8 @@ VIEWS.analytics = async (el) => {
     ['gauge', t('p95_latency'), lat.p95 != null ? num(Math.round(lat.p95)) + ' ms' : '—'],
   ];
   const proto = donutCard(t('protocol_mix'), an.by_protocol, null, 'protocol_mix');
-  const histData = await fetchQuiet('/api/v1/analytics/history?days=7');
+  const [histData, extra] = await Promise.all([
+    fetchQuiet('/api/v1/analytics/history?days=7'), fetchAnalyticsExtra()]);
   let hist = (histData && (Array.isArray(histData.days) ? histData.days : histData.history || items(histData))) || [];
   if (hist.length && hist[0] && hist[0].hour_ts != null) {
     const byDay = {};
@@ -3245,15 +3384,13 @@ VIEWS.analytics = async (el) => {
     '<div class="chart-box"><canvas id="qchart" height="248"></canvas><div class="chart-tip" id="chart-tip"></div></div>' +
     '<div class="legend"><span><i style="background:var(--accent);color:var(--accent)"></i>' + esc(t('queries')) + '</span>' +
     '<span><i style="background:var(--danger);color:var(--danger)"></i>' + esc(t('blocked')) + '</span></div></div>' +
-    proto.html + '</div>' + histCard +
+    proto.html + '</div>' + histCard + analyticsExtraHtml(extra, an, sys) +
     '<div class="grid cols-2">' +
     barsCard(t('result_mix'), an.by_result,
       (r) => /block|nxdomain|refused|servfail/i.test(r.name) ? 'bad' : '') +
     barsCard(t('qtype_mix'), an.by_qtype, null, 'qtype_mix') + '</div>' +
     quotaWarnHtml(items(subsData)) +
-    '<div class="grid cols-3">' +
-    '<div class="card"><div class="card-head"><h2>' + esc(t('top_domains')) + help('top_domains') + '</h2></div>' +
-    rankList(an.top_domains, 'qname') + '</div>' +
+    '<div class="grid cols-2">' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('top_clients')) + help('top_clients') + '</h2></div>' +
     rankList(an.top_clients, 'client_ip') + '</div>' +
     topTrafficCard(an.top_traffic_users || items(subsData)
@@ -3266,7 +3403,7 @@ VIEWS.analytics = async (el) => {
   el.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => {
     state.analyticsHours = Number(b.dataset.range); renderShell();
   }));
-  document.getElementById('an-refresh').addEventListener('click', () => renderShell());
+  document.getElementById('an-refresh').addEventListener('click', () => { state.anExtra = null; renderShell(); });
   proto.mount();
   state.chartData = an.hourly || [];
   drawChart(state.chartData);
@@ -3542,7 +3679,7 @@ VIEWS.blocklist = async (el) => {
 };
 
 /* ============================== settings ============================== */
-function settingsFieldsHtml(settings, sys) {
+function settingsFieldsHtml(settings, sys, opts) {
   settings = settings || {}; sys = sys || {};
   const pick = (key, dflt) => (settings[key] != null ? settings[key]
     : (sys[key] != null ? sys[key] : dflt));
@@ -3582,27 +3719,41 @@ function settingsFieldsHtml(settings, sys) {
     fieldHtml({ name: 'log_retention_days', label: t('log_retention_days'), type: 'number', ltr: true, min: 0,
       help: 'log_retention_days',
       value: settings.log_retention_days != null ? settings.log_retention_days : '' }) +
+    (opts && opts.portal
+      ? '<div class="form-section full"><h3 class="sub-head">' + icon('users') + esc(t('portal_settings')) +
+        help('portal_settings') + '</h3></div>' +
+        fieldHtml({ name: 'portal_title', label: t('portal_title'), help: 'portal_title', full: true,
+          hint: t('portal_title_hint'), value: settings.portal_title || '' }) +
+        fieldHtml({ name: 'portal_announcement', label: t('portal_announcement'), type: 'textarea',
+          help: 'portal_announcement', full: true, hint: t('portal_announcement_hint'),
+          value: settings.portal_announcement || '' })
+      : '') +
     '</div>';
 }
 function readSettingsForm(f, base) {
+  const g = (n) => (f.elements && f.elements.namedItem(n)) || f[n] || null;
+  const val = (n) => { const el = g(n); return el ? el.value : ''; };
+  const chk = (n) => { const el = g(n); return !!(el && el.checked); };
   const body = Object.assign({}, base || {}, {
-    upstreams: linesToArray(f.upstreams.value),
-    allowed_cidrs: linesToArray(f.allowed_cidrs.value),
-    blocklist_urls: linesToArray(f.blocklist_urls.value),
-    blocklist_enabled: f.blocklist_enabled.checked,
-    public_resolver: f.public_resolver.checked,
-    doh_public: f.doh_public.checked,
-    dot_enabled: f.dot_enabled.checked,
-    block_response: f.block_response.value,
-    log_retention: optNum(f.log_retention.value),
-    rate_limit_qps: optNum(f.rate_limit_qps.value),
-    rate_limit_burst: optNum(f.rate_limit_burst.value),
-    cache_enabled: f.cache_enabled.checked,
-    cache_max_entries: optNum(f.cache_max_entries.value),
-    cache_min_ttl: optNum(f.cache_min_ttl.value),
-    cache_max_ttl: optNum(f.cache_max_ttl.value),
-    alert_webhook_url: f.alert_webhook_url ? f.alert_webhook_url.value.trim() : undefined,
-    log_retention_days: f.log_retention_days ? optNum(f.log_retention_days.value) : undefined,
+    upstreams: linesToArray(val('upstreams')),
+    allowed_cidrs: linesToArray(val('allowed_cidrs')),
+    blocklist_urls: linesToArray(val('blocklist_urls')),
+    blocklist_enabled: chk('blocklist_enabled'),
+    public_resolver: chk('public_resolver'),
+    doh_public: chk('doh_public'),
+    dot_enabled: chk('dot_enabled'),
+    block_response: val('block_response'),
+    log_retention: optNum(val('log_retention')),
+    rate_limit_qps: optNum(val('rate_limit_qps')),
+    rate_limit_burst: optNum(val('rate_limit_burst')),
+    cache_enabled: chk('cache_enabled'),
+    cache_max_entries: optNum(val('cache_max_entries')),
+    cache_min_ttl: optNum(val('cache_min_ttl')),
+    cache_max_ttl: optNum(val('cache_max_ttl')),
+    alert_webhook_url: g('alert_webhook_url') ? val('alert_webhook_url').trim() : undefined,
+    log_retention_days: g('log_retention_days') ? optNum(val('log_retention_days')) : undefined,
+    portal_title: g('portal_title') ? val('portal_title').trim() : undefined,
+    portal_announcement: g('portal_announcement') ? val('portal_announcement').trim() : undefined,
   });
   return body;
 }
@@ -3636,7 +3787,7 @@ VIEWS.settings = async (el) => {
     '<button type="button" class="btn sm" data-copy-val="giksdns">' + icon('copy') + esc(t('cli_copy')) + '</button></div></div>' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('general_settings')) + help('general_settings') + '</h2>' +
     (isAdmin() ? '' : '<span class="sub">' + esc(t('admin_only_save')) + '</span>') + '</div>' +
-    '<form id="settings-form">' + settingsFieldsHtml(settings, sys) +
+    '<form id="settings-form">' + settingsFieldsHtml(settings, sys, { portal: true }) +
     (isAdmin()
       ? '<button type="submit" class="btn primary">' + icon('check') + esc(t('save')) + '</button>'
       : '<button type="submit" class="btn primary" disabled title="' + esc(t('admin_only_save')) + '">' + esc(t('save')) + '</button>') +
@@ -3820,6 +3971,8 @@ VIEWS.subscribers = async (el) => {
     '<div class="toolbar" style="margin:.7rem 0 0"><button type="button" class="btn primary" id="copy-invite">' +
     icon('copy') + esc(t('copy_invite')) + '</button></div></div></div>' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('subscribers')) + help('subscribers') + '</h2><span class="spacer"></span>' +
+    writeBtn('<button type="button" class="btn sm" id="bulk-sub">' + icon('users') + esc(t('bulk_create')) + '</button>') +
+    help('bulk_create') +
     writeBtn('<button type="button" class="btn primary sm" id="new-sub">' + icon('plus') + esc(t('new_subscriber')) + '</button>') +
     '</div>' + quotaWarnHtml(subs) +
     (subs && subs.length
@@ -3887,6 +4040,8 @@ VIEWS.subscribers = async (el) => {
   }));
   const ns = document.getElementById('new-sub');
   if (ns) ns.addEventListener('click', () => subscriberModal(null));
+  const bs = document.getElementById('bulk-sub');
+  if (bs) bs.addEventListener('click', () => bulkSubscriberModal());
   filterTable(document.getElementById('sub-search'), el);
   const subSort = document.getElementById('sub-sort');
   if (subSort) subSort.addEventListener('change', () => { state.subSort = subSort.value; renderShell(); });
@@ -4143,6 +4298,769 @@ VIEWS.smart = async (el) => {
   }));
 };
 
+
+
+/* ============================== v0.7: alerts, sessions, bulk, analytics+ ============================== */
+/* Defensive normalizers: the v0.7 backend contract may vary in field names
+   and envelope shapes; everything below tolerates missing/empty data. */
+function asList(data, keys) {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return [];
+  const ks = keys || ['items', 'results', 'data', 'list'];
+  for (const k of ks) if (Array.isArray(data[k])) return data[k];
+  return [];
+}
+function pickField(o, keys) {
+  if (!o || typeof o !== 'object') return null;
+  for (const k of keys) if (o[k] != null && o[k] !== '') return o[k];
+  return null;
+}
+function safeNum(v, dflt) {
+  const n = Number(v);
+  return isFinite(n) ? n : (dflt == null ? 0 : dflt);
+}
+function textOf(v) {
+  if (v == null) return '';
+  if (typeof v === 'object') return textOf(v.message || v.title || v.text || v.name || '');
+  return String(v);
+}
+function relTime(v) {
+  if (!v) return '—';
+  const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v);
+  if (isNaN(d)) return esc(textOf(v));
+  const diff = Date.now() - d.getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins >= 0 && mins < 1) return state.lang === 'fa' ? 'همین حالا' : 'just now';
+  if (mins >= 1 && mins < 60) return num(mins) + (state.lang === 'fa' ? ' دقیقه پیش' : ' min ago');
+  const hrs = Math.floor(mins / 60);
+  if (hrs >= 1 && hrs < 24) return num(hrs) + (state.lang === 'fa' ? ' ساعت پیش' : ' h ago');
+  const days = Math.floor(hrs / 24);
+  if (days >= 1 && days < 30) return num(days) + (state.lang === 'fa' ? ' روز پیش' : ' d ago');
+  return fmtDate(v);
+}
+
+/* ---- alerts center ---- */
+function alertNorm(a) {
+  a = (a && typeof a === 'object') ? a : { message: textOf(a) };
+  let read = pickField(a, ['read', 'is_read', 'seen', 'is_seen']);
+  if (read == null && a.unread != null) read = !a.unread;
+  return {
+    id: pickField(a, ['id', 'alert_id']),
+    kind: textOf(pickField(a, ['kind', 'type', 'category', 'level', 'severity']) || 'info'),
+    message: textOf(pickField(a, ['message', 'title', 'text', 'detail', 'details', 'body'])),
+    created_at: pickField(a, ['created_at', 'ts', 'time', 'timestamp', 'created', 'at']),
+    read: !!read,
+  };
+}
+function unreadCountOf(v) {
+  if (Array.isArray(v)) return v.filter((a) => !alertNorm(a).read).length;
+  if (v && typeof v === 'object') {
+    const n = pickField(v, ['unread', 'unread_count', 'count', 'total']);
+    if (n != null) return Math.max(0, safeNum(n));
+    return asList(v, ['alerts', 'items']).filter((a) => !alertNorm(a).read).length;
+  }
+  return Math.max(0, safeNum(v));
+}
+function alertKindLabel(kind) {
+  const k = String(kind || '').toLowerCase();
+  const map = [
+    [/quota|traffic/, 'alert_kind_quota'], [/expir/, 'alert_kind_expiry'],
+    [/backup/, 'alert_kind_backup'], [/upstream|failover|helper/, 'alert_kind_upstream'],
+    [/blocklist/, 'alert_kind_blocklist'], [/secur|login|auth/, 'alert_kind_security'],
+    [/update|version/, 'alert_kind_update'], [/error|fail|down|critical/, 'alert_kind_error'],
+    [/warn/, 'alert_kind_warning'], [/info|notice/, 'alert_kind_info'],
+  ];
+  for (const pair of map) if (pair[0].test(k)) return t(pair[1]);
+  return k ? k.replace(/[_-]+/g, ' ') : t('alert_kind_info');
+}
+function alertKindClass(kind) {
+  const k = String(kind || '').toLowerCase();
+  if (/error|fail|down|critical|quota/.test(k)) return 'bad';
+  if (/warn|expir|upstream|blocklist/.test(k)) return 'warn';
+  if (/backup|update|info|notice|ok|success/.test(k)) return 'ok';
+  return 'info';
+}
+function alertsWrapHtml() {
+  const n = state.alerts.unread;
+  return '<div class="alerts-wrap" id="alerts-wrap">' +
+    '<button type="button" class="icon-btn alerts-btn" id="alerts-btn" aria-haspopup="true" ' +
+    'aria-expanded="' + (state.alerts.open ? 'true' : 'false') + '" title="' + esc(t('alerts')) +
+    '" aria-label="' + esc(t('alerts')) + (n ? ' — ' + esc(t('alerts_unread').replace('{x}', num(n))) : '') + '">' +
+    icon('bell') +
+    '<span class="alerts-badge" id="alerts-badge"' + (n > 0 ? '' : ' hidden') + '>' +
+    esc(n > 99 ? '99+' : num(n)) + '</span></button>' +
+    '<div class="alerts-panel" id="alerts-panel" role="menu"' + (state.alerts.open ? '' : ' hidden') + '></div></div>';
+}
+function renderAlertsPanel() {
+  const panel = document.getElementById('alerts-panel');
+  if (!panel) return;
+  const st = state.alerts;
+  panel.hidden = !st.open;
+  const btn = document.getElementById('alerts-btn');
+  if (btn) btn.setAttribute('aria-expanded', st.open ? 'true' : 'false');
+  if (!st.open) return;
+  const list = st.items;
+  let body;
+  if (list == null) {
+    body = '<div class="alerts-empty"><div class="skeleton sk-alert"></div><div class="skeleton sk-alert"></div></div>';
+  } else if (!list.length) {
+    body = '<div class="empty alerts-empty">' + icon('bell') + '<div>' + esc(t('alerts_empty')) + '</div></div>';
+  } else {
+    body = '<div class="alerts-list" data-preserve-scroll>' + list.map((a) =>
+      '<div class="alert-item' + (a.read ? '' : ' unread') + '">' +
+      '<span class="alert-ic ' + alertKindClass(a.kind) + '">' + icon('alert') + '</span>' +
+      '<span class="alert-main"><span class="alert-top"><span class="badge ' + alertKindClass(a.kind) +
+      ' plain">' + esc(alertKindLabel(a.kind)) + '</span>' +
+      '<span class="alert-time" title="' + esc(fmtDate(a.created_at)) + '">' + relTime(a.created_at) + '</span></span>' +
+      '<span class="alert-msg">' + esc(a.message || '—') + '</span></span>' +
+      (!a.read && canWrite() && a.id != null
+        ? '<button type="button" class="icon-btn sm alert-read" data-alert-read="' + esc(a.id) +
+          '" title="' + esc(t('mark_read')) + '" aria-label="' + esc(t('mark_read')) + '">' + icon('check') + '</button>'
+        : '') +
+      '</div>').join('') + '</div>';
+  }
+  panel.innerHTML =
+    '<span class="alerts-head"><b>' + icon('bell') + esc(t('alerts')) + help('alerts') + '</b>' +
+    (st.unread > 0 ? '<span class="badge warn plain">' + esc(num(st.unread)) + '</span>' : '') +
+    '<span class="spacer"></span>' +
+    (canWrite() && st.unread > 0
+      ? '<button type="button" class="btn sm ghost" id="alerts-read-all">' + icon('check') + esc(t('mark_all_read')) + '</button>'
+      : '') + '</span>' + body;
+  panel.querySelectorAll('[data-alert-read]').forEach((b) =>
+    b.addEventListener('click', () => withBusy(b, () => markAlertRead(b.dataset.alertRead))));
+  const all = panel.querySelector('#alerts-read-all');
+  if (all) all.addEventListener('click', () => withBusy(all, markAllAlertsRead));
+}
+function updateAlertsBadge(pulse) {
+  const badge = document.getElementById('alerts-badge');
+  if (!badge) return;
+  const n = state.alerts.unread;
+  badge.hidden = !(n > 0);
+  badge.textContent = n > 99 ? '99+' : num(n);
+  if (pulse && n > 0) {
+    badge.classList.remove('pulse');
+    void badge.offsetWidth;
+    badge.classList.add('pulse');
+  }
+}
+function setAlertsUnread(n) {
+  const prev = state.alerts.unread;
+  state.alerts.unread = Math.max(0, safeNum(n));
+  updateAlertsBadge(state.alerts.unread > prev);
+}
+async function refreshAlerts(force) {
+  const st = state.alerts;
+  if (!state.user || st.loading || document.hidden) return;
+  if (!force && Date.now() - st.lastFetch < 6000) return;
+  st.loading = true;
+  const prevFail = state.softHadFailure;
+  try {
+    const data = await api('/api/v1/alerts?limit=30');
+    st.available = true;
+    st.items = asList(data, ['alerts', 'items', 'results', 'data']).map(alertNorm);
+    const serverUnread = (data && !Array.isArray(data))
+      ? pickField(data, ['unread', 'unread_count', 'unread_alerts']) : null;
+    setAlertsUnread(serverUnread != null ? serverUnread
+      : st.items.filter((a) => !a.read).length);
+    st.lastFetch = Date.now();
+    renderAlertsPanel();
+  } catch (e) {
+    /* endpoint may not exist yet on older backends: stay quiet, keep badge */
+    st.available = false;
+    state.softHadFailure = prevFail; /* optional endpoint: never flag the panel offline */
+    if (st.items == null) st.items = [];
+    st.lastFetch = Date.now();
+    renderAlertsPanel();
+  } finally { st.loading = false; }
+}
+function openAlerts() {
+  if (!document.getElementById('alerts-btn')) return;
+  state.alerts.open = true;
+  renderAlertsPanel();
+  refreshAlerts(true);
+}
+function closeAlerts() {
+  if (!state.alerts.open) return;
+  state.alerts.open = false;
+  renderAlertsPanel();
+}
+function wireAlerts() {
+  const btn = document.getElementById('alerts-btn');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    if (state.alerts.open) closeAlerts(); else openAlerts();
+  });
+  renderAlertsPanel();
+  updateAlertsBadge(false);
+}
+document.addEventListener('click', (e) => {
+  if (!state.alerts.open) return;
+  if (e.target.closest && e.target.closest('#alerts-wrap')) return;
+  closeAlerts();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeAlerts();
+});
+async function markAlertRead(id) {
+  const st = state.alerts;
+  const item = (st.items || []).find((a) => sameId(a.id, id));
+  if (item && !item.read) { item.read = true; setAlertsUnread(st.unread - 1); renderAlertsPanel(); }
+  try {
+    await api('/api/v1/alerts/' + encodeURIComponent(id) + '/read', { method: 'POST', body: {} });
+  } catch (e) { toastErr(e); refreshAlerts(true); }
+}
+async function markAllAlertsRead() {
+  const st = state.alerts;
+  (st.items || []).forEach((a) => { a.read = true; });
+  setAlertsUnread(0);
+  renderAlertsPanel();
+  try {
+    await api('/api/v1/alerts/read-all', { method: 'POST', body: {} });
+  } catch (e) { toastErr(e); refreshAlerts(true); }
+}
+
+/* ---- expiring subscribers (dashboard) ---- */
+function expiryDaysLeft(s) {
+  const dl = pickField(s, ['days_left', 'expires_in_days', 'days_remaining']);
+  if (dl != null && isFinite(Number(dl))) return Math.round(Number(dl));
+  const v = pickField(s, ['expires_at', 'expires', 'expiry', 'expire_at', 'ends_at']);
+  if (!v) return null;
+  const d = new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v);
+  if (isNaN(d)) return null;
+  return Math.ceil((d.getTime() - Date.now()) / 86400000);
+}
+function expiringInfo(dash, subs) {
+  dash = dash || {};
+  let raw = dash.expiring_subscribers;
+  if (raw == null) raw = dash.expiring;
+  if (raw == null && dash.totals) raw = dash.totals.expiring_subscribers;
+  const computed = (subs || []).map((s) => ({
+    username: textOf(pickField(s, ['username', 'name'])),
+    expires: pickField(s, ['expires_at', 'expires']),
+    daysLeft: expiryDaysLeft(s),
+  })).filter((x) => x.daysLeft != null && x.daysLeft <= 7 && x.daysLeft >= -30)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+  if (Array.isArray(raw)) {
+    const list = raw.map((s) => (s && typeof s === 'object') ? {
+      username: textOf(pickField(s, ['username', 'name'])),
+      expires: pickField(s, ['expires_at', 'expires', 'expiry']),
+      daysLeft: expiryDaysLeft(s),
+    } : { username: textOf(s), expires: null, daysLeft: null })
+      .sort((a, b) => (a.daysLeft == null ? 99 : a.daysLeft) - (b.daysLeft == null ? 99 : b.daysLeft));
+    return { list, count: list.length };
+  }
+  if (raw && typeof raw === 'object') {
+    const list = asList(raw, ['items', 'list', 'subscribers']);
+    if (list.length) return expiringInfo({ expiring_subscribers: list }, subs);
+    const c = pickField(raw, ['count', 'total']);
+    if (c != null) return { list: computed, count: Math.max(0, safeNum(c)) };
+  }
+  if (raw != null && isFinite(Number(raw))) {
+    return { list: computed, count: Math.max(0, safeNum(raw)) };
+  }
+  return { list: computed, count: computed.length };
+}
+function expiringCardHtml(info) {
+  if (!info || !info.count) return '';
+  const rows = (info.list || []).slice(0, 6);
+  return '<div class="card expiring-card"><div class="card-head"><h2>' + icon('calendar') +
+    esc(t('expiring_soon')) + help('expiring_soon') + '</h2>' +
+    '<span class="badge warn plain">' + esc(num(info.count)) + '</span><span class="spacer"></span>' +
+    '<button type="button" class="btn sm" data-quick="subscribers">' + esc(t('view_subscribers')) + '</button></div>' +
+    (rows.length
+      ? '<div class="expiring-list">' + rows.map((r) => {
+          const dl = r.daysLeft;
+          const badge = dl == null ? ''
+            : dl < 0 ? '<span class="badge bad">' + esc(t('expired')) + '</span>'
+            : dl === 0 ? '<span class="badge bad">' + esc(t('expires_today')) + '</span>'
+            : '<span class="badge ' + (dl <= 2 ? 'bad' : 'warn') + '">' +
+              esc(t('days_left').replace('{x}', num(dl))) + '</span>';
+          return '<div class="expiring-row">' + domainAvatar(r.username || '?') +
+            '<span class="mono ltr expiring-name">' + esc(r.username || '—') + '</span>' +
+            (r.expires ? '<span class="muted small nowrap">' + fmtDate(r.expires) + '</span>' : '') +
+            '<span class="spacer"></span>' + badge + '</div>';
+        }).join('') + '</div>'
+      : '<p class="small muted" style="margin:0">' +
+        esc(t('expiring_count').replace('{x}', num(info.count))) + '</p>') + '</div>';
+}
+
+/* ---- sessions (security page) ---- */
+function sessionNorm(s) {
+  s = (s && typeof s === 'object') ? s : {};
+  return {
+    id: pickField(s, ['id', 'session_id', 'token_id']),
+    username: textOf(pickField(s, ['username', 'user', 'name', 'admin'])),
+    ip: textOf(pickField(s, ['ip', 'ip_address', 'remote_addr', 'client_ip', 'address'])),
+    ua: textOf(pickField(s, ['user_agent', 'ua', 'device', 'browser', 'agent'])),
+    created_at: pickField(s, ['created_at', 'created', 'login_at', 'signed_in_at', 'started_at', 'ts']),
+    last_seen: pickField(s, ['last_seen', 'last_seen_at', 'last_active', 'last_activity', 'updated_at', 'seen_at']),
+    current: !!(s.current || s.is_current || s.this_session || s.self || s.is_self),
+  };
+}
+function sessionsList(data) {
+  return asList(data, ['sessions', 'items', 'results', 'data']).map(sessionNorm);
+}
+function sessionsCardHtml(data) {
+  const head = '<div class="card"><div class="card-head"><h2>' + icon('monitor') + esc(t('sessions')) +
+    help('sessions') + '</h2></div>';
+  if (data == null) return head + emptyHtml(t('api_unavailable')) + '</div>';
+  const rows = sessionsList(data);
+  if (!rows.length) return head + emptyHtml(t('sessions_empty')) + '</div>';
+  return head + '<div class="table-wrap"><table><thead><tr>' +
+    [t('username'), t('ip'), t('device_browser'), t('signed_in_at'), t('last_seen'), t('status'), '']
+      .map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+    rows.map((s) => '<tr' + (s.current ? ' class="session-current"' : '') + '>' +
+      '<td><span class="dom-cell">' + domainAvatar(s.username || '?') +
+      '<b class="mono ltr">' + esc(s.username || '—') + '</b></span></td>' +
+      '<td class="mono ltr nowrap">' + esc(s.ip || '—') + '</td>' +
+      '<td class="ua-cell" title="' + esc(s.ua) + '">' + esc(s.ua || '—') + '</td>' +
+      '<td class="nowrap">' + fmtDate(s.created_at) + '</td>' +
+      '<td class="nowrap">' + (s.last_seen ? relTime(s.last_seen) : '—') + '</td>' +
+      '<td>' + (s.current ? '<span class="badge ok">' + esc(t('session_current')) + '</span>' : '') + '</td>' +
+      '<td>' + (canWrite() && s.id != null
+        ? '<div class="row-actions"><button type="button" class="btn sm danger" data-revoke-session="' +
+          esc(s.id) + '">' + icon('logout') + esc(t('session_revoke')) + '</button>' + help('session_revoke') + '</div>'
+        : '') + '</td></tr>').join('') +
+    '</tbody></table></div></div>';
+}
+function wireSessions(el, data) {
+  const rows = sessionsList(data);
+  el.querySelectorAll('[data-revoke-session]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const s = rows.find((x) => sameId(x.id, b.dataset.revokeSession));
+      const ok = await confirmModal(
+        s && s.current ? t('session_revoke_current_confirm')
+          : t('session_revoke_confirm').replace('{x}', (s && (s.username || s.ip)) || b.dataset.revokeSession),
+        t('session_revoke'), t('session_revoke'));
+      if (!ok) return;
+      await withBusy(b, async () => {
+        try {
+          await api('/api/v1/sessions/' + encodeURIComponent(b.dataset.revokeSession), { method: 'DELETE' });
+          toast(t('session_revoked'), 'success');
+          if (s && s.current) {
+            state.user = null; state.csrf = null; stopLiveLayer(); renderLogin();
+          } else renderShell();
+        } catch (e) { toastErr(e); }
+      });
+    }));
+}
+
+/* ---- bulk subscriber create ---- */
+async function bulkSubscriberModal() {
+  const v = await formModal({
+    title: t('bulk_create'), submitLabel: t('create'), wide: true,
+    intro: '<p class="small muted" style="margin:0 0 1rem">' + esc(t('bulk_hint')) + '</p>',
+    fields: [
+      { name: 'count', label: t('bulk_count'), type: 'number', ltr: true, min: 1, max: 100,
+        required: true, value: 10, help: 'bulk_count' },
+      { name: 'prefix', label: t('bulk_prefix'), ltr: true, value: 'user',
+        hint: t('bulk_prefix_hint'), help: 'bulk_prefix', placeholder: 'user' },
+      { name: 'expires_days', label: t('bulk_expires_days'), type: 'number', ltr: true, min: 0,
+        value: 30, hint: t('bulk_expires_hint'), help: 'bulk_expires_days' },
+      { name: 'max_ips', label: t('max_ips'), type: 'number', ltr: true, min: 1, value: 2 },
+      { name: 'traffic_limit_gb', label: t('traffic_limit'), type: 'number', ltr: true, min: 0,
+        step: 'any', inputmode: 'decimal', help: 'traffic_limit', hint: t('traffic_limit_hint'), value: 0 },
+      { name: 'traffic_period_days', label: t('traffic_period'), type: 'select', help: 'traffic_period',
+        value: 30, options: [7, 30, 90].map((d) => ({ value: d, label: t('period_days').replace('{x}', num(d)) })) },
+      { name: 'note', label: t('note'), full: true, value: '' },
+    ],
+  });
+  if (!v) return;
+  const count = Math.floor(Number(v.count));
+  if (!isFinite(count) || count < 1 || count > 100) { toast(t('required'), 'error'); return; }
+  const expDays = v.expires_days === '' ? 0 : Math.floor(Number(v.expires_days));
+  const body = {
+    count,
+    prefix: (v.prefix || 'user').trim() || 'user',
+    expires_days: expDays > 0 ? expDays : null,
+    max_ips: Math.max(1, Math.floor(Number(v.max_ips)) || 2),
+    traffic_limit_gb: Math.max(0, Number(v.traffic_limit_gb) || 0),
+    traffic_period_days: Number(v.traffic_period_days) || 30,
+    note: v.note ? v.note : null,
+  };
+  let data;
+  try {
+    data = await api('/api/v1/subscribers/bulk', { method: 'POST', body });
+  } catch (e) { toastErr(e); return; }
+  const created = asList(data, ['created', 'subscribers', 'items', 'results', 'data'])
+    .map((r) => (r && typeof r === 'object') ? {
+      username: textOf(pickField(r, ['username', 'user', 'name'])),
+      password: textOf(pickField(r, ['password', 'pass', 'secret'])),
+    } : { username: textOf(r), password: '' })
+    .filter((r) => r.username);
+  await bulkResultsModal(created);
+  renderShell();
+}
+async function bulkResultsModal(created) {
+  const lines = created.map((r) => r.username + '\t' + r.password).join('\n');
+  const html = modalHead(t('bulk_results')) + '<div class="modal-body">' +
+    (created.length
+      ? '<div class="warn-box">' + esc(t('bulk_warn')) + '</div>' +
+        '<p class="small muted" style="margin-top:0">' +
+        esc(t('bulk_created_count').replace('{x}', num(created.length))) + '</p>' +
+        '<div class="table-wrap bulk-table" data-preserve-scroll><table><thead><tr><th>' +
+        esc(t('username')) + '</th><th>' + esc(t('password')) + '</th><th></th></tr></thead><tbody>' +
+        created.map((r, i) => '<tr><td class="mono ltr"><b>' + esc(r.username) + '</b></td>' +
+          '<td class="mono ltr">' + esc(r.password || '—') + '</td>' +
+          '<td><div class="row-actions"><button type="button" class="icon-btn" data-bulk-copy="' + i +
+          '" title="' + esc(t('copy')) + '" aria-label="' + esc(t('copy')) + '">' + icon('copy') +
+          '</button></div></td></tr>').join('') +
+        '</tbody></table></div>'
+      : emptyHtml(t('bulk_none'))) +
+    '</div><div class="modal-foot">' +
+    (created.length
+      ? '<button type="button" class="btn" id="bulk-copy-all">' + icon('copy') + esc(t('copy_all')) + '</button>' + help('copy_all') +
+        '<button type="button" class="btn" id="bulk-download">' + icon('download') + esc(t('download_txt')) + '</button>' + help('download_txt')
+      : '') +
+    '<button type="button" class="btn primary" data-modal-cancel>' + esc(t('close')) + '</button></div>';
+  const promise = openModal(html, true);
+  wireModalCancel();
+  document.querySelectorAll('[data-bulk-copy]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const r = created[Number(b.dataset.bulkCopy)];
+      if (r) copyText(r.username + '\t' + r.password);
+    }));
+  const copyAll = document.getElementById('bulk-copy-all');
+  if (copyAll) copyAll.addEventListener('click', () => copyText(lines));
+  const dl = document.getElementById('bulk-download');
+  if (dl) dl.addEventListener('click', () => {
+    try {
+      const blob = new Blob([lines + '\n'], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'giksdns-users.txt';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) { /* ignore */ } }, 4000);
+      toast(t('download_started'), 'success');
+    } catch (e) { toast(t('copy_failed'), 'error'); }
+  });
+  return promise;
+}
+
+/* ---- analytics extras: top domains / heatmap / cache / upstream history ---- */
+async function fetchAnalyticsExtra() {
+  const cached = state.anExtra;
+  if (cached && Date.now() - cached.at < 20000) return cached;
+  const prevFail = state.softHadFailure;
+  const [top, heat, cache, upHist] = await Promise.all([
+    fetchQuiet('/api/v1/analytics/top-domains'),
+    fetchQuiet('/api/v1/analytics/heatmap'),
+    fetchQuiet('/api/v1/system/cache'),
+    fetchQuiet('/api/v1/upstreams/history'),
+  ]);
+  state.softHadFailure = prevFail; /* optional extras: never flag the panel offline */
+  state.anExtra = { at: Date.now(), top, heat, cache, upHist };
+  return state.anExtra;
+}
+function topDomainRows(data, fallback) {
+  let rows = [];
+  if (data && !Array.isArray(data) && typeof data === 'object' &&
+      !asList(data, ['domains', 'top_domains', 'items', 'results', 'data']).length) {
+    /* map shape: { "example.com": 123, ... } */
+    rows = Object.keys(data)
+      .filter((k) => isFinite(Number(data[k])))
+      .map((k) => ({ domain: k, count: safeNum(data[k]) }));
+  } else {
+    rows = asList(data, ['domains', 'top_domains', 'items', 'results', 'data'])
+      .map((r) => (r && typeof r === 'object') ? {
+        domain: textOf(pickField(r, ['domain', 'qname', 'name', 'host', 'hostname'])),
+        count: safeNum(pickField(r, ['count', 'queries', 'hits', 'total', 'value', 'n'])),
+      } : { domain: textOf(r), count: 0 });
+  }
+  rows = rows.filter((r) => r.domain && r.count > 0)
+    .sort((a, b) => b.count - a.count).slice(0, 10);
+  if (!rows.length && fallback) return topDomainRows(fallback, null);
+  return rows;
+}
+function topDomainsCard(data, fallback) {
+  const rows = topDomainRows(data, fallback);
+  const total = rows.reduce((a, r) => a + r.count, 0);
+  const max = Math.max.apply(null, rows.map((r) => r.count).concat([1]));
+  return '<div class="card"><div class="card-head"><h2>' + icon('chart') + esc(t('top_domains')) +
+    help('top_domains') + '</h2></div>' +
+    (rows.length
+      ? '<div class="td-rows">' + rows.map((r, i) =>
+          '<div class="td-row"><span class="rank-num">' + num(i + 1) + '</span>' +
+          domainAvatar(r.domain) +
+          '<span class="td-main"><span class="mono ltr td-name" title="' + esc(r.domain) + '">' +
+          esc(r.domain) + '</span>' +
+          '<span class="rank-track"><span class="rank-bar" style="display:block;width:' +
+          Math.max(2, r.count / max * 100) + '%"></span></span></span>' +
+          '<span class="td-val"><b>' + num(r.count) + '</b><span class="muted small">' +
+          esc(t('share')) + ' ' + pct(total ? r.count / total : 0) + '</span></span></div>').join('') + '</div>'
+      : emptyHtml(t('no_data'))) + '</div>';
+}
+function heatmapGrid(data) {
+  const grid = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  let labels = null, any = false;
+  const put = (d, h, v) => {
+    d = Math.floor(Number(d)); h = Math.floor(Number(h));
+    if (d >= 0 && d < 7 && h >= 0 && h < 24 && isFinite(Number(v))) {
+      grid[d][h] = safeNum(v); if (Number(v) > 0) any = true;
+    }
+  };
+  const matrix = Array.isArray(data) ? data
+    : asList(data, ['heatmap', 'grid', 'matrix', 'data', 'days', 'rows', 'items']);
+  if (data && !Array.isArray(data) && Array.isArray(data.day_labels)) labels = data.day_labels;
+  if (data && !Array.isArray(data) && Array.isArray(data.labels)) labels = data.labels;
+  matrix.forEach((row, di) => {
+    if (Array.isArray(row)) { row.forEach((v, h) => put(di, h, v)); return; }
+    if (!row || typeof row !== 'object') return;
+    const hours = pickField(row, ['hours', 'values', 'counts', 'data']);
+    if (Array.isArray(hours)) {
+      const d = pickField(row, ['day', 'weekday', 'dow', 'day_index']);
+      hours.forEach((v, h) => put(d != null ? d : di, h, v));
+      return;
+    }
+    const d = pickField(row, ['day', 'weekday', 'dow', 'day_index']);
+    const h = pickField(row, ['hour', 'h']);
+    if (d != null && h != null) {
+      put(d, h, pickField(row, ['count', 'queries', 'total', 'value', 'n']));
+    }
+  });
+  return { grid, labels, any };
+}
+function heatmapCard(data) {
+  const hm = heatmapGrid(data);
+  const dayKeys = ['wd_mon', 'wd_tue', 'wd_wed', 'wd_thu', 'wd_fri', 'wd_sat', 'wd_sun'];
+  const max = Math.max.apply(null, hm.grid.flat().concat([1]));
+  const cell = (d, h) => {
+    const v = hm.grid[d][h];
+    const a = v > 0 ? (0.12 + 0.88 * Math.sqrt(v / max)).toFixed(2) : 0;
+    const label = (hm.labels && hm.labels[d] ? textOf(hm.labels[d]) : t(dayKeys[d])) +
+      ' ' + num(h) + ':00 — ' + t('queries') + ': ' + num(v);
+    return '<span class="hm-cell" title="' + esc(label) + '" style="--hm-a:' + a + '"></span>';
+  };
+  return '<div class="card"><div class="card-head"><h2>' + icon('activity') + esc(t('heatmap')) +
+    help('heatmap') + '</h2></div>' +
+    (hm.any
+      ? '<div class="hm-wrap"><div class="hm-grid" dir="ltr">' +
+        '<span class="hm-corner"></span>' +
+        Array.from({ length: 24 }, (_, h) =>
+          '<span class="hm-hour">' + (h % 6 === 0 ? num(h) : '') + '</span>').join('') +
+        hm.grid.map((row, d) =>
+          '<span class="hm-day">' + esc(hm.labels && hm.labels[d] ? textOf(hm.labels[d]) : t(dayKeys[d])) + '</span>' +
+          row.map((_, h) => cell(d, h)).join('')).join('') +
+        '</div><div class="hm-legend"><span>' + esc(t('no_data')) + '</span>' +
+        '<span class="hm-scale"></span><span>' + num(max) + '</span></div></div>'
+      : emptyHtml(t('no_data'))) + '</div>';
+}
+function cacheNorm(data, sysCache) {
+  const src = (data && typeof data === 'object' && Object.keys(data).length) ? data : (sysCache || {});
+  const inner = (src.cache && typeof src.cache === 'object') ? src.cache : src;
+  let rate = pickField(inner, ['hit_rate', 'hit_ratio', 'rate', 'hit_percent', 'hit_pct']);
+  const hits = pickField(inner, ['hits', 'hit_count', 'cache_hits']);
+  const misses = pickField(inner, ['misses', 'miss_count', 'cache_misses']);
+  if (rate == null && hits != null && misses != null && (safeNum(hits) + safeNum(misses)) > 0) {
+    rate = safeNum(hits) / (safeNum(hits) + safeNum(misses));
+  }
+  if (rate != null) { rate = safeNum(rate); if (rate > 1) rate /= 100; }
+  return {
+    rate,
+    hits, misses,
+    size: pickField(inner, ['size', 'entries', 'current_size', 'count', 'items']),
+    max: pickField(inner, ['max_entries', 'capacity', 'max_size', 'limit']),
+    evictions: pickField(inner, ['evictions', 'evicted', 'dropped']),
+  };
+}
+function cacheCard(data, sys) {
+  const c = cacheNorm(data, sys && sys.cache);
+  const has = c.rate != null || c.hits != null || c.size != null;
+  return '<div class="card"><div class="card-head"><h2>' + icon('zap') + esc(t('cache_stats')) +
+    help('cache_stats') + '</h2></div>' +
+    (has
+      ? '<div class="gauge">' + gaugeHtml(c.rate == null ? 0 : c.rate, t('cache_hit')) +
+        '<dl class="kv"><dt>' + esc(t('cache_hits')) + '</dt><dd>' + num(c.hits) + '</dd>' +
+        '<dt>' + esc(t('cache_misses')) + '</dt><dd>' + num(c.misses) + '</dd>' +
+        '<dt>' + esc(t('cache_entries')) + '</dt><dd>' + num(c.size) +
+        (c.max != null ? ' <span class="muted">/ ' + num(c.max) + '</span>' : '') + '</dd>' +
+        (c.evictions != null
+          ? '<dt>' + esc(t('cache_evictions')) + '</dt><dd>' + num(c.evictions) + '</dd>' : '') +
+        '</dl></div>' +
+        (c.size != null && c.max != null && safeNum(c.max) > 0
+          ? '<div class="lat-track" style="margin-top:.9rem"><div class="lat-fill" style="width:' +
+            Math.max(0, Math.min(100, safeNum(c.size) / safeNum(c.max) * 100)) + '%"></div></div>'
+          : '')
+      : emptyHtml(t('no_data'))) + '</div>';
+}
+function upstreamSeries(data) {
+  const point = (p) => {
+    if (typeof p === 'number') return { ts: null, v: p };
+    if (!p || typeof p !== 'object') return null;
+    const v = pickField(p, ['latency_ms', 'avg_latency_ms', 'latency', 'ms', 'value', 'avg_ms', 'p95_ms']);
+    if (v == null || !isFinite(Number(v))) return null;
+    return { ts: pickField(p, ['ts', 'time', 'timestamp', 'hour', 'at', 'bucket']), v: safeNum(v) };
+  };
+  const toSeries = (name, arr) => ({
+    name: textOf(name),
+    points: (Array.isArray(arr) ? arr : []).map(point).filter(Boolean),
+  });
+  let series = [];
+  if (Array.isArray(data)) {
+    if (data.length && data[0] && typeof data[0] === 'object' &&
+        (Array.isArray(data[0].points) || Array.isArray(data[0].history) || Array.isArray(data[0].series))) {
+      series = data.map((u) => toSeries(
+        pickField(u, ['ip', 'name', 'upstream', 'address']),
+        u.points || u.history || u.series));
+    } else {
+      /* flat points, maybe tagged per upstream */
+      const byName = {};
+      data.forEach((p) => {
+        const name = (p && typeof p === 'object')
+          ? textOf(pickField(p, ['ip', 'upstream', 'name', 'address']) || '') : '';
+        (byName[name] = byName[name] || []).push(p);
+      });
+      series = Object.keys(byName).map((n) => toSeries(n, byName[n]));
+    }
+  } else if (data && typeof data === 'object') {
+    const list = asList(data, ['upstreams', 'series', 'history', 'points', 'items', 'data']);
+    if (list.length && list[0] && typeof list[0] === 'object' &&
+        (Array.isArray(list[0].points) || Array.isArray(list[0].history) || Array.isArray(list[0].series))) {
+      series = list.map((u) => toSeries(
+        pickField(u, ['ip', 'name', 'upstream', 'address']),
+        u.points || u.history || u.series));
+    } else if (list.length) {
+      series = upstreamSeries(list);
+    } else {
+      series = Object.keys(data)
+        .filter((k) => Array.isArray(data[k]))
+        .map((k) => toSeries(k, data[k]));
+    }
+  }
+  return series.filter((s) => s.points.length).slice(0, 4);
+}
+function upstreamHistoryCard(data) {
+  const series = upstreamSeries(data);
+  const head = '<div class="card"><div class="card-head"><h2>' + icon('server') +
+    esc(t('upstream_history')) + help('upstream_history') + '</h2></div>';
+  if (!series.length) return head + emptyHtml(t('no_data')) + '</div>';
+  const colors = ['#5865f2', '#8b9bff', '#23a55a', '#f0b232'];
+  const all = series.flatMap((s) => s.points.map((p) => p.v));
+  const maxV = Math.max.apply(null, all.concat([1])) * 1.15;
+  const minV = Math.min.apply(null, all);
+  const W = 640, H = 190, padL = 8, padR = 8, padT = 12, padB = 22;
+  const iw = W - padL - padR, ih = H - padT - padB;
+  const line = (s, ci) => {
+    const pts = s.points.map((p, i) => {
+      const x = padL + (s.points.length === 1 ? iw / 2 : iw * i / (s.points.length - 1));
+      const y = padT + ih - (p.v / maxV) * ih;
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    const gid = 'uh' + ci + Math.random().toString(36).slice(2, 7);
+    return (ci === 0
+      ? '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="' + colors[0] + '" stop-opacity=".35"/>' +
+        '<stop offset="1" stop-color="' + colors[0] + '" stop-opacity="0"/></linearGradient></defs>' +
+        '<polygon points="' + padL + ',' + (padT + ih) + ' ' + pts + ' ' + (padL + iw) + ',' +
+        (padT + ih) + '" fill="url(#' + gid + ')"/>'
+      : '') +
+      '<polyline points="' + pts + '" fill="none" stroke="' + colors[ci % colors.length] +
+      '" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>';
+  };
+  const first = series[0].points[0], lastP = series[0].points[series[0].points.length - 1];
+  const timeLabel = (p) => {
+    if (!p || p.ts == null) return '';
+    const d = new Date(typeof p.ts === 'number' && p.ts < 1e12 ? p.ts * 1000 : p.ts);
+    return isNaN(d) ? textOf(p.ts)
+      : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+  };
+  return head +
+    '<div class="uh-chart" dir="ltr"><svg viewBox="0 0 ' + W + ' ' + H +
+    '" preserveAspectRatio="none" role="img" aria-label="' + esc(t('upstream_history')) + '">' +
+    [0.25, 0.5, 0.75, 1].map((f) =>
+      '<line x1="' + padL + '" x2="' + (padL + iw) + '" y1="' + (padT + ih * f) +
+      '" y2="' + (padT + ih * f) + '" class="uh-grid"/>').join('') +
+    series.map(line).join('') + '</svg>' +
+    '<div class="uh-axis"><span>' + esc(timeLabel(first)) + '</span><span>' +
+    esc(timeLabel(lastP)) + '</span></div></div>' +
+    '<div class="legend">' + series.map((s, i) =>
+      '<span><i style="background:' + colors[i % colors.length] + ';color:' + colors[i % colors.length] +
+      '"></i><span class="mono ltr">' + esc(s.name || t('upstreams_nav')) + '</span> — <b>' +
+      num(Math.round(s.points[s.points.length - 1].v)) + ' ms</b></span>').join('') + '</div>' +
+    '<dl class="kv" style="margin-top:.8rem"><dt>' + esc(t('latency_min')) + '</dt><dd>' +
+    num(Math.round(minV)) + ' ms</dd><dt>' + esc(t('avg_latency')) + '</dt><dd>' +
+    num(Math.round(all.reduce((a, b) => a + b, 0) / all.length)) + ' ms</dd>' +
+    '<dt>' + esc(t('latency_max')) + '</dt><dd>' + num(Math.round(Math.max.apply(null, all))) +
+    ' ms</dd></dl></div>';
+}
+function analyticsExtraHtml(extra, an, sys) {
+  extra = extra || {};
+  return '<div class="grid cols-2">' + topDomainsCard(extra.top, an && an.top_domains) +
+    cacheCard(extra.cache, sys) + '</div>' +
+    '<div class="grid cols-32">' + heatmapCard(extra.heat) +
+    upstreamHistoryCard(extra.upHist) + '</div>';
+}
+
+/* ---- auto-backup (tools / backup page) ---- */
+function autoBackupList(data) {
+  return asList(data, ['backups', 'items', 'files', 'results', 'data']).map((b) => {
+    if (typeof b === 'string') return { name: b, size: null, created_at: null };
+    b = (b && typeof b === 'object') ? b : {};
+    return {
+      name: textOf(pickField(b, ['name', 'filename', 'file', 'path'])),
+      size: pickField(b, ['size', 'size_bytes', 'bytes']),
+      created_at: pickField(b, ['created_at', 'modified', 'mtime', 'time', 'ts', 'created']),
+    };
+  }).filter((b) => b.name);
+}
+function autoBackupCardHtml(data, settings) {
+  settings = settings || {};
+  const hours = settings.auto_backup_hours != null ? settings.auto_backup_hours
+    : (data && !Array.isArray(data) ? pickField(data, ['auto_backup_hours', 'interval_hours', 'hours']) : null);
+  const keep = settings.auto_backup_keep != null ? settings.auto_backup_keep
+    : (data && !Array.isArray(data) ? pickField(data, ['auto_backup_keep', 'keep']) : null);
+  const rows = autoBackupList(data);
+  return '<div class="card"><div class="card-head"><h2>' + icon('refresh') + esc(t('auto_backup')) +
+    help('auto_backup') + '</h2><span class="sub">' + esc(t('auto_backup_hint')) + '</span></div>' +
+    '<form id="auto-backup-form"><div class="form-grid">' +
+    fieldHtml({ name: 'auto_backup_hours', label: t('auto_backup_hours'), type: 'number', ltr: true,
+      min: 0, help: 'auto_backup_hours', value: hours != null ? hours : '' }) +
+    fieldHtml({ name: 'auto_backup_keep', label: t('auto_backup_keep'), type: 'number', ltr: true,
+      min: 0, help: 'auto_backup_keep', value: keep != null ? keep : '' }) +
+    '</div><div class="toolbar" style="margin-bottom:0">' +
+    '<button type="submit" class="btn primary">' + icon('check') + esc(t('save')) + '</button>' +
+    '<button type="button" class="btn" id="auto-backup-run">' + icon('download') +
+    esc(t('auto_backup_run')) + '</button></div></form>' +
+    '<h3 class="sub-head">' + esc(t('auto_backup_list')) + '</h3>' +
+    (data == null ? emptyHtml(t('api_unavailable'))
+      : !rows.length ? emptyHtml(t('auto_backup_empty'))
+      : '<div class="table-wrap"><table><thead><tr><th>' + esc(t('backup_file')) + '</th><th>' +
+        esc(t('created_at')) + '</th><th>' + esc(t('backup_size')) + '</th><th></th></tr></thead><tbody>' +
+        rows.map((b) => '<tr><td class="mono ltr">' + esc(b.name) + '</td>' +
+          '<td class="nowrap">' + fmtDate(b.created_at) + '</td>' +
+          '<td class="nowrap">' + (b.size != null ? fmtBytes(b.size) : '—') + '</td>' +
+          '<td><div class="row-actions"><button type="button" class="btn sm" data-auto-dl="' +
+          esc(b.name) + '">' + icon('download') + esc(t('download')) + '</button></div></td></tr>').join('') +
+        '</tbody></table></div>') + '</div>';
+}
+function wireAutoBackup(el, settings) {
+  const form = document.getElementById('auto-backup-form');
+  if (form) form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!claimSubmit(form)) return;
+    let base = settings;
+    if (!base) base = await fetchQuiet('/api/v1/settings');
+    if (!base) { toast(t('network_error'), 'error'); return; }
+    try {
+      await api('/api/v1/settings', { method: 'PUT', body: Object.assign({}, base, {
+        auto_backup_hours: optNum(form.elements.namedItem('auto_backup_hours').value),
+        auto_backup_keep: optNum(form.elements.namedItem('auto_backup_keep').value),
+      }) });
+      toast(t('saved'), 'success'); renderShell();
+    } catch (err) { toastErr(err); }
+  });
+  const run = document.getElementById('auto-backup-run');
+  if (run) run.addEventListener('click', () => withBusy(run, async () => {
+    try {
+      await api('/api/v1/backup/auto/run', { method: 'POST', body: {} });
+      toast(t('auto_backup_done'), 'success'); renderShell();
+    } catch (err) { toastErr(err); }
+  }));
+  el.querySelectorAll('[data-auto-dl]').forEach((b) =>
+    b.addEventListener('click', () => withBusy(b, () =>
+      download('/api/v1/backup/auto/' + encodeURIComponent(b.dataset.autoDl), b.dataset.autoDl)
+        .catch(toastErr))));
+}
 
 /* ============================== init ============================== */
 (async function init() {

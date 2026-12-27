@@ -13,6 +13,7 @@ import re
 import secrets
 import socket
 import struct
+import collections
 import threading
 import time
 import urllib.request
@@ -315,6 +316,8 @@ class Resolver:
         self.rate_limited = 0
         self._stats_lock = threading.Lock()
         self._upstream_stats = {}  # ip -> dict(queries,errors,latency_ms,ok)
+        # v0.7.0: in-memory ring of upstream latency samples.
+        self._upstream_history = collections.deque(maxlen=500)
         self._remote_domains = None      # in-memory set, loaded lazily
         self._remote_lock = threading.Lock()
         self._custom_cache = None        # (loaded_at, allow_set, deny_set)
@@ -559,6 +562,11 @@ class Resolver:
     # -- upstream forwarding -----------------------------------------------------
     def _record_upstream(self, ip, ok, latency_ms=None):
         with self._stats_lock:
+            self._upstream_history.append({
+                "ts": time.time(), "upstream": ip,
+                "latency_ms": (round(latency_ms, 2)
+                               if ok and latency_ms is not None else None),
+                "ok": bool(ok)})
             stats = self._upstream_stats.setdefault(
                 ip, {"ip": ip, "queries": 0, "errors": 0,
                      "latency_ms": None, "ok": None})
@@ -572,6 +580,16 @@ class Resolver:
                         0.7 * stats["latency_ms"] + 0.3 * latency_ms, 2)
             elif not ok:
                 stats["errors"] += 1
+
+    def upstream_history(self, limit=200):
+        """Newest-last latency samples (v0.7.0), capped at the ring size."""
+        try:
+            limit = max(1, min(int(limit), 500))
+        except (TypeError, ValueError):
+            limit = 200
+        with self._stats_lock:
+            items = list(self._upstream_history)
+        return items[-limit:]
 
     def upstream_stats(self, configured=None):
         with self._stats_lock:

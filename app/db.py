@@ -21,7 +21,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at REAL NOT NULL,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    ip TEXT,
+    user_agent TEXT
 );
 CREATE TABLE IF NOT EXISTS api_keys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -181,6 +183,13 @@ CREATE TABLE IF NOT EXISTS subscriber_policies (
     custom_allow TEXT NOT NULL DEFAULT '[]',
     updated_at REAL
 );
+-- v0.7.0: in-panel alert/event center.
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
+    detail TEXT, read INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(ts);
 CREATE TABLE IF NOT EXISTS client_names (
     ip TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -224,6 +233,11 @@ DEFAULT_SETTINGS = {
     # v0.4.0: alert webhook + day-based log retention (0 = keep forever).
     "alert_webhook_url": "",
     "log_retention_days": "30",
+    # v0.7.0: portal branding/announcement + scheduled auto-backup.
+    "portal_title": "",
+    "portal_announcement": "",
+    "auto_backup_hours": "24",
+    "auto_backup_keep": "7",
 }
 
 DEFAULT_PROFILES = [
@@ -278,6 +292,9 @@ class Database:
         ("zones", "serial", "INTEGER NOT NULL DEFAULT 2026010101"),
         ("users", "totp_last_counter", "INTEGER NOT NULL DEFAULT -1"),
         ("api_keys", "expires_at", "REAL"),
+        # v0.7.0 session listing (ip / user-agent captured at login).
+        ("sessions", "ip", "TEXT"),
+        ("sessions", "user_agent", "TEXT"),
     ]
 
     def init_schema(self):
@@ -444,6 +461,12 @@ class Database:
             conn.rollback()
         if days <= 0:
             return counts
+        try:
+            conn.execute("DELETE FROM alerts WHERE ts<? AND read=1",
+                         (time.time() - days * 86400,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
         cutoff = time.time() - days * 86400
         try:
             for table in counts:
@@ -612,5 +635,114 @@ def start_log_pruner(db, interval=3600):
                 pass  # retention must never take the server down
 
     thread = threading.Thread(target=loop, daemon=True, name="log-prune")
+    thread.start()
+    return stop
+
+
+# -- scheduled auto-backup (v0.7.0) ------------------------------------------
+def auto_backup_dir(db):
+    """Directory for scheduled backups: ``backups/`` beside the DB file
+    (in Docker that is /data/backups). For :memory: use ./backups."""
+    if db.path == ":memory:":
+        return os.path.join(os.getcwd(), "backups")
+    return os.path.join(os.path.dirname(os.path.abspath(db.path)), "backups")
+
+
+def list_auto_backups(db):
+    directory = auto_backup_dir(db)
+    items = []
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return items
+    for name in names:
+        if not (name.startswith("giksdns-auto-") and name.endswith(".json")):
+            continue
+        path = os.path.join(directory, name)
+        try:
+            stat = os.stat(path)
+        except OSError:
+            continue
+        if os.path.isfile(path):
+            items.append({"name": name, "size": stat.st_size,
+                          "created_at": stat.st_mtime})
+    items.sort(key=lambda item: item["created_at"], reverse=True)
+    return items
+
+
+def run_auto_backup(db):
+    """Write one JSON backup now and prune to auto_backup_keep files.
+
+    Returns the created file's {name,size,created_at}. Atomic-ish:
+    write to a temp name in the same directory, then os.replace.
+    """
+    directory = auto_backup_dir(db)
+    os.makedirs(directory, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    name = f"giksdns-auto-{stamp}-{int(time.time() * 1000) % 1000:03d}.json"
+    path = os.path.join(directory, name)
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
+        json.dump(db.export_backup(), fh, ensure_ascii=False)
+    try:
+        os.chmod(tmp_path, 0o600)  # contains password hashes
+    except OSError:
+        pass
+    os.replace(tmp_path, path)
+    try:
+        keep = int(float(db.get_setting("auto_backup_keep", "7") or 7))
+    except (TypeError, ValueError, OverflowError):
+        keep = 7
+    keep = max(1, min(keep, 100))
+    for old in list_auto_backups(db)[keep:]:
+        try:
+            os.remove(os.path.join(directory, old["name"]))
+        except OSError:
+            pass
+    stat = os.stat(path)
+    return {"name": name, "size": stat.st_size, "created_at": stat.st_mtime}
+
+
+def start_auto_backup(db, interval=60):
+    """Background scheduled backup (v0.7.0). Checks every minute;
+    runs when auto_backup_hours (>0) has elapsed since the newest
+    auto-backup file (or since start when none exists yet and the
+    interval is already due relative to the last run stamp).
+    Never fatal."""
+    stop = threading.Event()
+
+    def due():
+        try:
+            hours = float(db.get_setting("auto_backup_hours", "24") or 0)
+        except (TypeError, ValueError, OverflowError):
+            hours = 24
+        if not math.isfinite(hours) or hours <= 0:
+            return False
+        existing = list_auto_backups(db)
+        if not existing:
+            # First run happens one interval after enabling unless a
+            # manual run already created a file; stamp the start so a
+            # fresh install does not back up every restart. If the
+            # stamp is old (server was off), run now.
+            try:
+                stamp = float(db.get_setting("auto_backup_last", "") or 0)
+            except (TypeError, ValueError, OverflowError):
+                stamp = 0
+            if not stamp:
+                db.set_setting("auto_backup_last", str(time.time()))
+                return False
+            return time.time() - stamp >= hours * 3600
+        return time.time() - existing[0]["created_at"] >= hours * 3600
+
+    def loop():
+        while not stop.wait(interval):
+            try:
+                if due():
+                    run_auto_backup(db)
+                    db.set_setting("auto_backup_last", str(time.time()))
+            except Exception:
+                pass  # backup must never take the server down
+
+    thread = threading.Thread(target=loop, daemon=True, name="auto-backup")
     thread.start()
     return stop

@@ -6,7 +6,7 @@
 بعضی ترافیک‌ها رو از سرور خودم رد کنه و فقط آدم‌هایی که می‌شناسم بتونن ازش
 استفاده کنن. بعد کم‌کم چیزای دیگه هم بهش اضافه شد: بلاک تبلیغات، لاگ زنده،
 پورتال برای کاربرا، سرور بازی، سقف حجم برای هر کاربر و بقیه. الان نسخه
-0.6.3 ـه و هنوز دارم روش کار می‌کنم.
+0.7.0 ـه و هنوز دارم روش کار می‌کنم.
 
 > English version is further down.
 
@@ -111,7 +111,11 @@ TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت JSON و اکسپور
 روشن کن. اون‌وقت فقط آی‌پی‌هایی که کاربرا توی پورتال ثبت کردن (و CIDRهایی که
 خودت مجاز کردی) می‌تونن ریزالو کنن؛ بقیه جواب REFUSED می‌گیرن. زون‌های خودت
 همچنان برای همه جواب داده می‌شن. هر کاربر سقف تعداد آی‌پی، تاریخ انقضا و
-سقف حجم ترافیک داره و مصرفش رو توی پورتال می‌بینه.
+سقف حجم ترافیک داره و مصرفش رو توی پورتال می‌بینه. آی‌پی رو یا با یه کلیک
+ثبت می‌کنه یا دستی تایپ می‌کنه؛ دومی برای کنسول و روتره که مرورگر ندارن.
+فقط آی‌پی عمومی قبول می‌شه و سقف تعداد آی‌پی هم مثل قبل اعمال می‌شه.
+برای پورتال هم می‌تونی از تنظیمات اسم و یه متن اطلاعیه بذاری که بالای
+صفحه کاربرا نشون داده بشه.
 
 **سقف حجم برای هر کاربر.** موقع ساختن یا ویرایش کاربر می‌تونی براش سقف حجم
 بذاری: چند گیگ، توی چند روز. مثلاً ۱۰۰ گیگ در ۳۰ روز اخیر؛ یعنی مصرف
@@ -155,12 +159,20 @@ TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت JSON و اکسپور
 **سرورهای بازی.** سرور بازی تعریف می‌کنی، سلامتش دوره‌ای چک می‌شه و اگه
 افتاد، رکوردش خودکار می‌ره روی آی‌پی پشتیبان و وقتی برگشت، برمی‌گرده.
 
+**مدیریت راحت‌تر.** کاربر رو می‌تونی گروهی بسازی، نشست‌های فعال پنل رو
+می‌بینی و هر کدوم رو خواستی قطع می‌کنی، و یه مرکز هشدار با زنگوله بالای
+پنل هست که اتفاق‌های مهم رو جمع می‌کنه: فیل‌اور، خطای بلاک‌لیست، حجم
+رو به اتمام و اشتراک نزدیک به انقضا. کاربرایی که اشتراکشون نزدیکه تموم
+بشه توی داشبورد هم میان تا غافلگیر نشی. آمار هم کامل‌تر شده: پرتکرارترین
+دامنه‌ها، نقشه حرارتی ساعت‌های شلوغ، وضعیت کش و تاریخچه تأخیر
+آپ‌استریم‌ها.
+
 **بقیه‌اش.** DDNS با توکن، اسم‌گذاری دستگاه‌ها تا توی لاگ معلوم باشه کیه،
 آمار و نمودار، مصرف CPU و رم و دیسک سرور توی داشبورد، هشدار وب‌هوک برای
-فیل‌اور، خطای بلاک‌لیست و نزدیک شدن یا تموم شدن سقف حجم کاربرا، بکاپ و ری‌استور JSON، کاربران پنل با نقش‌های
+فیل‌اور، خطای بلاک‌لیست و نزدیک شدن یا تموم شدن سقف حجم کاربرا، بکاپ و ری‌استور JSON و بکاپ خودکار زمان‌بندی‌شده با نگهداری چند نسخه آخر و دانلود از پنل، کاربران پنل با نقش‌های
 admin و operator و viewer، کلید API و یه REST API کامل زیر `/api/v1`
 (مستنداتش توی [docs/API.md](docs/API.md) هست). پنل فارسی و انگلیسی داره،
-یه تم دارک و یه تم لایت (همین دو تا، رنگ‌بندی جدا نداره)، و با Ctrl+K می‌تونی سریع بین صفحه‌ها بپری.
+یه تم دارک و یه تم لایت (همین دو تا، رنگ‌بندی جدا نداره)، و با Ctrl+K می‌تونی سریع بین صفحه‌ها بپری. ظاهر پنل توی 0.7.0 یه بازطراحی حسابی دید؛ چیدمان و نمودارها خواناتر شدن، مخصوصاً روی موبایل.
 
 ## SmartDNS و وایت‌لیست دقیقاً چطور کار می‌کنن
 
@@ -198,7 +210,9 @@ cd /opt/giksdns && sudo bash uninstall.sh          # کانتینرها می‌�
 cd /opt/giksdns && sudo bash uninstall.sh --purge  # همه‌چیز پاک می‌شه
 ```
 
-بکاپ از داخل پنل گرفته می‌شه (خروجی JSON) و همون‌جا هم برمی‌گرده. از
+بکاپ از داخل پنل گرفته می‌شه (خروجی JSON) و همون‌جا هم برمی‌گرده. بکاپ
+خودکار هم هست: از پنل می‌گی هر چند ساعت یه بکاپ بگیره و چند تای آخر رو
+نگه داره، قدیمی‌ها خودشون پاک می‌شن و هر کدوم رو می‌تونی دانلود کنی. از
 ترمینال هم با `sudo giksdns backup` یه آرشیو از دیتابیس و `.env` می‌گیری
 که می‌ره توی `/root/giksdns-backups`. قبل از آپدیت‌های بزرگ یه دونه بگیر،
 ضرر نداره.
@@ -305,7 +319,7 @@ Your own DNS server on a Linux box, with a web panel to run it.
 I built this for gaming first. I wanted a DNS I control, where some traffic
 goes through my own server and only people I know can use it. Then it grew:
 ad blocking, a live log, a portal for users, game servers, that sort of
-thing, per-user traffic limits included. Current version is 0.6.3 and
+thing, per-user traffic limits included. Current version is 0.7.0 and
 I'm still working on it.
 
 ## Install
@@ -414,7 +428,12 @@ default to 1.1.1.1 and 8.8.8.8 and can be changed in the panel.
 whitelist mode. Then only IPs users registered in the portal (plus CIDRs
 you allow yourself) can resolve; everyone else gets REFUSED. Your own zones
 still answer for everybody. Each user has an IP limit, an optional expiry
-date and a traffic limit, and can see their usage in the portal.
+date and a traffic limit, and can see their usage in the portal. They can
+register their IP with one click or type one in by hand — the manual option
+is for consoles and routers with no browser. Only public IPs are accepted
+and the per-user IP limit still applies. You can also give the portal a
+title and an announcement text from settings; it shows at the top of every
+user's portal page.
 
 **Traffic limit per user.** When you create or edit a user you can cap how
 much traffic they may route through your server: a number of GB over a
@@ -463,13 +482,21 @@ same as everywhere else.
 and if it goes down its record moves to a backup IP and comes back when it
 recovers.
 
+**Easier day-to-day management.** You can create subscribers in bulk, see
+the panel's active sessions and revoke any of them, and there's an alerts
+centre — a bell at the top of the panel collecting the things that matter:
+failovers, blocklist errors, users running out of traffic, subscriptions
+about to expire. Subscribers nearing expiry also show up on the dashboard
+so nobody surprises you. Analytics got deeper too: top domains, a heatmap
+of busy hours, cache stats and upstream latency history.
+
 **The rest.** DDNS with tokens, naming devices so the log tells you who is
 who, stats and charts, server CPU/RAM/disk in the dashboard, a webhook for
-failover, blocklist errors and users nearing or hitting their traffic cap, JSON backup and restore, panel users with
+failover, blocklist errors and users nearing or hitting their traffic cap, JSON backup and restore plus scheduled auto-backups that keep the last few copies and can be downloaded from the panel, panel users with
 admin/operator/viewer roles, API keys and a full REST API under `/api/v1`
 (docs in [docs/API.md](docs/API.md)). The panel is in Persian and English,
 with one dark theme and one light theme (that's it, no colour variants),
-and Ctrl+K jumps between pages.
+and Ctrl+K jumps between pages. The panel got a proper visual overhaul in 0.7.0 — cleaner layout and more readable charts, especially on mobile.
 
 ## How SmartDNS and whitelist actually work
 
@@ -510,7 +537,9 @@ cd /opt/giksdns && sudo bash uninstall.sh --purge  # deletes everything
 ```
 
 Backups are taken from the panel as a JSON export and restored the same
-way. From the terminal, `sudo giksdns backup` also saves an archive of the
+way. There's also scheduled auto-backup: tell the panel how often to take
+one and how many recent copies to keep, older ones are deleted on their
+own, and any of them can be downloaded. From the terminal, `sudo giksdns backup` also saves an archive of the
 database and `.env` into `/root/giksdns-backups`. Grab one before big
 updates; it costs nothing.
 

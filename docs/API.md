@@ -1,7 +1,7 @@
 # GiksDNS API Reference
 
 Base URL: `https://<panel-domain>` (or `http://<server-ip>` in no-domain
-mode). This covers the HTTP API as of v0.6.3. The `giksdns` terminal menu on
+mode). This covers the HTTP API as of v0.7.0. The `giksdns` terminal menu on
 the server is a local tool and has no HTTP endpoints. (The terminal side is
 English-only since v0.6.0; that doesn't affect the API.) All management endpoints live under `/api/v1` and speak JSON
 (`Content-Type: application/json`), except zone export, backup export and
@@ -28,7 +28,8 @@ If the user has TOTP two-factor authentication enabled, login requires the
 
 | Role | Permissions |
 |---|---|
-| `admin` | Everything, including panel users, settings, subscribers, profiles, resolver clients, backup export/restore |
+| `admin` | Everything, including panel users, settings, subscribers, profiles, resolver clients, backup export/restore, session revocation, auto-backup |
+| (alerts/sessions) | Any signed-in role can read alerts and mark them read; listing/revoking panel sessions is admin-only (you always see your own current session flagged) |
 | `operator` | Manage zones/records, game servers, DDNS, custom blocklist entries, rewrites, client names; flush the cache; read the audit log; create own API keys |
 | `viewer` | Read-only access to panel data (can still create own API keys) |
 
@@ -58,7 +59,7 @@ duplicate zone/record), `413` body too large, `422` validation error,
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.6.3"}` — used by Docker healthcheck |
+| GET | `/api/v1/health` | none | `{"status":"ok","version":"0.7.0"}` — used by Docker healthcheck |
 
 ## Auth
 
@@ -75,7 +76,7 @@ duplicate zone/record), `413` body too large, `422` validation error,
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/dashboard` | `{totals:{zones,records,queries_today,blocked_today,cache_hit_rate,game_servers,users}, queries_24h:[{hour,count,blocked}], top_domains, top_clients, recent_queries, top_traffic_users, health, system, analytics}` (24h windows; `system` as below plus `uptime_seconds`) |
+| GET | `/api/v1/dashboard` | `{totals:{zones,records,queries_today,blocked_today,cache_hit_rate,game_servers,users}, queries_24h:[{hour,count,blocked}], top_domains, top_clients, recent_queries, top_traffic_users, health, system, analytics, unread_alerts, expiring_subscribers:[{id,username,name,expires_at,days_left}], cache:{size,hits,misses,hit_rate}}` (24h windows; `system` as below plus `uptime_seconds`; `expiring_subscribers` covers the next 7 days) |
 | GET | `/api/v1/analytics?hours=24` | `{totals:{queries,blocked,cache_hits,unique_clients,avg_latency_ms}, by_protocol, by_result, by_qtype, top_domains, top_clients, top_traffic_users:[{username,subscriber_id,bytes}] (routed bytes, last 30 days), hourly:[{ts,count,blocked}], latency:{avg,p95}}` |
 | GET | `/api/v1/system` | `{version, uptime_s, public_ip, panel_domain, doh_url, dot_host, dns_port, dot_enabled, doh_public, public_resolver, cache:{size,hits,misses,hit_rate}, upstreams:[{ip,latency_ms,ok,queries,errors}], rate_limited, blocklist:{remote_count,custom_count,last_update}}` |
 | POST | `/api/v1/upstreams/test` | Body `{"upstreams":["1.1.1.1",…]}` → `{results:[{ip,ok,latency_ms}]}` (real DNS query to each) |
@@ -120,7 +121,7 @@ with other types at the same name and is not allowed at the apex).
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/settings` | Server settings: `public_resolver`, `doh_public`, `dot_enabled`, `allowed_cidrs`, `upstreams`, `blocklist_urls`, `rate_limit_qps`, `rate_limit_burst`, `block_response`, `log_retention`, `cache_enabled`, `cache_max_entries`, `cache_min_ttl`, `cache_max_ttl`, `blocklist_enabled`, `blocklist_refresh_hours`, `access_mode`, `smartdns_enabled`, `sni_proxy_enabled`, `downloads_via_proxy`, `smart_categories`, `alert_webhook_url`, `log_retention_days`, … (unknown/legacy keys are returned as-is; the session secret never is) |
+| GET | `/api/v1/settings` | Server settings: `public_resolver`, `doh_public`, `dot_enabled`, `allowed_cidrs`, `upstreams`, `blocklist_urls`, `rate_limit_qps`, `rate_limit_burst`, `block_response`, `log_retention`, `cache_enabled`, `cache_max_entries`, `cache_min_ttl`, `cache_max_ttl`, `blocklist_enabled`, `blocklist_refresh_hours`, `access_mode`, `smartdns_enabled`, `sni_proxy_enabled`, `downloads_via_proxy`, `smart_categories`, `alert_webhook_url`, `log_retention_days`, `portal_title`, `portal_announcement`, `auto_backup_hours` (0=off), `auto_backup_keep`, … (unknown/legacy keys are returned as-is; the session secret never is) |
 | PUT | `/api/v1/settings` | Update settings (admin; only known keys are written, null = blank/keep). Since v0.2.0 the resolver is **public by default** (`allowed_cidrs=0.0.0.0/0,::/0`) with anti-abuse guards (per-IP rate limits, ANY refusal, UDP truncation); set `public_resolver:false` or restrict `allowed_cidrs` to make it private. |
 | GET/POST | `/api/v1/profiles` | Resolver profiles (Gaming / Family / General by default): `{name,upstreams,block_ads,block_malware}`. Writes are admin-only |
 | PUT/DELETE | `/api/v1/profiles/{id}` | Update (partial) / delete (admin) |
@@ -147,9 +148,9 @@ The owner creates them in the panel; they sign in at the portal page
 | DELETE | `/api/v1/subscribers/{id}/ips/{ip_id}` | Remove a registered IP |
 | POST | `/api/v1/portal/login` | Public, rate-limited. Body `{username,password}` → httpOnly `giksdns_portal` cookie. Errors: `401 unauthorized`, `403 subscriber_disabled`, `403 subscriber_expired`, `429 rate_limited` |
 | POST | `/api/v1/portal/logout` | Ends the portal session |
-| GET | `/api/v1/portal/me` | `{subscriber:{username,name,enabled,expires_at,max_ips}, current_ip, ip_registered, ips, dns:{ipv4,doh_url,dot_host}, access_mode, smartdns_enabled, sni_proxy_enabled}`. `current_ip` is the real client IP (first `X-Forwarded-For` hop; Caddy overwrites it from PROXY protocol) |
+| GET | `/api/v1/portal/me` | `{subscriber:{username,name,enabled,expires_at,max_ips}, current_ip, ip_registered, ips, dns:{ipv4,doh_url,dot_host}, access_mode, smartdns_enabled, sni_proxy_enabled, portal_title, portal_announcement}`. `portal_title`/`portal_announcement` come from settings (empty string when unset); the portal shows them at the top of the page. `current_ip` is the real client IP (first `X-Forwarded-For` hop; Caddy overwrites it from PROXY protocol) |
 | GET | `/api/v1/portal/status` | `{current_ip, registered, ip_registered, recent_queries:[enriched query rows incl. qname,qtype,ts,result,username,category], recent_queries_count, smart_test_domain, access_mode, smartdns_enabled}` |
-| POST | `/api/v1/portal/register-ip` | Register the caller's current IP, body `{label?}`. `409 ip_bound_conflict` if bound to another subscriber, `409 max_ips` at the limit, `403` disabled/expired |
+| POST | `/api/v1/portal/register-ip` | Register an IP, body `{ip?,label?}`. Without `ip` it registers the caller's current IP (one-click); with `ip` it registers that address instead — for a console/router or another device (v0.7.0). Manual IPs must be **global/public** addresses: private, loopback, link-local, multicast and reserved ranges are rejected with `422 invalid_ip`. The subscriber's `max_ips` limit applies either way. `409 ip_bound_conflict` if bound to another subscriber, `409 max_ips` at the limit, `403` disabled/expired |
 | DELETE | `/api/v1/portal/ips/{id}` | Delete one of your own registered IPs |
 | GET | `/api/v1/smart` | `{settings:{access_mode,smartdns_enabled,sni_proxy_enabled,downloads_via_proxy}, categories:[{key,name_fa,name_en,enabled,domain_count,sample_domains}], custom_domains, stats:{sni_connections_24h,sni_bytes_24h,top_sni_domains}}` |
 | PUT | `/api/v1/smart/settings` | Admin. Body any of `{access_mode:"public"|"whitelist", smartdns_enabled, sni_proxy_enabled, downloads_via_proxy, categories:{key:bool}}` |
@@ -188,6 +189,38 @@ Behaviour notes:
   `/api/v1/settings` GET/PUT accept the same smart keys plus
   `smart_categories` / `smart_cat_<key>`.
 
+
+## Bulk users, sessions, alerts, analytics, auto-backup (v0.7.0)
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/v1/subscribers/bulk` | Admin. Create many subscribers at once. Body `{count, prefix?, password_length?, enabled?, expires_at?\|expires_days?, max_ips?, note?, traffic_limit_gb?, traffic_period_days?}` — usernames are `prefix` + number (`prefix` defaults to `user`), each gets a generated password. Taken usernames are skipped over when numbering → `201 {created:[{id,username,password,…}], count}`. Passwords are returned **once**, in this response only |
+| GET | `/api/v1/sessions` | Active panel sessions (admin: all, others: own): `{items:[{id,user_id,username,ip,user_agent,created_at,expires_at,current}]}` (`current` marks the caller's own session) |
+| DELETE | `/api/v1/sessions/{id}` | Revoke own (admin: any) a session; that browser is signed out on its next request. Revoking your own current session signs you out |
+| GET | `/api/v1/alerts` | Alerts centre, newest first: `{items:[{id,ts,kind,title,detail,read}], unread_count}`. `?unread=1` for unread only, `?limit=` (≤500). Admin/operator only; every webhook alert event is also recorded here |
+| POST | `/api/v1/alerts/{id}/read` | Mark one alert read → `{ok, unread_count}` |
+| POST | `/api/v1/alerts/read-all` | Mark everything read → `{ok, unread_count:0}` |
+| GET | `/api/v1/analytics/top-domains?hours=24&limit=20` | `{hours, items:[{domain,count,blocked}]}` most-queried domains in the window (`hours` ≤ 720, `limit` ≤ 100) |
+| GET | `/api/v1/analytics/heatmap?days=7` | `{days, dates:[…], matrix:[7][24], blocked_matrix}` — query counts per day/hour, oldest day first (`days` 1–7) |
+| GET | `/api/v1/system/cache` | `{entries,size,hits,misses,hit_rate,max_entries}` resolver cache stats |
+| GET | `/api/v1/upstreams/history?limit=500` | `{items:[{ts,upstream,latency_ms,ok}]}` sampled upstream latency, oldest first |
+| GET | `/api/v1/backup/auto` | Admin. Auto-backups: `{items:[{name,size,created_at}], auto_backup_hours, auto_backup_keep}` (newest first) |
+| — | configure via settings `auto_backup_hours` (0=off) and `auto_backup_keep`; old backups beyond keep are pruned after each run |
+| POST | `/api/v1/backup/auto/run` | Admin. Take an auto-backup now → `201 {ok,item:{name,size,created_at},…}` |
+| GET | `/api/v1/backup/auto/{name}` | Admin. Download that backup file (same JSON format as `/backup/export`; treat as a secret) |
+
+Notes:
+
+- Portal branding (v0.7.0): settings `portal_title` and
+  `portal_announcement` are plain text shown at the top of the portal;
+  empty = hidden. They are returned by `GET /portal/me` and accepted by
+  `PUT /settings`.
+- Expiring subscribers: the next 7 days control how
+  far ahead `expiring_subscribers` on the dashboard looks.
+- Alerts are the in-panel copy of the events that also go to
+  `alert_webhook_url` when one is configured; the webhook is unchanged.
+- Auto-backups are stored on the server (data volume), not sent anywhere.
+  Download the ones you care about; a dead disk takes them with it.
 
 ## Rewrites, policy, clients, system, alerts (v0.4.0)
 
@@ -247,6 +280,9 @@ role.
 |---|---|---|
 | GET | `/api/v1/backup/export` | Download full backup JSON (admin): users, zones, records, settings (minus the session secret), game servers, DDNS hosts, profiles, resolver clients, custom blocklist, API keys, subscribers + their IPs/policies, smart domains, rewrites, client names |
 | POST | `/api/v1/backup/restore` | Restore from backup JSON (admin; replaces current data — take a fresh export first). Live panel/portal sessions and this install's session secret survive the restore |
+
+Scheduled auto-backups (v0.7.0) live under `/api/v1/backup/auto*` —
+see the v0.7.0 section above.
 
 The export contains password hashes, TOTP secrets, API-key hashes and
 subscriber password hashes. Treat backup files as secrets.
