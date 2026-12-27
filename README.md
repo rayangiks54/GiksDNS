@@ -6,7 +6,7 @@
 بعضی ترافیک‌ها رو از سرور خودم رد کنه و فقط آدم‌هایی که می‌شناسم بتونن ازش
 استفاده کنن. بعد کم‌کم چیزای دیگه هم بهش اضافه شد: بلاک تبلیغات، لاگ زنده،
 پورتال برای کاربرا، سرور بازی، سقف حجم برای هر کاربر و بقیه. الان نسخه
-0.6.0 ـه و هنوز دارم روش کار می‌کنم.
+0.6.1 ـه و هنوز دارم روش کار می‌کنم.
 
 > English version is further down.
 
@@ -160,7 +160,7 @@ TXT و NS و SRV و CAA و PTR و SOA، با ایمپورت و اکسپورت ف
 فیل‌اور و خطای بلاک‌لیست، بکاپ و ری‌استور JSON، کاربران پنل با نقش‌های
 admin و operator و viewer، کلید API و یه REST API کامل زیر `/api/v1`
 (مستنداتش توی [docs/API.md](docs/API.md) هست). پنل فارسی و انگلیسی داره،
-دارک و لایت، و با Ctrl+K می‌تونی سریع بین صفحه‌ها بپری.
+یه تم دارک و یه تم لایت (همین دو تا، رنگ‌بندی جدا نداره)، و با Ctrl+K می‌تونی سریع بین صفحه‌ها بپری.
 
 ## SmartDNS و وایت‌لیست دقیقاً چطور کار می‌کنن
 
@@ -300,7 +300,7 @@ Your own DNS server on a Linux box, with a web panel to run it.
 I built this for gaming first. I wanted a DNS I control, where some traffic
 goes through my own server and only people I know can use it. Then it grew:
 ad blocking, a live log, a portal for users, game servers, that sort of
-thing, per-user traffic limits included. Current version is 0.6.0 and
+thing, per-user traffic limits included. Current version is 0.6.1 and
 I'm still working on it.
 
 ## Install
@@ -463,7 +463,8 @@ who, stats and charts, server CPU/RAM/disk in the dashboard, a webhook for
 failover and blocklist errors, JSON backup and restore, panel users with
 admin/operator/viewer roles, API keys and a full REST API under `/api/v1`
 (docs in [docs/API.md](docs/API.md)). The panel is in Persian and English,
-dark and light, and Ctrl+K jumps between pages.
+with one dark theme and one light theme (that's it, no colour variants),
+and Ctrl+K jumps between pages.
 
 ## How SmartDNS and whitelist actually work
 

@@ -253,7 +253,7 @@ document.addEventListener('click', (e) => {
   } else tipEl.classList.remove('show');
 });
 function shell(inner) {
-  try { document.documentElement.dataset.accent = localStorage.getItem('giksdns_accent') || 'blurple'; } catch (e) { /* ignore */ }
+  try { localStorage.removeItem('giksdns_accent'); delete document.documentElement.dataset.accent; } catch (e) { /* ignore */ }
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
   document.title = 'GiksDNS — ' + t('title');

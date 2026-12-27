@@ -13,7 +13,7 @@
 # Everything on the server side is English on purpose: Persian text
 # renders reversed in most SSH terminals.
 
-CLI_VERSION="0.6.0"
+CLI_VERSION="0.6.1"
 SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
 
 # ------------------------------------------------------------------ colors --
@@ -403,15 +403,21 @@ access_mode() {
   esac
 }
 
-STATUS_CACHE=""; STATUS_CACHE_AT=0
-status_line() {
+STATUS_CACHE=""; STATUS_CACHE_AT=0; STATUS_PINNED=0
+# Fill STATUS_CACHE in the CURRENT shell (a pipeline/command substitution
+# would lose it). While STATUS_PINNED=1 (interactive menu) the cached header
+# is reused as-is: no docker/health calls per keypress. It is refreshed only
+# after an action returns or when the user presses r.
+ensure_status_cache() {
   local now; now="$(date +%s)"
-  if [ -n "$STATUS_CACHE" ] && [ $(( now - STATUS_CACHE_AT )) -lt 5 ]; then
-    printf '%s\n' "$STATUS_CACHE"; return 0
+  if [ -n "$STATUS_CACHE" ]; then
+    [ "$STATUS_PINNED" = 1 ] && return 0
+    [ $(( now - STATUS_CACHE_AT )) -lt 5 ] && return 0
   fi
   STATUS_CACHE="$(_status_line_uncached)"; STATUS_CACHE_AT="$now"
-  printf '%s\n' "$STATUS_CACHE"
 }
+status_line() { ensure_status_cache; printf '%s\n' "$STATUS_CACHE"; }
+invalidate_status() { STATUS_CACHE=""; STATUS_CACHE_AT=0; }
 
 _status_line_uncached() {
   local app caddy health up domain
@@ -449,7 +455,8 @@ cmd_status() {
   banner
   box_top
   box_line "${C_BOLD}GiksDNS status${C_RESET}"
-  status_line | while IFS= read -r line; do box_line "${line#  }"; done
+  ensure_status_cache
+  while IFS= read -r line; do box_line "${line#  }"; done <<< "$STATUS_CACHE"
   box_bottom
   echo
   say "  ${C_BOLD}Containers${C_RESET}"
@@ -1155,31 +1162,58 @@ run_action() { # run_action <1-14>
   esac
 }
 
-draw_menu() { # draw_menu <selected-index, -1 = none>
-  local sel="$1" i n w label
+menu_item_line() { # menu_item_line <index> <selected-index> <width>
+  local i="$1" sel="$2" w="$3" n label
+  n=$(( i + 1 ))
+  label="$(truncate "${MENU_ITEMS[$i]}" $(( w - 12 )))"
+  if [ "$i" -eq "$sel" ]; then
+    printf '  %s > %2d) %s %s' "$C_SEL" "$n" "$label" "$C_RESET"
+  else
+    printf '    %s%2d)%s %s' "$C_BLURPLE" "$n" "$C_RESET" "$label"
+  fi
+}
+
+# Full draw: banner + status box + menu + hint + input line. Used once when
+# entering the menu, once after an action returns, on r, and on resize.
+# Leaves the cursor at the end of the last (input) line, no trailing newline,
+# so navigation can repaint single lines in place.
+draw_menu() { # draw_menu <selected-index, -1 = none> [buffer]
+  local sel="$1" buffer="${2:-}" i w line
   w="$(term_width)"
   [ -t 1 ] && { clear 2>/dev/null || printf '\033[H\033[2J'; }
   banner
   box_top
-  status_line | while IFS= read -r line; do box_line "${line#  }"; done
+  ensure_status_cache
+  while IFS= read -r line; do box_line "${line#  }"; done <<< "$STATUS_CACHE"
   box_bottom
   echo
   for i in "${!MENU_ITEMS[@]}"; do
-    n=$(( i + 1 ))
-    label="$(truncate "${MENU_ITEMS[$i]}" $(( w - 12 )))"
-    if [ "$i" -eq "$sel" ]; then
-      printf '  %s > %2d) %s %s\n' "$C_SEL" "$n" "$label" "$C_RESET"
-    else
-      printf '    %s%2d)%s %s\n' "$C_BLURPLE" "$n" "$C_RESET" "$label"
-    fi
+    menu_item_line "$i" "$sel" "$w"; printf '\n'
   done
   printf '    %s 0)%s Exit\n' "$C_BLURPLE" "$C_RESET"
   echo
   if [ "$w" -ge 60 ]; then
-    dim "  Up/Down or j/k to move, Enter to select, number + Enter, q to quit"
+    dim "  Up/Down or j/k to move, Enter to select, number + Enter, r refresh, q to quit"
   else
-    dim "  j/k move, Enter select, q quit"
+    dim "  j/k move, Enter select, r refresh, q quit"
   fi
+  printf '  Choose: %s' "$buffer"
+}
+
+# Repaint only the input line (cursor is already on it).
+menu_paint_buffer() { # menu_paint_buffer <text>
+  printf '\r\033[K  Choose: %s' "$1"
+}
+
+# Repaint one menu item in place, then return the cursor to the input line.
+# Lines below item i: remaining items + Exit + blank + hint + input line.
+menu_paint_item() { # menu_paint_item <index> <selected-index> <buffer>
+  local i="$1" sel="$2" buffer="$3" up
+  up=$(( ${#MENU_ITEMS[@]} - i + 3 ))
+  printf '\033[%dA\r\033[K' "$up"
+  menu_item_line "$i" "$sel" "$(term_width)"
+  printf '\033[%dB' "$up"
+  menu_paint_buffer "$buffer"
 }
 
 menu_loop() {
@@ -1196,70 +1230,101 @@ menu_loop() {
   if [ ! -t 0 ]; then
     local choice
     while true; do
-      draw_menu -1
+      draw_menu -1; printf '\n'
       printf '  Choose: '
       IFS= read -r choice || return 0
       case "$choice" in
         0|q|Q|"") return 0 ;;
-        [1-9]|1[0-4]) run_action "$choice" ;;
+        [1-9]|1[0-4]) run_action "$choice"; invalidate_status ;;
         *) warn "Invalid choice." ;;
       esac
     done
   fi
 
-  local sel=0 count=${#MENU_ITEMS[@]} key rest buffer=""
+  local sel=0 old count=${#MENU_ITEMS[@]} key rest buffer="" resized=0 rc=0
   # Restore the terminal however we leave.
   trap 'printf "\033[?25h"; stty echo 2>/dev/null || true' EXIT
+  trap 'resized=1' WINCH
   printf '\033[?25l'  # hide cursor while navigating
+  STATUS_PINNED=1
+  draw_menu "$sel" "$buffer"
   while true; do
-    draw_menu "$sel"
-    [ -n "$buffer" ] && printf '  Choose: %s\n' "$buffer"
-    IFS= read -rsn1 key < "$TTY_IN" || key="q"
+    # Timed read so SIGWINCH is noticed promptly instead of eating the
+    # next keypress. Timeout returns >128 with no key; Enter returns 0
+    # with an empty key; EOF returns non-zero.
+    IFS= read -rsn1 -t 0.25 key < "$TTY_IN"; rc=$?
+    if [ "$resized" = 1 ]; then
+      resized=0
+      draw_menu "$sel" "$buffer"
+      continue
+    fi
+    [ "$rc" -gt 128 ] && continue
+    [ "$rc" -ne 0 ] && key="q"
     case "$key" in
       $'\033')
         # Arrow keys arrive as ESC [ A/B (or ESC O A/B).
         rest=""
         IFS= read -rsn2 -t 0.05 rest < "$TTY_IN" || rest=""
         case "$rest" in
-          '[A'|'OA') sel=$(( (sel - 1 + count) % count )); buffer="" ;;
-          '[B'|'OB') sel=$(( (sel + 1) % count )); buffer="" ;;
-          *) buffer="" ;;
+          '[A'|'OA') old=$sel; sel=$(( (sel - 1 + count) % count )); buffer=""
+                     menu_paint_item "$old" "$sel" "$buffer"
+                     menu_paint_item "$sel" "$sel" "$buffer" ;;
+          '[B'|'OB') old=$sel; sel=$(( (sel + 1) % count )); buffer=""
+                     menu_paint_item "$old" "$sel" "$buffer"
+                     menu_paint_item "$sel" "$sel" "$buffer" ;;
+          *) buffer=""; menu_paint_buffer "$buffer" ;;
         esac
         ;;
-      k|K) sel=$(( (sel - 1 + count) % count )); buffer="" ;;
-      j|J) sel=$(( (sel + 1) % count )); buffer="" ;;
+      k|K) old=$sel; sel=$(( (sel - 1 + count) % count )); buffer=""
+           menu_paint_item "$old" "$sel" "$buffer"
+           menu_paint_item "$sel" "$sel" "$buffer" ;;
+      j|J) old=$sel; sel=$(( (sel + 1) % count )); buffer=""
+           menu_paint_item "$old" "$sel" "$buffer"
+           menu_paint_item "$sel" "$sel" "$buffer" ;;
+      r|R)
+        invalidate_status
+        draw_menu "$sel" "$buffer"
+        ;;
       q|Q)
         [ -z "$buffer" ] && break
-        buffer=""
+        buffer=""; menu_paint_buffer "$buffer"
         ;;
       [0-9])
         buffer="${buffer}${key}"
         [ "${#buffer}" -gt 2 ] && buffer="$key"
+        menu_paint_buffer "$buffer"
         ;;
       "")
         # Enter
-        printf '\033[?25h'
+        local n=""
         if [ -n "$buffer" ]; then
-          local n=$(( 10#$buffer )); buffer=""
+          n=$(( 10#$buffer )); buffer=""
           if [ "$n" = "0" ]; then break; fi
-          if [ "$n" -ge 1 ] && [ "$n" -le "$count" ] 2>/dev/null; then
-            [ -t 1 ] && clear 2>/dev/null || true
-            run_action "$n"
-            pause
-          else
-            warn "Invalid choice."
+          if [ "$n" -lt 1 ] || [ "$n" -gt "$count" ] 2>/dev/null; then
+            menu_paint_buffer "Invalid choice."
             sleep 1
+            menu_paint_buffer ""
+            continue
           fi
         else
-          [ -t 1 ] && clear 2>/dev/null || true
-          run_action $(( sel + 1 ))
-          pause
+          n=$(( sel + 1 ))
         fi
+        printf '\033[?25h\n'
+        trap - WINCH
+        [ -t 1 ] && clear 2>/dev/null || true
+        run_action "$n"
+        pause
+        # Back in the menu: fresh status, one full draw, then in-place again.
+        invalidate_status
+        trap 'resized=1' WINCH
         printf '\033[?25l'
+        draw_menu "$sel" "$buffer"
         ;;
     esac
   done
-  printf '\033[?25h'
+  STATUS_PINNED=0
+  trap - WINCH
+  printf '\033[?25h\n'
   trap - EXIT
   say "  Bye."
   return 0

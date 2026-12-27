@@ -152,7 +152,7 @@ fa: {
   disk:'دیسک', load_avg:'بار سیستم', history_7d:'روند ۷ روز گذشته',
   palette:'جستجوی سریع', palette_hint:'صفحه یا کاری را بنویسید… (Ctrl+K)',
   act_flush_cache:'خالی کردن کش', act_add_sub:'افزودن کاربر جدید', act_theme:'تغییر پوسته تیره/روشن',
-  act_density:'حالت فشرده جدول‌ها', accent:'رنگ پنل', collapse:'جمع کردن منو', expand:'باز کردن منو',
+  act_density:'حالت فشرده جدول‌ها', collapse:'جمع کردن منو', expand:'باز کردن منو',
   categories_mix:'دسته‌بندی نتیجه‌ها', used:'مصرف‌شده', of:'از',
   greet_morning:'صبح بخیر', greet_afternoon:'روز بخیر', greet_evening:'عصر بخیر', greet_night:'شب بخیر',
   dash_hello_sub:'سرور DNS شما آنلاین است و دارد جواب می‌دهد.',
@@ -319,7 +319,7 @@ en: {
   disk:'Disk', load_avg:'System load', history_7d:'Last 7 days',
   palette:'Quick search', palette_hint:'Type a page or action… (Ctrl+K)',
   act_flush_cache:'Flush cache', act_add_sub:'Add a new subscriber', act_theme:'Toggle dark/light theme',
-  act_density:'Compact tables', accent:'Panel color', collapse:'Collapse menu', expand:'Expand menu',
+  act_density:'Compact tables', collapse:'Collapse menu', expand:'Expand menu',
   categories_mix:'Outcome categories', used:'used', of:'of',
   greet_morning:'Good morning', greet_afternoon:'Good afternoon', greet_evening:'Good evening', greet_night:'Good night',
   dash_hello_sub:'Your DNS server is online and answering.',
@@ -346,7 +346,6 @@ const store = {
 const state = {
   lang: store.get('giksdns_lang', 'fa') === 'en' ? 'en' : 'fa',
   theme: store.get('giksdns_theme', 'dark') === 'light' ? 'light' : 'dark',
-  accent: ['blurple','green','pink','orange'].includes(store.get('giksdns_accent','blurple')) ? store.get('giksdns_accent','blurple') : 'blurple',
   density: store.get('giksdns_density', 'cozy') === 'compact' ? 'compact' : 'cozy',
   collapsed: store.get('giksdns_collapsed', '0') === '1',
   user: null, csrf: null, route: 'dashboard',
@@ -494,7 +493,6 @@ history_7d:{fa:'در هر روز از هفته گذشته چند درخواست 
 seen_devices:{fa:'آی‌پی‌هایی که از DNS شما استفاده کرده‌اند؛ برای هر کدام اسم بگذارید تا در لاگ زنده راحت بشناسیدشان.',en:'IPs that used your DNS; name each one to recognize it in the live log.'},
 device_name:{fa:'اسم ساده این دستگاه، مثلاً «گوشی من» یا «خانه».',en:'A simple name for this device, e.g. “My phone” or “Home”.'},
 palette:{fa:'با Ctrl+K هر صفحه یا کاری را سریع پیدا و اجرا کنید، بدون گشتن در منو.',en:'Press Ctrl+K to quickly find any page or action without hunting in menus.'},
-accent:{fa:'رنگ اصلی پنل را عوض می‌کند؛ فقط برای همین مرورگر ذخیره می‌شود.',en:'Changes the panel accent color; saved in this browser only.'},
 queries_count:{fa:'این کاربر یا دستگاه در ۲۴ ساعت گذشته چند بار از DNS استفاده کرده است.',en:'How often this user/device used DNS in 24 hours.'},
 traffic_limit:{fa:'برای این کاربر سقف حجم بگذارید؛ مثلاً ۵۰ یعنی در هر بازه حداکثر ۵۰ گیگ ترافیک از سرور شما برایش رد می‌شود. صفر یعنی نامحدود. فقط ترافیک عبوری از سرور (دامنه‌های هوشمند) حساب می‌شود؛ خود DNS همیشه کار می‌کند و وقتی حجم تمام شود فقط عبور ترافیک قطع می‌شود.',en:'Cap this user’s relayed traffic, e.g. 50 = at most 50 GB per period through your server. 0 means unlimited. Only relayed (SmartDNS) traffic counts; DNS itself keeps working and only relaying stops when the quota runs out.'},
 traffic_period:{fa:'حجم در چه بازه‌ای حساب شود؛ بعد از پایان بازه، مصرف خودکار از اول شروع می‌شود.',en:'The window usage is counted over; when it ends, counting restarts automatically.'},
@@ -1025,7 +1023,7 @@ function queryCategory(q) {
 function liveUserOf(row) {
   return row.client_name || row.subscriber_name || row.username || row.client_ip || '—';
 }
-const AVATAR_COLORS = ['#5865f2','#eb459e','#00a8fc','#23a55a','#f0b232','#f23f43','#9b59b6','#1abc9c'];
+const AVATAR_COLORS = ['#5865f2','#4752c4','#7280ff','#8b9bff','#80848e','#b5bac1'];
 function domainAvatar(domain) {
   const d = String(domain || '?').replace(/^www\./, '');
   let h = 0; for (let i = 0; i < d.length; i++) h = (h * 31 + d.charCodeAt(i)) >>> 0;
@@ -1444,9 +1442,10 @@ document.addEventListener('visibilitychange', () => {
 /* ============================== theme / language ============================== */
 function applyPrefs() {
   document.documentElement.dataset.theme = state.theme;
-  document.documentElement.dataset.accent = state.accent;
+  /* single fixed palette (v0.6.1): drop any saved accent choice */
+  delete document.documentElement.dataset.accent;
+  try { localStorage.removeItem('giksdns_accent'); } catch (e) { /* ignore */ }
   document.documentElement.dataset.density = state.density;
-  store.set('giksdns_accent', state.accent);
   store.set('giksdns_density', state.density);
   store.set('giksdns_collapsed', state.collapsed ? '1' : '0');
   document.documentElement.lang = state.lang;
@@ -1667,10 +1666,6 @@ function renderShell() {
     (canWrite() ? '' : '<span class="badge warn plain">' + esc(t('role_viewer')) + '</span>') +
     '<button type="button" class="palette-btn" id="palette-btn" title="' + esc(t('palette')) + '">' + icon('search') +
     '<span>' + esc(t('palette')) + '</span><kbd>Ctrl K</kbd></button>' +
-    '<span class="accent-picker" role="group" aria-label="' + esc(t('accent')) + '">' + help('accent') +
-    ['blurple','green','pink','orange'].map((a) =>
-      '<button type="button" class="accent-dot a-' + a + (state.accent === a ? ' on' : '') +
-      '" data-accent="' + a + '" aria-label="' + a + '"></button>').join('') + '</span>' +
     prefButtons() + '</header>' +
     '<main class="content view-enter">' + viewIntro(state.route) +
     '<div id="view">' + skeletonHtml() + '</div></main>' +
@@ -1685,11 +1680,6 @@ function renderShell() {
   if (cb) cb.addEventListener('click', () => { state.collapsed = !state.collapsed; applyPrefs(); renderShell(); });
   const pb = document.getElementById('palette-btn');
   if (pb) pb.addEventListener('click', openPalette);
-  document.querySelectorAll('[data-accent]').forEach((b) => b.addEventListener('click', () => {
-    state.accent = b.dataset.accent; applyPrefs();
-    document.querySelectorAll('[data-accent]').forEach((x) => x.classList.toggle('on', x === b));
-    if (state.chartData && document.getElementById('qchart')) drawChart(state.chartData);
-  }));
   const sidebar = document.getElementById('sidebar');
   const scrim = document.getElementById('scrim');
   const closeMenu = () => { sidebar.classList.remove('open'); scrim.classList.remove('show'); };
@@ -1813,7 +1803,7 @@ function deltaHtml(rows, key) {
   return '<span class="delta ' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '▲ ' : '▼ ') + num(Math.abs(d)) +
     (state.lang === 'fa' ? '٪' : '%') + '</span>';
 }
-const DONUT_COLORS = ['#5865f2', '#eb459e', '#00a8fc', '#23a55a', '#f0b232', '#8b9bff', '#f23f43'];
+const DONUT_COLORS = ['#5865f2', '#8b9bff', '#4752c4', '#b5bac1', '#7280ff', '#80848e', '#3c45a5'];
 function drawDonut(canvas, rows) {
   if (!canvas) return;
   const size = 172, dpr = window.devicePixelRatio || 1;
@@ -1824,7 +1814,7 @@ function drawDonut(canvas, rows) {
   ctx.clearRect(0, 0, size, size);
   if (!total) {
     ctx.beginPath(); ctx.arc(cx, cy, (rO + rI) / 2, 0, Math.PI * 2);
-    ctx.strokeStyle = cssVar('--surface4', '#27492f'); ctx.lineWidth = rO - rI; ctx.stroke();
+    ctx.strokeStyle = cssVar('--surface4', '#2b2d31'); ctx.lineWidth = rO - rI; ctx.stroke();
     return;
   }
   let ang = -Math.PI / 2;
@@ -1874,7 +1864,7 @@ function gaugeHtml(value01, label) {
   const v = Math.max(0, Math.min(1, Number(value01) || 0));
   const r = 54, c = 2 * Math.PI * r;
   return '<div class="gauge-ring"><svg viewBox="0 0 128 128">' +
-    '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="' + cssVar('--surface4', '#27492f') + '" stroke-width="11"/>' +
+    '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="' + cssVar('--surface4', '#2b2d31') + '" stroke-width="11"/>' +
     '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="url(#gaugeGrad)" stroke-width="11" stroke-linecap="round" ' +
     'stroke-dasharray="' + (c * v).toFixed(1) + ' ' + c.toFixed(1) + '"/>' +
     '<defs><linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1">' +
@@ -2021,12 +2011,12 @@ VIEWS.dashboard = async (el) => {
     ['activity', t('queries_24'), num(aTot.queries != null ? aTot.queries : tot.queries_today),
       sparkline(hourly, 'count', '#5865f2'), deltaHtml(hourly, 'count'), 'queries'],
     ['ban', t('blocked_24'), num(aTot.blocked != null ? aTot.blocked : tot.blocked_today),
-      sparkline(hourly, 'blocked', '#f08a6b'), deltaHtml(hourly, 'blocked'), 'blocked'],
+      sparkline(hourly, 'blocked', '#f23f43'), deltaHtml(hourly, 'blocked'), 'blocked'],
     ['zap', t('cache_hit'), pct(hitRate),
-      hourly.some((r) => Number(r.cache_hits) > 0) ? sparkline(hourly, 'cache_hits', '#00a8fc') : '', '', 'cache'],
+      hourly.some((r) => Number(r.cache_hits) > 0) ? sparkline(hourly, 'cache_hits', '#8b9bff') : '', '', 'cache'],
     ['gauge', t('avg_latency'),
       (aTot.avg_latency_ms != null ? num(Math.round(aTot.avg_latency_ms)) + ' ms' : '—'),
-      hourly.some((r) => Number(r.avg_latency_ms) > 0) ? sparkline(hourly, 'avg_latency_ms', '#f0b232') : '', '', 'latency'],
+      hourly.some((r) => Number(r.avg_latency_ms) > 0) ? sparkline(hourly, 'avg_latency_ms', '#b5bac1') : '', '', 'latency'],
     ['users', t('unique_clients'), num(aTot.unique_clients), '', '', 'unique'],
     ['globe', t('zones_total') + ' / ' + t('records_total'),
       num(tot.zones) + ' / ' + num(tot.records), '', '', ''],
@@ -2083,15 +2073,15 @@ VIEWS.dashboard = async (el) => {
     '<div class="stats access-stats">' +
     '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon('shield') + '</span>' + esc(t('access_mode')) + help('access_mode') + '</div>' +
     '<div class="value small-value">' + esc(t(sys.access_mode === 'whitelist' ? 'access_whitelist' : 'access_public')) + '</div></div>' +
-    '<div class="stat"><div class="label"><span class="kpi-ic hue-1">' + icon('users') + '</span>' + esc(t('subscribers_count')) + help('subscribers') + '</div>' +
+    '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon('users') + '</span>' + esc(t('subscribers_count')) + help('subscribers') + '</div>' +
     '<div class="value">' + num(sys.subscribers_count) + '</div></div>' +
-    '<div class="stat"><div class="label"><span class="kpi-ic hue-2">' + icon('wifi') + '</span>' + esc(t('registered_ips_count')) + help('registered_ips') + '</div>' +
+    '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon('wifi') + '</span>' + esc(t('registered_ips_count')) + help('registered_ips') + '</div>' +
     '<div class="value">' + num(sys.registered_ips_count) + '</div></div>' +
-    '<div class="stat"><div class="label"><span class="kpi-ic hue-3">' + icon('zap') + '</span>' + esc(t('smart_traffic_card')) + help('sni_traffic') + '</div>' +
+    '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon('zap') + '</span>' + esc(t('smart_traffic_card')) + help('sni_traffic') + '</div>' +
     '<div class="value"><span data-kpi="sni_bytes">' + fmtBytes(smart && smart.stats ? smart.stats.sni_bytes_24h : null) + '</span></div></div></div>' +
     quotaWarnHtml(dashSubs) +
     '<div class="stats">' + kpis.map((s, ki) =>
-      '<div class="stat"><div class="label"><span class="kpi-ic hue-' + (ki % 6) + '">' + icon(s[0]) + '</span>' + esc(s[1]) + help(kpiHelp[ki]) + '</div>' +
+      '<div class="stat"><div class="label"><span class="kpi-ic hue-0">' + icon(s[0]) + '</span>' + esc(s[1]) + help(kpiHelp[ki]) + '</div>' +
       '<div class="value"><span' + (s[5] ? ' data-kpi="' + s[5] + '"' : '') + '>' + esc(s[2]) + '</span>' + s[4] + '</div>' + s[3] + '</div>').join('') + '</div>' +
     '<div class="grid cols-32">' +
     '<div class="card"><div class="card-head"><h2>' + esc(t('queries_24h')) + help('queries_24h') + '</h2></div>' +
@@ -2153,9 +2143,9 @@ function drawChart(rows) {
   const tip = document.getElementById('chart-tip');
   const cAccent = cssVar('--accent', '#5865f2');
   const cAccent3 = cssVar('--accent3', '#8b9bff');
-  const cDanger = cssVar('--danger', '#f08a6b');
+  const cDanger = cssVar('--danger', '#f23f43');
   const cGrid = cssVar('--border-soft', 'rgba(94,143,94,.22)');
-  const cText = cssVar('--muted', '#a7bfa0');
+  const cText = cssVar('--muted', '#b5bac1');
   const labelOf = (r) => {
     const v = r.hour != null ? r.hour : r.ts;
     if (v == null) return '';
