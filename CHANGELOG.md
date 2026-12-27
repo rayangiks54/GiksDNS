@@ -4,6 +4,35 @@ All notable changes to GiksDNS are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-27
+
+### Fixed
+- **Keep-alive connection poisoning (bare HTTP 400/501, "click twice"):**
+  error replies (403 CSRF, 401, 404, 422, ...) were sent before the
+  request body was read, leaving JSON in the socket; the next request
+  reusing that connection (browser or Caddy's pool) had its request line
+  parsed out of the leftover body. The body is now read exactly once,
+  before auth/routing, for every method (incl. DELETE/GET bodies and
+  chunked encoding), and per-request state resets on every request of a
+  reused connection. `HEAD`/`OPTIONS`/`PATCH` are handled (PATCH = PUT),
+  unknown methods get a JSON 405, malformed requests a JSON 400 with
+  `Connection: close` — never a bare HTML 501. Malformed
+  `Content-Length`, oversized bodies (413 + close), `Expect: 100-continue`
+  and broken pipes are handled.
+- **Stale CSRF tokens:** login rotates the session and sets a
+  double-submit `giksdns_csrf` cookie (refreshed by `/auth/me`); a CSRF
+  403 for a valid session now returns the current `csrf_token` so the
+  client can retry once. The persisted `server_secret` now wins over a
+  changed `GIKSDNS_SECRET` env value, which previously invalidated the
+  CSRF token of every live session on restart.
+- `server_secret` no longer leaks via `GET /settings` (any role) or in
+  downloadable backups; backup restore preserves the secret and live
+  panel/portal sessions instead of logging everyone out.
+- Malformed client input (non-object JSON, non-numeric ids/limits/
+  settings, bad DoH type) returns 400/422 JSON instead of 500; settings
+  numeric fields validate before any of them is written; backup import
+  only accepts real table columns.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

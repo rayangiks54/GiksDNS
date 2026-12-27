@@ -383,10 +383,10 @@ function help(key) {
   return '<button type="button" class="help-btn" data-help="' + esc(key) + '" aria-label="?" ' +
     'aria-haspopup="true">?</button>';
 }
-let helpTipEl = null, helpTipFor = null;
+let helpTipEl = null, helpTipFor = null, helpVia = null;
 function hideHelp() {
   if (helpTipEl) helpTipEl.classList.remove('show');
-  helpTipFor = null;
+  helpTipFor = null; helpVia = null;
 }
 function showHelp(btn) {
   const text = helpText(btn.dataset.help);
@@ -413,7 +413,7 @@ function showHelp(btn) {
 }
 document.addEventListener('mouseover', (e) => {
   const b = e.target.closest && e.target.closest('.help-btn');
-  if (b) showHelp(b);
+  if (b) { showHelp(b); helpVia = 'hover'; }
 });
 document.addEventListener('mouseout', (e) => {
   const b = e.target.closest && e.target.closest('.help-btn');
@@ -431,8 +431,8 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('.help-btn');
   if (b) {
     e.preventDefault(); e.stopPropagation();
-    if (helpTipFor === b && helpTipEl && helpTipEl.classList.contains('show')) hideHelp();
-    else showHelp(b);
+    if (helpTipFor === b && helpVia === 'click' && helpTipEl && helpTipEl.classList.contains('show')) hideHelp();
+    else { showHelp(b); helpVia = 'click'; }
   } else if (!e.target.closest || !e.target.closest('.help-tip')) hideHelp();
 }, true);
 window.addEventListener('scroll', hideHelp, true);
@@ -618,8 +618,12 @@ async function formModal({ title, fields, submitLabel, intro, wide }) {
     '<button type="submit" class="btn primary">' + esc(submitLabel || t('save')) + '</button></div></form>';
   const promise = openModal(html, wide);
   const form = document.getElementById('modal-form');
+  let submitted = false;
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (submitted) return;
+    submitted = true;
+    form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     const values = {};
     fields.forEach((f) => {
       const el = form.elements[f.name];
@@ -644,7 +648,8 @@ async function confirmModal(message, title, confirmLabel) {
     '<button type="button" class="btn danger" id="modal-confirm">' + esc(confirmLabel || t('delete')) + '</button></div>';
   const promise = openModal(html);
   wireModalCancel();
-  document.getElementById('modal-confirm').addEventListener('click', () => closeModal(true));
+  const confirmBtn = document.getElementById('modal-confirm');
+  confirmBtn.addEventListener('click', () => { if (confirmBtn.disabled) return; confirmBtn.disabled = true; closeModal(true); });
   return promise;
 }
 const confirmDelete = (name) => confirmModal(t('confirm_delete').replace('{x}', name));
@@ -679,22 +684,56 @@ async function secretModal(title, warn, rows) {
 class ApiError extends Error {
   constructor(code, message, status) { super(message); this.code = code; this.status = status; }
 }
+let csrfRefreshPromise = null;
+async function refreshCsrf() {
+  if (csrfRefreshPromise) return csrfRefreshPromise;
+  csrfRefreshPromise = (async () => {
+    try {
+      const res = await fetch('/api/v1/auth/me', { credentials: 'same-origin' });
+      if (!res.ok) return false;
+      const data = await res.text().then((tx) => { try { return JSON.parse(tx); } catch (e) { return null; } }).catch(() => null);
+      if (data && data.csrf_token) { state.csrf = data.csrf_token; if (data.user) state.user = data.user; return true; }
+      return false;
+    } catch (e) { return false; }
+    finally { setTimeout(() => { csrfRefreshPromise = null; }, 0); }
+  })();
+  return csrfRefreshPromise;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function api(path, opts) {
   opts = opts || {};
   const method = opts.method || 'GET';
-  const headers = {};
-  let body;
-  if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
-  if (method !== 'GET' && state.csrf) headers['X-CSRF-Token'] = state.csrf;
-  let res;
-  try {
-    res = await fetch(path, { method, headers, body, credentials: 'same-origin' });
-  } catch (e) { throw new ApiError('network', t('network_error'), 0); }
-  const text = await res.text();
-  let data = null;
-  if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+  const attempt = async () => {
+    const headers = {};
+    let body;
+    if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
+    if (method !== 'GET' && state.csrf) headers['X-CSRF-Token'] = state.csrf;
+    let res;
+    try {
+      res = await fetch(path, { method, headers, body, credentials: 'same-origin' });
+    } catch (e) { throw new ApiError('network', t('network_error'), 0); }
+    const text = await res.text();
+    let data = null;
+    if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+    return { res, data };
+  };
+  let { res, data } = await attempt().catch(async (e) => {
+    /* transient network failure on a read: retry once */
+    if (method === 'GET' && e.code === 'network') { await sleep(450); return attempt(); }
+    throw e;
+  });
+  let err = (data && data.error) || {};
+  const isCsrf = res.status === 403 && (/csrf/i.test(err.code || '') || /csrf/i.test(err.message || ''));
+  if (isCsrf && path !== '/api/v1/auth/me' && await refreshCsrf()) {
+    ({ res, data } = await attempt());
+    err = (data && data.error) || {};
+  } else if (method === 'GET' && res.status === 501) {
+    /* transient 501 (proxy/backend hiccup) on a read: retry once */
+    await sleep(450);
+    ({ res, data } = await attempt());
+    err = (data && data.error) || {};
+  }
   if (!res.ok) {
-    const err = (data && data.error) || {};
     if (res.status === 401 && state.user && !opts.noAuthRedirect) {
       state.user = null; state.csrf = null; renderLogin();
       toast(t('session_expired'), 'error');
@@ -702,6 +741,30 @@ async function api(path, opts) {
     throw new ApiError(err.code || 'http_' + res.status, err.message || ('HTTP ' + res.status), res.status);
   }
   return data;
+}
+/* Disable a control while its async action runs; ignore re-entry (double-click). */
+async function withBusy(el, fn) {
+  if (!el || el.disabled || el.dataset.busy) return;
+  el.dataset.busy = '1';
+  const wasDisabled = el.disabled;
+  el.disabled = true; el.setAttribute('aria-busy', 'true'); el.classList.add('busy');
+  try { return await fn(); }
+  finally {
+    delete el.dataset.busy;
+    if (el.isConnected) { el.disabled = wasDisabled; el.removeAttribute('aria-busy'); el.classList.remove('busy'); }
+  }
+}
+/* Guard a form against double-submit; returns false if already submitting. */
+function claimSubmit(form) {
+  if (!form || form.dataset.busy) return false;
+  form.dataset.busy = '1';
+  form.querySelectorAll('button[type="submit"],input[type="submit"]').forEach((b) => { b.disabled = true; b.classList.add('busy'); });
+  setTimeout(() => {
+    if (!form.isConnected) return;
+    delete form.dataset.busy;
+    form.querySelectorAll('button[type="submit"],input[type="submit"]').forEach((b) => { b.disabled = false; b.classList.remove('busy'); });
+  }, 1600);
+  return true;
 }
 async function download(path, filename) {
   let res;
@@ -788,6 +851,7 @@ function renderLogin(errorMsg, showTotp) {
     e.preventDefault();
     const f = e.target;
     const btn = document.getElementById('login-btn');
+    if (btn.disabled) return;
     const errBox = document.getElementById('login-error');
     const body = { username: f.username.value.trim(), password: f.password.value };
     const totpVal = f.totp.value.trim();
@@ -971,7 +1035,7 @@ function deltaHtml(rows, key) {
   return '<span class="delta ' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '▲ ' : '▼ ') + num(Math.abs(d)) +
     (state.lang === 'fa' ? '٪' : '%') + '</span>';
 }
-const DONUT_COLORS = ['#9acd32', '#5f9e4d', '#c6e265', '#3f6d33', '#e3c565', '#8fc7a8', '#f08a6b'];
+const DONUT_COLORS = ['#5865f2', '#eb459e', '#00a8fc', '#23a55a', '#f0b232', '#8b9bff', '#f23f43'];
 function drawDonut(canvas, rows) {
   if (!canvas) return;
   const size = 172, dpr = window.devicePixelRatio || 1;
@@ -1032,7 +1096,7 @@ function gaugeHtml(value01, label) {
     '<circle cx="64" cy="64" r="' + r + '" fill="none" stroke="url(#gaugeGrad)" stroke-width="11" stroke-linecap="round" ' +
     'stroke-dasharray="' + (c * v).toFixed(1) + ' ' + c.toFixed(1) + '"/>' +
     '<defs><linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1">' +
-    '<stop offset="0" stop-color="#5f9e4d"/><stop offset="1" stop-color="#c6e265"/></linearGradient></defs></svg>' +
+    '<stop offset="0" stop-color="#4752c4"/><stop offset="1" stop-color="#8b9bff"/></linearGradient></defs></svg>' +
     '<div class="gauge-center"><b>' + pct(v) + '</b><span>' + esc(label) + '</span></div></div>';
 }
 function upstreamCards(upstreams) {
@@ -1110,7 +1174,7 @@ VIEWS.dashboard = async (el) => {
   const kpiHelp = ['queries_24','blocked_24','cache_hit','avg_latency','unique_clients','zones_total','game_servers','uptime'];
   const kpis = [
     ['activity', t('queries_24'), num(aTot.queries != null ? aTot.queries : tot.queries_today),
-      sparkline(hourly, 'count', '#9acd32'), deltaHtml(hourly, 'count')],
+      sparkline(hourly, 'count', '#5865f2'), deltaHtml(hourly, 'count')],
     ['ban', t('blocked_24'), num(aTot.blocked != null ? aTot.blocked : tot.blocked_today),
       sparkline(hourly, 'blocked', '#f08a6b'), deltaHtml(hourly, 'blocked')],
     ['zap', t('cache_hit'), pct(hitRate), '', ''],
@@ -1211,8 +1275,8 @@ function drawChart(rows) {
   const canvas = document.getElementById('qchart');
   if (!canvas) return;
   const tip = document.getElementById('chart-tip');
-  const cAccent = cssVar('--accent', '#9acd32');
-  const cAccent3 = cssVar('--accent3', '#c6e265');
+  const cAccent = cssVar('--accent', '#5865f2');
+  const cAccent3 = cssVar('--accent3', '#8b9bff');
   const cDanger = cssVar('--danger', '#f08a6b');
   const cGrid = cssVar('--border-soft', 'rgba(94,143,94,.22)');
   const cText = cssVar('--muted', '#a7bfa0');
@@ -1658,6 +1722,7 @@ VIEWS.resolver = async (el) => {
   /* settings save (admin only) */
   document.getElementById('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!claimSubmit(e.target)) return;
     if (!isAdmin()) return;
     const f = e.target;
     const body = readSettingsForm(f, settings);
@@ -1959,6 +2024,7 @@ VIEWS.security = async (el) => {
   const enableForm = document.getElementById('totp-enable-form');
   if (enableForm) enableForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!claimSubmit(e.target)) return;
     try {
       await api('/api/v1/auth/totp/enable', { method: 'POST', body: { code: e.target.code.value.trim() } });
       state.totpSetup = null;
@@ -1968,6 +2034,7 @@ VIEWS.security = async (el) => {
   });
   document.getElementById('totp-disable-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!claimSubmit(e.target)) return;
     try {
       await api('/api/v1/auth/totp/disable', { method: 'POST', body: { password: e.target.password.value } });
       state.totpSetup = null;
@@ -2037,6 +2104,7 @@ VIEWS.tools = async (el) => {
       : '');
   document.getElementById('lookup-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!claimSubmit(e.target)) return;
     const f = e.target, btn = document.getElementById('lookup-btn');
     const out = document.getElementById('lookup-result');
     btn.disabled = true;
@@ -2281,6 +2349,7 @@ VIEWS.upstreams = async (el) => {
   });
   document.getElementById('upstreams-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!claimSubmit(e.target)) return;
     if (!isAdmin()) return;
     const body = Object.assign({}, settings, {
       upstreams: linesToArray(e.target.upstreams.value),
@@ -2459,6 +2528,7 @@ VIEWS.settings = async (el) => {
   wireCopyVals(el);
   document.getElementById('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!claimSubmit(e.target)) return;
     if (!isAdmin()) return;
     try {
       await api('/api/v1/settings', { method: 'PUT', body: readSettingsForm(e.target, settings) });
@@ -2589,26 +2659,29 @@ VIEWS.subscribers = async (el) => {
   wireCopyVals(el);
   const ci = document.getElementById('copy-invite');
   if (ci) ci.addEventListener('click', () => copyText(document.getElementById('invite-text').value));
-  el.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', async () => {
+  el.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.mode === mode) return;
-    if (b.dataset.mode === 'whitelist' &&
-        !(await confirmModal(t('access_warn'), t('access_whitelist'), t('enabled')))) return;
-    try {
-      await api('/api/v1/smart/settings', { method: 'PUT', body: { access_mode: b.dataset.mode } });
-      toast(t('saved'), 'success'); renderShell();
-    } catch (e) { toastErr(e); }
+    withBusy(b, async () => {
+      if (b.dataset.mode === 'whitelist' &&
+          !(await confirmModal(t('access_warn'), t('access_whitelist'), t('enabled')))) return;
+      try {
+        await api('/api/v1/smart/settings', { method: 'PUT', body: { access_mode: b.dataset.mode } });
+        toast(t('saved'), 'success'); renderShell();
+      } catch (e) { toastErr(e); }
+    });
   }));
   const ns = document.getElementById('new-sub');
   if (ns) ns.addEventListener('click', () => subscriberModal(null));
   if (!subs) return;
-  el.querySelectorAll('[data-sub-enabled]').forEach((c) => c.addEventListener('change', async () => {
-    const s = subs.find((x) => sameId(x.id, c.dataset.subEnabled));
-    try {
-      await api('/api/v1/subscribers/' + encodeURIComponent(c.dataset.subEnabled),
-        { method: 'PUT', body: { enabled: c.checked } });
-      toast(t('saved'), 'success');
-    } catch (e) { c.checked = !c.checked; toastErr(e); }
-    void s;
+  el.querySelectorAll('[data-sub-enabled]').forEach((c) => c.addEventListener('change', () => {
+    const wanted = c.checked;
+    withBusy(c, async () => {
+      try {
+        await api('/api/v1/subscribers/' + encodeURIComponent(c.dataset.subEnabled),
+          { method: 'PUT', body: { enabled: wanted } });
+        toast(t('saved'), 'success');
+      } catch (e) { c.checked = !wanted; toastErr(e); }
+    });
   }));
   el.querySelectorAll('[data-del-ip]').forEach((b) => b.addEventListener('click', async () => {
     const parts = b.dataset.delIp.split('|');
@@ -2703,23 +2776,26 @@ VIEWS.smart = async (el) => {
     '<h3 class="sub-head">' + esc(t('top_relayed')) + '</h3>' +
     rankList((stats.top_sni_domains || []).map((r) => ({ qname: r.domain || r.qname || r.name, count: r.count })), 'qname') +
     '</div>';
-  const putSettings = async (body, revert) => {
-    try {
-      await api('/api/v1/smart/settings', { method: 'PUT', body });
-      toast(t('saved'), 'success');
-    } catch (e) { if (revert) revert(); toastErr(e); }
+  const putSettings = async (c, body, wanted) => {
+    await withBusy(c, async () => {
+      try {
+        await api('/api/v1/smart/settings', { method: 'PUT', body });
+        toast(t('saved'), 'success');
+      } catch (e) { c.checked = !wanted; toastErr(e); }
+    });
   };
   el.querySelectorAll('[data-smart-master]').forEach((c) => c.addEventListener('change', () => {
     const body = {}; body[c.dataset.smartMaster] = c.checked;
-    putSettings(body, () => { c.checked = !c.checked; });
+    putSettings(c, body, c.checked);
   }));
   el.querySelectorAll('[data-smart-cat]').forEach((c) => c.addEventListener('change', () => {
     const catsBody = {}; catsBody[c.dataset.smartCat] = c.checked;
-    putSettings({ categories: catsBody }, () => { c.checked = !c.checked; });
+    putSettings(c, { categories: catsBody }, c.checked);
   }));
   const addForm = document.getElementById('smart-add');
   if (addForm) addForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!claimSubmit(addForm)) return;
     const domain = addForm.domain.value.trim().toLowerCase();
     if (!domain) return;
     try {
@@ -2727,12 +2803,15 @@ VIEWS.smart = async (el) => {
       toast(t('created'), 'success'); renderShell();
     } catch (err) { toastErr(err); }
   });
-  el.querySelectorAll('[data-smart-domain]').forEach((c) => c.addEventListener('change', async () => {
-    try {
-      await api('/api/v1/smart/domains/' + encodeURIComponent(c.dataset.smartDomain),
-        { method: 'PUT', body: { enabled: c.checked } });
-      toast(t('saved'), 'success');
-    } catch (e) { c.checked = !c.checked; toastErr(e); }
+  el.querySelectorAll('[data-smart-domain]').forEach((c) => c.addEventListener('change', () => {
+    const wanted = c.checked;
+    withBusy(c, async () => {
+      try {
+        await api('/api/v1/smart/domains/' + encodeURIComponent(c.dataset.smartDomain),
+          { method: 'PUT', body: { enabled: wanted } });
+        toast(t('saved'), 'success');
+      } catch (e) { c.checked = !wanted; toastErr(e); }
+    });
   }));
   el.querySelectorAll('[data-del-smart]').forEach((b) => b.addEventListener('click', async () => {
     const d = custom.find((x) => sameId(x.id, b.dataset.delSmart));

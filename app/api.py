@@ -22,7 +22,8 @@ from .validation import (
     validate_username,
 )
 
-VERSION_FALLBACK = "0.3.0"
+VERSION_FALLBACK = "0.3.1"
+MAX_BODY_BYTES = 5 * 1024 * 1024
 SESSION_TTL = 7 * 24 * 3600
 PORTAL_SESSION_TTL = 30 * 24 * 3600
 ROLES = ("admin", "operator", "viewer")
@@ -104,12 +105,59 @@ def make_handler(app):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = "GiksDNS"
+        # Idle keep-alive / slow-body sockets must not pin threads forever.
+        timeout = 30
 
         # -- plumbing ---------------------------------------------------------
         def log_message(self, *args):
             pass
 
+        def setup(self):
+            super().setup()
+            self._raw_body = None
+            self._body_error = None
+
+        def handle_one_request(self):
+            # One Handler instance serves every request on a keep-alive
+            # connection: per-request state MUST reset here, not only in
+            # setup() (which runs once per connection). Forgetting this
+            # was the v0.3.0 poisoning bug in another form.
+            self._raw_body = None
+            self._body_error = None
+            super().handle_one_request()
+
+        def handle_expect_100(self):
+            # We always read the body (see _read_body), so accept it.
+            self.send_response_only(100)
+            self.end_headers()
+            return True
+
+        def send_error(self, code, message=None, explain=None):
+            # BaseHTTPRequestHandler's default is an HTML page (the bare
+            # "HTTP 501" users saw). Always answer JSON and close: a
+            # malformed request line means the byte stream is desynced,
+            # so this connection can never be reused safely.
+            self.close_connection = True
+            try:
+                body = json.dumps({"error": {
+                    "code": "bad_request" if code < 500 else "internal",
+                    "message": message or self.responses.get(code, ("error",))[0],
+                }}).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if getattr(self, "command", None) != "HEAD":
+                    self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+
         def do_GET(self):
+            self._dispatch("GET")
+
+        def do_HEAD(self):
+            # Route like GET; _send suppresses the body for HEAD.
             self._dispatch("GET")
 
         def do_POST(self):
@@ -118,8 +166,20 @@ def make_handler(app):
         def do_PUT(self):
             self._dispatch("PUT")
 
+        def do_PATCH(self):
+            self._dispatch("PATCH")
+
         def do_DELETE(self):
             self._dispatch("DELETE")
+
+        def do_OPTIONS(self):
+            self._dispatch("OPTIONS")
+
+        def do_TRACE(self):
+            self._dispatch("TRACE")
+
+        def do_CONNECT(self):
+            self._dispatch("CONNECT")
 
         @property
         def client_ip(self):
@@ -134,38 +194,159 @@ def make_handler(app):
                 body = json.dumps(body, ensure_ascii=False).encode()
             elif isinstance(body, str):
                 body = body.encode()
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Referrer-Policy", "no-referrer")
-            for key, value in (headers or {}).items():
-                self.send_header(key, value)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "no-referrer")
+                if self.close_connection:
+                    self.send_header("Connection", "close")
+                for key, value in (headers or {}).items():
+                    if isinstance(value, (list, tuple)):
+                        for item in value:
+                            self.send_header(key, item)
+                    else:
+                        self.send_header(key, value)
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
 
         def _error(self, err):
-            self._send(err.status, {"error": {"code": err.code, "message": err.message}})
+            payload = {"error": {"code": err.code, "message": err.message}}
+            if err.code == "csrf":
+                # The session is valid, only the token was stale/missing.
+                # Hand the caller the current token so it can retry once
+                # instead of failing until a full page reload. Cross-origin
+                # attackers cannot read this response (no CORS headers).
+                token = self._session_token()
+                if token and app.user_from_session(token):
+                    payload["csrf_token"] = app.csrf_for(token)
+            self._send(err.status, payload)
+
+        def _read_body(self):
+            """Read the request body exactly once, before any auth/routing.
+
+            v0.3.0 authenticated first: a 401/403/404 reply left the JSON
+            body unread in the socket, so the next request reusing the
+            keep-alive connection (browser or Caddy's pool) had its
+            request line parsed out of leftover JSON -> bare HTML
+            400/501, and the user had to click again. Reading first
+            makes every error path safe for connection reuse.
+            """
+            if self._raw_body is not None:
+                return self._raw_body
+            if self._body_error is not None:
+                raise self._body_error
+            try:
+                transfer = (self.headers.get("Transfer-Encoding") or "").lower()
+                if "chunked" in transfer:
+                    self._raw_body = self._read_chunked()
+                    return self._raw_body
+                raw_length = self.headers.get("Content-Length")
+                if raw_length is None or raw_length.strip() == "":
+                    self._raw_body = b""
+                    return self._raw_body
+                try:
+                    length = int(raw_length)
+                except ValueError:
+                    self.close_connection = True
+                    raise ApiError(400, "bad_request", "invalid Content-Length")
+                if length < 0:
+                    self.close_connection = True
+                    raise ApiError(400, "bad_request", "invalid Content-Length")
+                if length > MAX_BODY_BYTES:
+                    # Do not drain an unbounded body; close after replying.
+                    self.close_connection = True
+                    raise ApiError(413, "too_large", "request body too large")
+                self._raw_body = self.rfile.read(length) if length else b""
+                if len(self._raw_body) < length:
+                    self.close_connection = True
+                return self._raw_body
+            except ApiError as err:
+                self._body_error = err
+                raise
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+                self.close_connection = True
+                self._body_error = ApiError(400, "bad_request",
+                                            "could not read request body")
+                raise self._body_error
+
+        def _read_chunked(self):
+            chunks, total = [], 0
+            while True:
+                line = self.rfile.readline(65536)
+                if not line:
+                    self.close_connection = True
+                    raise ApiError(400, "bad_request", "truncated chunked body")
+                try:
+                    size = int(line.split(b";")[0].strip(), 16)
+                except ValueError:
+                    self.close_connection = True
+                    raise ApiError(400, "bad_request", "invalid chunk size")
+                if size == 0:
+                    # Trailer headers end with a blank line.
+                    while True:
+                        trailer = self.rfile.readline(65536)
+                        if trailer in (b"\r\n", b"\n", b""):
+                            break
+                    return b"".join(chunks)
+                total += size
+                if total > MAX_BODY_BYTES:
+                    self.close_connection = True
+                    raise ApiError(413, "too_large", "request body too large")
+                data = self.rfile.read(size)
+                if len(data) < size:
+                    self.close_connection = True
+                    raise ApiError(400, "bad_request", "truncated chunked body")
+                chunks.append(data)
+                self.rfile.read(2)  # trailing CRLF
 
         def _body_json(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > 5 * 1024 * 1024:
-                raise ApiError(413, "too_large", "request body too large")
-            raw = self.rfile.read(length) if length else b"{}"
+            raw = self._read_body()
+            if not raw.strip():
+                return {}
             try:
-                return json.loads(raw or b"{}")
-            except json.JSONDecodeError:
+                parsed = json.loads(raw)
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 raise ApiError(400, "bad_json", "invalid JSON body")
+            if not isinstance(parsed, dict):
+                raise ApiError(400, "bad_json", "JSON body must be an object")
+            return parsed
 
-        def _session_token(self):
-            cookie = self.headers.get("Cookie", "")
-            for part in cookie.split(";"):
+        @staticmethod
+        def _safe_int(value, default, lo=None, hi=None):
+            try:
+                number = int(float(value))
+            except (TypeError, ValueError):
+                return default
+            if lo is not None:
+                number = max(lo, number)
+            if hi is not None:
+                number = min(hi, number)
+            return number
+
+        def _cookie(self, name):
+            for part in self.headers.get("Cookie", "").split(";"):
                 part = part.strip()
-                if part.startswith("giksdns_session="):
+                if part.startswith(name + "="):
                     return part.split("=", 1)[1]
             return None
+
+        def _session_token(self):
+            return self._cookie("giksdns_session")
+
+        def _csrf_cookie_header(self, session_token):
+            # Double-submit cookie (readable by JS, unlike the session
+            # cookie) so the panel can always recover the current token
+            # after a reload/restart instead of sending a stale one.
+            secure = "; Secure" if self.headers.get(
+                "X-Forwarded-Proto") == "https" else ""
+            return (f"giksdns_csrf={app.csrf_for(session_token)}; Path=/;"
+                    f" SameSite=Lax; Max-Age={SESSION_TTL}{secure}")
 
         def _authenticate(self, csrf_required=True):
             api_key = self.headers.get("X-API-Key") or ""
@@ -181,9 +362,17 @@ def make_handler(app):
             user = app.user_from_session(token)
             if not user:
                 raise ApiError(401, "unauthorized", "login required")
-            if csrf_required and self.command in ("POST", "PUT", "DELETE"):
+            if csrf_required and self.command in ("POST", "PUT", "PATCH", "DELETE"):
                 sent = self.headers.get("X-CSRF-Token", "")
-                if not hmac.compare_digest(sent, app.csrf_for(token)):
+                expected = app.csrf_for(token)
+                # Header must carry the token; the double-submit cookie
+                # must agree with it when present (defense in depth, and
+                # it lets a client that lost its in-memory token recover
+                # by echoing the cookie value).
+                cookie_token = self._cookie("giksdns_csrf") or ""
+                if not (hmac.compare_digest(sent, expected)
+                        or (sent and hmac.compare_digest(sent, cookie_token)
+                            and hmac.compare_digest(cookie_token, expected))):
                     raise ApiError(403, "csrf", "missing or invalid CSRF token")
             return user
 
@@ -193,7 +382,22 @@ def make_handler(app):
             path = parsed.path.rstrip("/") or "/"
             query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
             try:
+                # Consume the body FIRST, whatever happens later (auth
+                # failure, 404, wrong method): an unread body poisons
+                # the keep-alive connection for the next request.
+                self._read_body()
+                if method == "OPTIONS":
+                    return self._send(200, {"ok": True}, headers={
+                        "Allow": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"})
+                if method in ("TRACE", "CONNECT"):
+                    return self._send(405, {"error": {
+                        "code": "method_not_allowed",
+                        "message": f"method {method} not allowed"}}, headers={
+                        "Allow": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"})
                 if path in ("/", "/portal") or path.startswith("/static/") or path in ("/app.js", "/app.css"):
+                    if method != "GET":
+                        raise ApiError(405, "method_not_allowed",
+                                       "method not allowed")
                     return self._static(path)
                 if path == "/ddns/update":
                     return self._ddns_update(query)
@@ -202,14 +406,21 @@ def make_handler(app):
                 if path == "/metrics" and method == "GET":
                     return self._metrics()
                 if path.startswith("/api/v1/"):
-                    return self._api(method, path[len("/api/v1"):], query)
+                    # PATCH is a partial PUT for every resource handler.
+                    return self._api("PUT" if method == "PATCH" else method,
+                                     path[len("/api/v1"):], query)
                 raise ApiError(404, "not_found", "not found")
             except ApiError as err:
                 self._error(err)
             except ValidationError as err:
                 self._error(ApiError(422, "validation", str(err)))
-            except BrokenPipeError:
-                pass
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+            except (ValueError, TypeError, AttributeError, KeyError) as err:
+                # Malformed client input (wrong JSON types, non-numeric
+                # ids/limits) is a 422, never a bare 500.
+                self._error(ApiError(422, "validation",
+                                     f"invalid input: {err}"))
             except Exception as err:  # never leak stack traces to clients
                 self._error(ApiError(500, "internal", f"internal error: {err}"))
 
@@ -242,19 +453,24 @@ def make_handler(app):
                     db.execute("DELETE FROM sessions WHERE token_hash=?",
                                (auth.hash_token(token),))
                 return self._send(200, {"ok": True}, headers={
-                    "Set-Cookie": "giksdns_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
+                    "Set-Cookie": [
+                        "giksdns_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+                        "giksdns_csrf=; Path=/; Max-Age=0; SameSite=Lax"]})
 
             seg = [s for s in path.split("/") if s]
             if seg and seg[0] == "portal":
                 return self._portal(method, seg)
             user = self._authenticate()
-            body = self._body_json() if method in ("POST", "PUT") else {}
+            body = self._body_json() if method in ("POST", "PUT", "DELETE") else {}
 
             if path == "/auth/me" and method == "GET":
                 token = self._session_token()
+                headers = ({"Set-Cookie": self._csrf_cookie_header(token)}
+                           if token else None)
                 return self._send(200, {
                     "user": app.public_user(user),
-                    "csrf_token": app.csrf_for(token) if token else None})
+                    "csrf_token": app.csrf_for(token) if token else None},
+                    headers=headers)
             if path == "/auth/totp/setup" and method == "POST":
                 secret = auth.generate_totp_secret()
                 db.execute("UPDATE users SET totp_secret=? WHERE id=?", (secret, user["id"]))
@@ -289,19 +505,19 @@ def make_handler(app):
                 return self._send(200, {
                     "results": app.engine.resolver.test_upstreams(ups)})
             if path == "/queries" and method == "GET":
-                limit = min(int(query.get("limit", 100)), 1000)
+                limit = self._safe_int(query.get("limit", 100), 100, 1, 1000)
                 return self._send(200, {"items": db.query(
                     "SELECT * FROM query_log ORDER BY id DESC LIMIT ?", (limit,))})
             if path == "/audit" and method == "GET":
                 require_role(user, "admin", "operator")
-                limit = min(int(query.get("limit", 100)), 1000)
+                limit = self._safe_int(query.get("limit", 100), 100, 1, 1000)
                 return self._send(200, {"items": db.query(
                     "SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))})
 
             if seg and seg[0] == "zones":
                 return self._zones(method, seg, body, query, user)
             if seg and seg[0] == "records" and len(seg) == 2:
-                return self._record_item(method, int(seg[1]), body, user)
+                return self._record_item(method, self._safe_int(seg[1], -1), body, user)
             if seg and seg[0] == "game-servers":
                 return self._game_servers(method, seg, body, user)
             if seg and seg[0] == "ddns-hosts":
@@ -367,13 +583,21 @@ def make_handler(app):
                 app.db.audit(user, "auth.login_failed", username, self.client_ip)
                 raise ApiError(401, "unauthorized", "نام کاربری یا رمز عبور نادرست است")
             app.login_failures.pop(key, None)
+            # Rotate: a fresh login invalidates the session it replaced,
+            # so an old CSRF token can never outlive its session.
+            old_token = self._session_token()
+            if old_token:
+                app.db.execute("DELETE FROM sessions WHERE token_hash=?",
+                               (auth.hash_token(old_token),))
             token = app.create_session(user["id"])
             secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
             app.db.audit(user, "auth.login", "", self.client_ip)
             self._send(200, {"user": app.public_user(user),
                              "csrf_token": app.csrf_for(token)}, headers={
-                "Set-Cookie": f"giksdns_session={token}; Path=/; HttpOnly; SameSite=Lax;"
-                              f" Max-Age={SESSION_TTL}{secure}"})
+                "Set-Cookie": [
+                    f"giksdns_session={token}; Path=/; HttpOnly; SameSite=Lax;"
+                    f" Max-Age={SESSION_TTL}{secure}",
+                    self._csrf_cookie_header(token)]})
 
         # -- dashboard ----------------------------------------------------------
         def _dashboard(self):
@@ -851,7 +1075,9 @@ def make_handler(app):
 
             # Unknown/legacy keys are preserved verbatim so a settings
             # round-trip never wipes them; known keys are typed below.
-            view = dict(s)
+            # The CSRF/session secret must never leave the server: it was
+            # previously included here for every authenticated role.
+            view = {k: v for k, v in s.items() if k != "server_secret"}
             view.update({
                 "upstreams": s.get("upstreams", ""),
                 "allowed_cidrs": s.get("allowed_cidrs", ""),
@@ -927,7 +1153,8 @@ def make_handler(app):
                 db.set_setting("block_response", body["block_response"])
             if body.get("log_retention") is not None:
                 db.set_setting("log_retention",
-                               str(max(0, min(int(body["log_retention"]), 1000000))))
+                               str(self._safe_int(body["log_retention"], 20000, 0, 1000000)))
+            numeric = {}
             for key, lo, hi in (("rate_limit_qps", 0, 100000),
                                 ("rate_limit_burst", 1, 1000000),
                                 ("cache_size", 100, 1000000),
@@ -936,7 +1163,12 @@ def make_handler(app):
                                 ("cache_max_ttl", 0, 604800),
                                 ("blocklist_refresh_hours", 0, 8760)):
                 if body.get(key) is not None:
-                    db.set_setting(key, str(max(lo, min(float(body[key]), hi))))
+                    try:
+                        numeric[key] = str(max(lo, min(float(body[key]), hi)))
+                    except (TypeError, ValueError):
+                        raise ValidationError(f"{key} must be a number")
+            for key, value in numeric.items():
+                db.set_setting(key, value)
             # cache_size and cache_max_entries are aliases; keep both in sync.
             if body.get("cache_max_entries") is not None:
                 db.set_setting("cache_size",
@@ -1174,7 +1406,7 @@ def make_handler(app):
                 "doh_url": (f"https://{panel_domain}/dns-query"
                             if panel_domain else None),
                 "dot_host": panel_domain or None,
-                "dns_port": int(os.environ.get("GIKSDNS_DNS_PORT", "53")),
+                "dns_port": self._safe_int(os.environ.get("GIKSDNS_DNS_PORT", "53"), 53),
                 "dot_enabled": db.get_setting("dot_enabled", "1") == "1",
                 "doh_public": db.get_setting("doh_public", "1") == "1",
                 "public_resolver": resolver.public_resolver(),
@@ -1656,8 +1888,13 @@ def make_handler(app):
                     raise ApiError(502, "upstream", "upstream did not respond")
             else:
                 response = app.engine.handle(packet, "127.0.0.1")
+            if not response:
+                raise ApiError(502, "upstream", "no DNS response")
             latency = round((time.time() - started) * 1000, 2)
-            rcode, _an, _ttl, answers = dns_wire.parse_response_meta(response)
+            try:
+                rcode, _an, _ttl, answers = dns_wire.parse_response_meta(response)
+            except Exception:
+                raise ApiError(502, "upstream", "malformed DNS response")
             return self._send(200, {
                 "name": name, "type": qtype,
                 "rcode": dns_wire.RCODE_NAMES.get(rcode, str(rcode)),
@@ -1669,17 +1906,22 @@ def make_handler(app):
             if app.db.get_setting("doh_public", "1") != "1":
                 self._authenticate(csrf_required=False)
             if method == "POST":
-                length = int(self.headers.get("Content-Length") or 0)
-                packet = self.rfile.read(length)
+                packet = self._read_body()
+                if len(packet) > 65535:
+                    raise ApiError(413, "too_large", "DNS packet too large")
+            elif method != "GET":
+                raise ApiError(405, "method_not_allowed", "method not allowed")
             elif query.get("dns"):
                 try:
                     packet = base64.urlsafe_b64decode(query["dns"] + "==")
                 except Exception:
                     raise ApiError(400, "doh", "invalid base64url dns parameter")
             elif query.get("name"):
+                qtype = (query.get("type") or "A").upper()
+                if qtype not in dns_wire.TYPE_CODES:
+                    raise ApiError(400, "doh", "invalid DNS record type")
                 packet = dns_wire.build_query_packet(
-                    query["name"], (query.get("type") or "A").upper(),
-                    txid=secrets.randbelow(65536))
+                    query["name"], qtype, txid=secrets.randbelow(65536))
             else:
                 raise ApiError(400, "doh", "provide ?name=&type= or ?dns= or POST wireformat")
             response = app.engine.handle(packet, self.client_ip, "doh")
@@ -1689,7 +1931,10 @@ def make_handler(app):
             if query.get("name") and "application/dns-json" in accept or \
                     (query.get("name") and method == "GET" and not query.get("dns")
                      and "application/dns-message" not in accept):
-                rcode, _an, _ttl, answers = dns_wire.parse_response_meta(response)
+                try:
+                    rcode, _an, _ttl, answers = dns_wire.parse_response_meta(response)
+                except Exception:
+                    raise ApiError(502, "doh", "malformed DNS response")
                 return self._send(200, {
                     "Status": rcode,
                     "Question": [{"name": query["name"],
@@ -1705,6 +1950,9 @@ def make_handler(app):
 
 
 def serve(app, host, port):
+    ThreadingHTTPServer.allow_reuse_address = True
+    ThreadingHTTPServer.daemon_threads = True
+    ThreadingHTTPServer.block_on_close = False
     server = ThreadingHTTPServer((host, port), make_handler(app))
     server.daemon_threads = True
     return server

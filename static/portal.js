@@ -97,16 +97,32 @@ async function copyText(text) {
 class ApiError extends Error { constructor(code, status) { super(code); this.code = code; this.status = status; } }
 async function api(path, opts) {
   opts = opts || {};
-  const headers = {}; let body;
-  if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
-  let res;
-  try { res = await fetch(path, { method: opts.method || 'GET', headers, body, credentials: 'same-origin' }); }
-  catch (e) { throw new ApiError('network', 0); }
-  let data = null;
-  const text = await res.text();
-  if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
-  if (!res.ok) throw new ApiError((data && data.error && data.error.code) || ('http_' + res.status), res.status);
-  return data;
+  const method = opts.method || 'GET';
+  const attempt = async () => {
+    const headers = {}; let body;
+    if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
+    let res;
+    try { res = await fetch(path, { method, headers, body, credentials: 'same-origin' }); }
+    catch (e) { throw new ApiError('network', 0); }
+    let data = null;
+    const text = await res.text();
+    if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+    return { res, data };
+  };
+  let out;
+  try { out = await attempt(); }
+  catch (e) {
+    if (method === 'GET' && e.code === 'network') {
+      await new Promise((r) => setTimeout(r, 450));
+      out = await attempt();
+    } else throw e;
+  }
+  if (method === 'GET' && out.res.status === 501) {
+    await new Promise((r) => setTimeout(r, 450));
+    out = await attempt();
+  }
+  if (!out.res.ok) throw new ApiError((out.data && out.data.error && out.data.error.code) || ('http_' + out.res.status), out.res.status);
+  return out.data;
 }
 function plainError(e, context) {
   if (!e) return t('err_generic');
@@ -141,9 +157,17 @@ function shell(inner) {
   document.title = 'GiksDNS — ' + t('title');
   document.getElementById('root').innerHTML =
     '<div class="wrap"><div class="top">' + logo() + '<span class="spacer"></span>' +
+    '<button type="button" class="btn sm" id="theme-btn" aria-label="theme">' +
+    (document.documentElement.dataset.theme === 'light' ? '🌙' : '☀️') + '</button>' +
     '<button type="button" class="btn sm" id="lang-btn">' + (lang === 'fa' ? 'English' : 'فارسی') + '</button>' +
     (me ? '<button type="button" class="btn sm" id="logout-btn">' + esc(t('logout')) + '</button>' : '') +
     '</div>' + inner + '</div>';
+  document.getElementById('theme-btn').addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('giksdns_theme', next); } catch (e) { /* ignore */ }
+    if (me) renderMe(); else renderLogin();
+  });
   document.getElementById('lang-btn').addEventListener('click', () => {
     lang = lang === 'fa' ? 'en' : 'fa';
     try { localStorage.setItem('giksdns_lang', lang); } catch (e) { /* ignore */ }
@@ -166,6 +190,7 @@ function renderLogin(errorMsg) {
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target, btn = document.getElementById('login-btn');
+    if (btn.disabled) return;
     btn.disabled = true; btn.textContent = t('signing_in');
     try {
       await api('/api/v1/portal/login', { method: 'POST',
@@ -225,6 +250,7 @@ function renderMe() {
     b.addEventListener('click', () => { guideTab = b.dataset.guide; renderMe(); }));
   document.getElementById('register-btn').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
+    if (btn.disabled) return;
     btn.disabled = true; btn.textContent = t('registering');
     try {
       await api('/api/v1/portal/register-ip', { method: 'POST', body: {} });
@@ -234,13 +260,16 @@ function renderMe() {
   });
   document.querySelectorAll('[data-del-ip]').forEach((b) =>
     b.addEventListener('click', async () => {
+      if (b.disabled) return;
+      b.disabled = true;
       try {
         await api('/api/v1/portal/ips/' + encodeURIComponent(b.dataset.delIp), { method: 'DELETE' });
         await loadMe();
-      } catch (err) { toast(plainError(err), 'error'); }
+      } catch (err) { b.disabled = false; toast(plainError(err), 'error'); }
     }));
   document.getElementById('status-btn').addEventListener('click', async (e) => {
     const btn = e.currentTarget, out = document.getElementById('status-out');
+    if (btn.disabled) return;
     btn.disabled = true; btn.textContent = t('testing');
     try {
       const st = await api('/api/v1/portal/status');

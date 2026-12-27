@@ -26,10 +26,15 @@ from .sni_proxy import start_from_env as start_sni_proxy
 
 def build_app(db_path=None, static_dir=None):
     db = Database(db_path or os.environ.get("GIKSDNS_DB", "giksdns.db"))
-    secret = os.environ.get("GIKSDNS_SECRET") or db.get_setting("server_secret")
+    # The persisted secret wins over the environment: sessions live in
+    # the DB and CSRF tokens are derived from this secret, so letting a
+    # changed GIKSDNS_SECRET silently take over on restart left every
+    # existing session with a permanently invalid CSRF token. The env
+    # value only seeds the very first run.
+    secret = db.get_setting("server_secret") or os.environ.get("GIKSDNS_SECRET")
     if not secret:
         secret = secrets.token_urlsafe(48)
-        db.set_setting("server_secret", secret)
+    db.set_setting("server_secret", secret)
     engine = DNSEngine(db)
     if static_dir is None:
         candidates = [

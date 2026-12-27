@@ -318,11 +318,22 @@ class Database:
         data = {"format": "giksdns-backup", "version": 1, "exported_at": time.time()}
         for table in self.BACKUP_TABLES:
             data[table] = self.query(f"SELECT * FROM {table}")
+        # Never export the CSRF/session secret in a downloadable backup.
+        data["settings"] = [r for r in data["settings"]
+                            if r.get("key") != "server_secret"]
         return data
 
     def import_backup(self, data):
         if not isinstance(data, dict) or data.get("format") != "giksdns-backup":
             raise ValueError("invalid backup format")
+        # Preserve this install's secret across a restore, otherwise
+        # every live session's CSRF token breaks (see main.build_app).
+        existing_secret = self.get_setting("server_secret")
+        # Deleting users/subscribers cascades into sessions, so a restore
+        # used to log everyone out mid-click. Snapshot live sessions and
+        # put back the ones whose account still exists after the import.
+        saved_sessions = self.query("SELECT * FROM sessions")
+        saved_portal_sessions = self.query("SELECT * FROM portal_sessions")
         conn = self.conn()
         try:
             conn.execute("BEGIN")
@@ -330,8 +341,14 @@ class Database:
                 conn.execute(f"DELETE FROM {table}")
             for table in self.BACKUP_TABLES:
                 rows = data.get(table) or []
+                allowed = {r[1] for r in conn.execute(
+                    f"PRAGMA table_info({table})").fetchall()}
                 for row in rows:
-                    cols = [c for c in row.keys()]
+                    if not isinstance(row, dict):
+                        raise ValueError("invalid backup row")
+                    cols = [c for c in row.keys() if c in allowed]
+                    if not cols:
+                        continue
                     placeholders = ",".join("?" * len(cols))
                     conn.execute(
                         f"INSERT INTO {table}({','.join(cols)}) VALUES({placeholders})",
@@ -341,3 +358,21 @@ class Database:
             conn.rollback()
             raise
         self.init_schema()
+        if existing_secret:
+            self.set_setting("server_secret", existing_secret)
+        for row in saved_sessions:
+            if self.query_one("SELECT id FROM users WHERE id=?",
+                              (row["user_id"],)):
+                self.execute(
+                    "INSERT OR IGNORE INTO sessions"
+                    "(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)",
+                    (row["token_hash"], row["user_id"], row["expires_at"],
+                     row["created_at"]))
+        for row in saved_portal_sessions:
+            if self.query_one("SELECT id FROM subscribers WHERE id=?",
+                              (row["subscriber_id"],)):
+                self.execute(
+                    "INSERT OR IGNORE INTO portal_sessions"
+                    "(token_hash,subscriber_id,expires_at) VALUES(?,?,?)",
+                    (row["token_hash"], row["subscriber_id"],
+                     row["expires_at"]))
